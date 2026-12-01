@@ -18,4 +18,5 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Push Live Preview to Expo Go
-        run: eas update --auto --non-interactive
+          run: npx eas-cli update --branch preview --message "Update Z-Crypt" --non-interactive
+
