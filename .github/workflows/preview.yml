@@ -10,13 +10,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Setup Expo & EAS
+      - name: Setup Expo
         uses: expo/expo-github-action@v8
         with:
-          eas-version: latest
+          packager: npm
           token: ${{ secrets.EXPO_TOKEN }}
       - name: Install dependencies
         run: npm install
       - name: Push Live Preview to Expo Go
-          run: npx eas-cli update --branch preview --message "Update Z-Crypt" --non-interactive
-
+        run: npx --yes eas-cli@latest update --branch preview --message "Update Z-Crypt" --non-interactive
