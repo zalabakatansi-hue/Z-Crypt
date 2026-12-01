@@ -2,10 +2,22 @@
   "expo": {
     "name": "Z-Crypt",
     "slug": "z-crypt",
+    "owner": "tans.the.creator",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "zcrypt",
     "userInterfaceStyle": "dark",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/59ffe5cc-f284-47ce-bc21-b2aee6686273"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "59ffe5cc-f284-47ce-bc21-b2aee6686273"
+      }
+    },
     "android": {
       "package": "com.zcrypt.app",
       "adaptiveIcon": {
