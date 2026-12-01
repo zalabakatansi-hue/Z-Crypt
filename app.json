@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Z-Crypt",
+    "slug": "z-crypt",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "zcrypt",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.zcrypt.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0D1117"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.zcrypt.app",
+      "supportsTablet": false
+    }
+  }
+}
