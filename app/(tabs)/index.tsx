@@ -228,8 +228,9 @@ export default function WalletHomeScreen() {
                   <TouchableOpacity
                     style={styles.actionBtn}
                     onPress={() => {
+                      const coin = selectedAsset.symbol;
                       setSelectedAsset(null);
-                      router.push('/receive');
+                      router.push({ pathname: '/receive', params: { coin } });
                     }}
                   >
                     <Text style={styles.actionBtnText}>Receive</Text>
@@ -292,95 +293,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-  },
-  passkeyPillActive: {
-    backgroundColor: '#07291E',
-    borderColor: Theme.neonGreen,
-  },
-  passkeyText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  passkeyTextActive: { color: Theme.neonGreen },
-  balanceCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 22,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 16,
-  },
-  balanceLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  usdAmount: { color: Theme.textPrimary, fontSize: 34, fontWeight: '900', marginTop: 8 },
-  ngnAmount: { color: Theme.neonCyan, fontSize: 14, fontWeight: '700', marginTop: 4 },
-  actionRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
-  actionBtnText: { color: Theme.darkTextOnNeon, fontSize: 12, fontWeight: '900' },
-  secondaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
-  secondaryBtnText: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
-  kycCard: {
-    backgroundColor: '#071F29',
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    marginBottom: 20,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-  sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  assetCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 10,
-  },
-  assetSymbol: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetName: { color: Theme.textSecondary, fontSize: 13, fontWeight: '600' },
-  assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
-  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4 },
-  modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
-  modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
-  modalActions: { flexDirection: 'row', gap: 8, marginTop: 20, marginBottom: 10 },
-});
+  
