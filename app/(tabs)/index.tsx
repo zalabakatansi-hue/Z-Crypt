@@ -203,9 +203,12 @@ export default function WalletHomeScreen() {
           <Text style={styles.usdAmount}>
             ${totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Text>
-          <Text style={styles.ngnAmount}>
-            ≈ ₦{totalNgn.toLocaleString('en-NG')} NGN (@ ₦{ngnRate.toLocaleString('en-NG')}/$)
-          </Text>
+          <View style={styles.ngnRow}>
+            <CoinIcon symbol="NGN" size={18} />
+            <Text style={styles.ngnAmount}>
+              ≈ ₦{totalNgn.toLocaleString('en-NG')} NGN (@ ₦{ngnRate.toLocaleString('en-NG')}/$)
+            </Text>
+          </View>
 
           <View style={styles.primaryRow}>
             <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/buy')}>
@@ -478,7 +481,8 @@ const styles = StyleSheet.create({
   },
   balanceLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
   usdAmount: { color: Theme.textPrimary, fontSize: 34, fontWeight: '900', marginTop: 8 },
-  ngnAmount: { color: Theme.neonCyan, fontSize: 14, fontWeight: '700', marginTop: 4 },
+  ngnRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
+  ngnAmount: { color: Theme.neonCyan, fontSize: 14, fontWeight: '700' },
   primaryRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
   actionBtn: {
     flex: 1,
