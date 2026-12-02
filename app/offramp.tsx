@@ -138,6 +138,9 @@ export default function SellCryptoOffRampScreen() {
         (await getStoredPasskeyWallet()) ||
         (await enrollOrUnlockPasskeyWallet('Authorize NGN Bank Off-Ramp'));
 
+      const formattedNgn = Math.round(estimatedNgn).toLocaleString('en-NG');
+      const beneficiaryLabel = accountName || accountNumber;
+
       const payload = {
         type: 'SELL_CRYPTO',
         coin: selectedCoin,
@@ -146,7 +149,7 @@ export default function SellCryptoOffRampScreen() {
         bankName: selectedBank.name,
         bankCode: selectedBank.code,
         accountNumber,
-        accountName: accountName || 'NGN Beneficiary',
+        accountName: beneficiaryLabel,
         walletAddress: wallet?.addresses?.evm || 'passkey-wallet',
       };
 
@@ -157,8 +160,13 @@ export default function SellCryptoOffRampScreen() {
       }).catch(() => null);
 
       await pushStatusAlert(
-        `Sold ${numericAmount}${selectedCoin} -> NGN`,
-        `₦${Math.round(estimatedNgn).toLocaleString('en-NG')} queued to${selectedBank.name} (${accountNumber})` );  Alert.alert( 'Off-Ramp Payout Initiated', `₦${Math.round(estimatedNgn).toLocaleString('en-NG')} is being settled to ${ accountName \vert{}\vert{} accountNumber } (${selectedBank.name}).`,
+        `Sold ${numericAmount} ${selectedCoin} -> NGN`,
+        `₦${formattedNgn} queued to ${selectedBank.name} (${accountNumber})`
+      );
+
+      Alert.alert(
+        'Off-Ramp Payout Initiated',
+        `₦${formattedNgn} is being settled to ${beneficiaryLabel} (${selectedBank.name}).`,
         [{ text: 'View History', onPress: () => router.replace('/transactions') }]
       );
     } catch (err: any) {
