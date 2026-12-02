@@ -1,0 +1,35 @@
+name: EAS Preview Update
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  update:
+    name: Publish EAS Update
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install and align Expo SDK dependencies
+        run: |
+          rm -f package-lock.json
+          npm install
+          npx expo install --fix
+
+      - name: Publish preview update
+        run: eas update --branch preview --message "Update Z-Crypt" --non-interactive
