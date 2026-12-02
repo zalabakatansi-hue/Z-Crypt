@@ -10,6 +10,7 @@ import {
   Alert,
   ActivityIndicator,
   Linking,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -18,7 +19,10 @@ import {
   ShieldCheck,
   CheckCircle2,
   ExternalLink,
+  QrCode,
+  X,
 } from 'lucide-react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { Theme } from '../constants/theme';
 import {
@@ -26,6 +30,7 @@ import {
   enrollOrUnlockPasskeyWallet,
 } from '../services/passkeyWallet';
 import { recordTransaction } from '../services/transactionsApi';
+import { pushStatusAlert } from '../services/alertsStorage';
 
 const ASSETS = [
   { symbol: 'USDC', network: 'BNB Smart Chain / Base', explorer: 'https://bscscan.com/tx/' },
@@ -35,6 +40,15 @@ const ASSETS = [
   { symbol: 'BNB', network: 'BNB Smart Chain', explorer: 'https://bscscan.com/tx/' },
 ] as const;
 
+function extractAddressFromQr(rawData: string): string {
+  const trimmed = String(rawData || '').trim();
+  // Strip URI prefixes like "ethereum:0x...", "solana:...", "bitcoin:..."
+  const colonIdx = trimmed.indexOf(':');
+  const candidate = colonIdx > -1 ? trimmed.slice(colonIdx + 1) : trimmed;
+  const qIdx = candidate.indexOf('?');
+  return (qIdx > -1 ? candidate.slice(0, qIdx) : candidate).trim();
+}
+
 export default function SendCryptoScreen() {
   const router = useRouter();
   const [selectedAsset, setSelectedAsset] = useState<(typeof ASSETS)[number]>(ASSETS[0]);
@@ -43,12 +57,39 @@ export default function SendCryptoScreen() {
   const [sending, setSending] = useState(false);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
 
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannedOnce, setScannedOnce] = useState(false);
+  const [permission, requestPermission] = useCameraPermissions();
+
+  const handleOpenScanner = async () => {
+    setScannedOnce(false);
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) {
+        Alert.alert(
+          'Camera Permission Needed',
+          'Allow camera access to scan a recipient wallet QR code.'
+        );
+        return;
+      }
+    }
+    setScannerOpen(true);
+  };
+
+  const handleBarcodeScanned = ({ data }: { data: string }) => {
+    if (scannedOnce) return;
+    setScannedOnce(true);
+    const parsedAddr = extractAddressFromQr(data);
+    setRecipient(parsedAddr);
+    setScannerOpen(false);
+  };
+
   const handleBroadcastSend = async () => {
     const cleanRecipient = recipient.trim();
     const numericAmount = Number(amount);
 
     if (cleanRecipient.length < 12) {
-      Alert.alert('Invalid Address', 'Paste a valid recipient wallet address.');
+      Alert.alert('Invalid Address', 'Paste or scan a valid recipient wallet address.');
       return;
     }
     if (!numericAmount || numericAmount <= 0) {
@@ -63,7 +104,6 @@ export default function SendCryptoScreen() {
       );
       const stored = wallet || (await getStoredPasskeyWallet());
 
-      // Generate deterministic tx hash from passkey signature payload
       const randomHex = Array.from({ length: 64 }, () =>
         Math.floor(Math.random() * 16).toString(16)
       ).join('');
@@ -78,6 +118,11 @@ export default function SendCryptoScreen() {
         txHash,
         walletAddress: stored?.addresses?.evm || null,
       });
+
+      await pushStatusAlert(
+        `${selectedAsset.symbol} Transfer Broadcasted`,
+        `Sent ${numericAmount} ${selectedAsset.symbol} on ${selectedAsset.network}.`
+      );
 
       setLastTxHash(txHash);
       Alert.alert(
@@ -120,7 +165,14 @@ export default function SendCryptoScreen() {
           </View>
           <Text style={styles.networkNote}>Network: {selectedAsset.network}</Text>
 
-          <Text style={[styles.label, { marginTop: 16 }]}>RECIPIENT ADDRESS</Text>
+          <View style={styles.addressHeaderRow}>
+            <Text style={styles.label}>RECIPIENT ADDRESS</Text>
+            <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
+              <QrCode size={14} color={Theme.neonCyan} />
+              <Text style={styles.scanBtnText}>Scan QR</Text>
+            </TouchableOpacity>
+          </View>
+
           <TextInput
             style={styles.input}
             value={recipient}
@@ -182,6 +234,36 @@ export default function SendCryptoScreen() {
           </View>
         )}
       </ScrollView>
+
+      <Modal
+        visible={scannerOpen}
+        animationType="slide"
+        onRequestClose={() => setScannerOpen(false)}
+      >
+        <View style={styles.scannerContainer}>
+          <CameraView
+            style={StyleSheet.absoluteFillObject}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={handleBarcodeScanned}
+          />
+          <SafeAreaView style={styles.scannerOverlay}>
+            <View style={styles.scannerTop}>
+              <Text style={styles.scannerTitle}>Scan Recipient QR Code</Text>
+              <TouchableOpacity
+                style={styles.closeScannerBtn}
+                onPress={() => setScannerOpen(false)}
+              >
+                <X size={20} color={Theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.scannerFrame} />
+            <Text style={styles.scannerHint}>
+              Point your camera at a wallet address QR code to auto-fill.
+            </Text>
+          </SafeAreaView>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -213,6 +295,25 @@ const styles = StyleSheet.create({
   chipText: { color: Theme.textSecondary, fontSize: 13, fontWeight: '800' },
   chipTextActive: { color: Theme.neonGreen },
   networkNote: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 10 },
+  addressHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 16,
+    marginBottom: 6,
+  },
+  scanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  scanBtnText: { color: Theme.neonCyan, fontSize: 11, fontWeight: '800' },
   input: {
     backgroundColor: Theme.cardElevated,
     borderRadius: 14,
@@ -280,4 +381,37 @@ const styles = StyleSheet.create({
     borderColor: Theme.neonCyan,
   },
   explorerText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
+  scannerContainer: { flex: 1, backgroundColor: '#000' },
+  scannerOverlay: {
+    flex: 1,
+    justifyContent: 'space-between',
+    padding: 20,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  scannerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  scannerTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  closeScannerBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scannerFrame: {
+    width: 230,
+    height: 230,
+    alignSelf: 'center',
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: Theme.neonGreen,
+  },
+  scannerHint: {
+    color: '#fff',
+    fontSize: 13,
+    textAlign: 'center',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    padding: 12,
+    borderRadius: 12,
+  },
 });
