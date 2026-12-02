@@ -2,7 +2,16 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import Svg, { Circle, Path, Polygon, Text as SvgText } from 'react-native-svg';
 
-export type CoinSymbol = 'BTC' | 'ETH' | 'SOL' | 'TON' | 'BNB' | 'USDC' | 'USDT' | string;
+export type CoinSymbol =
+  | 'BTC'
+  | 'ETH'
+  | 'SOL'
+  | 'TON'
+  | 'BNB'
+  | 'USDC'
+  | 'USDT'
+  | 'NGN'
+  | string;
 
 interface CoinIconProps {
   symbol: CoinSymbol;
@@ -14,11 +23,43 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
 
   const renderBadge = () => {
     switch (sym) {
+      case 'NGN':
+        return (
+          <Svg width={size} height={size} viewBox="0 0 36 36">
+            <Circle cx="18" cy="18" r="18" fill="#0A7B3E" />
+            <Circle
+              cx="18"
+              cy="18"
+              r="15.5"
+              stroke="rgba(255,255,255,0.25)"
+              strokeWidth="1"
+              fill="none"
+            />
+            <SvgText
+              x="18"
+              y="24"
+              fill="#FFFFFF"
+              fontSize="19"
+              fontWeight="900"
+              textAnchor="middle"
+            >
+              ₦
+            </SvgText>
+          </Svg>
+        );
+
       case 'BTC':
         return (
           <Svg width={size} height={size} viewBox="0 0 36 36">
             <Circle cx="18" cy="18" r="18" fill="#F7931A" />
-            <Circle cx="18" cy="18" r="15.5" stroke="rgba(255,255,255,0.22)" strokeWidth="1" fill="none" />
+            <Circle
+              cx="18"
+              cy="18"
+              r="15.5"
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="1"
+              fill="none"
+            />
             <SvgText
               x="18"
               y="24"
@@ -70,15 +111,10 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
         return (
           <Svg width={size} height={size} viewBox="0 0 36 36">
             <Circle cx="18" cy="18" r="18" fill="#14171F" />
-            {/* Center diamond */}
             <Polygon points="18,14.2 21.8,18 18,21.8 14.2,18" fill="#F0B90B" />
-            {/* Top diamond */}
             <Polygon points="18,7.2 21.3,10.5 18,13.8 14.7,10.5" fill="#F0B90B" />
-            {/* Bottom diamond */}
             <Polygon points="18,22.2 21.3,25.5 18,28.8 14.7,25.5" fill="#F0B90B" />
-            {/* Left diamond */}
             <Polygon points="10.5,14.7 13.8,18 10.5,21.3 7.2,18" fill="#F0B90B" />
-            {/* Right diamond */}
             <Polygon points="25.5,14.7 28.8,18 25.5,21.3 22.2,18" fill="#F0B90B" />
           </Svg>
         );
