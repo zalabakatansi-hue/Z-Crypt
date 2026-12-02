@@ -7,6 +7,7 @@ import {
   ScrollView,
   StatusBar,
   Alert,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -18,6 +19,7 @@ import {
   KeyRound,
   Wallet,
   Sparkles,
+  X,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Theme } from '../../constants/theme';
@@ -40,6 +42,7 @@ interface AssetItem {
 export default function WalletHomeScreen() {
   const router = useRouter();
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletAccount | null>(null);
+  const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [ngnRate, setNgnRate] = useState(1620);
   const [assets, setAssets] = useState<AssetItem[]>([
     { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', balance: 420.0, usdPrice: 1.0, change24h: 0.01 },
@@ -159,20 +162,25 @@ export default function WalletHomeScreen() {
             <ArrowUpRight size={18} color={Theme.textSecondary} />
           </View>
           <Text style={styles.kycSub}>
-            Verify your 11-digit NIN + selfie for NGN bank withdrawals with strict name matching.
+            Verify your 11-digit NIN + live selfie for NGN bank withdrawals with strict name matching.
           </Text>
         </TouchableOpacity>
 
-        {/* Assets List */}
+        {/* Clickable Assets List */}
         <View style={styles.sectionHeader}>
           <Wallet size={15} color={Theme.textSecondary} />
-          <Text style={styles.sectionTitle}>MULTI-CHAIN BALANCES</Text>
+          <Text style={styles.sectionTitle}>MULTI-CHAIN BALANCES (TAP AN ASSET)</Text>
         </View>
 
         {assets.map((item) => {
           const usdValue = item.balance * item.usdPrice;
           return (
-            <View key={item.symbol} style={styles.assetCard}>
+            <TouchableOpacity
+              key={item.symbol}
+              style={styles.assetCard}
+              activeOpacity={0.75}
+              onPress={() => setSelectedAsset(item)}
+            >
               <View>
                 <Text style={styles.assetSymbol}>
                   {item.symbol} • <Text style={styles.assetName}>{item.name}</Text>
@@ -187,10 +195,74 @@ export default function WalletHomeScreen() {
                   {item.balance} {item.symbol}
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
           );
         })}
       </ScrollView>
+
+      {/* Asset Detail Modal */}
+      <Modal
+        visible={Boolean(selectedAsset)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedAsset(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            {selectedAsset && (
+              <>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.modalTitle}>
+                    {selectedAsset.name} ({selectedAsset.symbol})
+                  </Text>
+                  <TouchableOpacity onPress={() => setSelectedAsset(null)}>
+                    <X size={20} color={Theme.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={styles.modalNet}>{selectedAsset.network}</Text>
+                <Text style={styles.modalPrice}>
+                  Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </Text>
+                <Text style={styles.modalBal}>
+                  Balance: {selectedAsset.balance} {selectedAsset.symbol} (≈ ₦
+                  {Math.round(selectedAsset.balance * selectedAsset.usdPrice * ngnRate).toLocaleString('en-NG')})
+                </Text>
+
+                <View style={styles.modalActions}>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => {
+                      setSelectedAsset(null);
+                      router.push('/receive');
+                    }}
+                  >
+                    <Text style={styles.actionBtnText}>Receive</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setSelectedAsset(null);
+                      router.push('/two');
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Swap</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setSelectedAsset(null);
+                      router.push('/offramp');
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Cash Out</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -289,4 +361,22 @@ const styles = StyleSheet.create({
   assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
   assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
   assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: Theme.card,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
+  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4 },
+  modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
+  modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 20, marginBottom: 10 },
 });
