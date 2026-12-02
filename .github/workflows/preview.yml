@@ -1,20 +1,29 @@
-name: Z-Crypt Expo Preview
+name: Expo Preview Update
+
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+
 jobs:
-  publish:
+  update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
+
       - name: Install dependencies and EAS CLI
         run: |
           npm install --legacy-peer-deps
           npm install -g eas-cli
-      - name: Push Live Preview to Expo Go
+
+      - name: Publish Expo preview update
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_API_URL: https://z-crypt-server.onrender.com
         run: eas update --branch preview --message "Update Z-Crypt" --non-interactive
