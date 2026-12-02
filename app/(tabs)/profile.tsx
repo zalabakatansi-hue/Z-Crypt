@@ -110,8 +110,8 @@ export default function ProfileTabScreen() {
                 Non-Custodial MPC Passkey • Nigeria (NGN)
               </Text>
             </View>
-            <View style={styles.noBvnPill}>
-              <Text style={styles.noBvnText}>NO BVN</Text>
+            <View style={styles.tierPill}>
+              <Text style={styles.tierText}>NIN KYC</Text>
             </View>
           </View>
 
@@ -124,7 +124,7 @@ export default function ProfileTabScreen() {
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statBox}>
-              <Text style={styles.statLabel}>KYC TIER</Text>
+              <Text style={styles.statLabel}>IDENTITY</Text>
               <Text style={[styles.statValue, { color: Theme.neonGreen }]}>
                 11-Digit NIN
               </Text>
@@ -243,12 +243,12 @@ export default function ProfileTabScreen() {
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
               <ShieldCheck size={19} color={Theme.neonGreen} />
-              <Text style={styles.cardTitle}>NIN Identity Verification (No BVN)</Text>
+              <Text style={styles.cardTitle}>NIN Identity Verification</Text>
             </View>
             <ArrowUpRight size={18} color={Theme.textSecondary} />
           </View>
           <Text style={styles.subText}>
-            Submit 11-digit NIN + live front-camera selfie with Passkey signing to unlock NGN bank payouts.
+            Submit your 11-digit NIN + live front-camera selfie with Passkey signing to unlock NGN bank payouts.
           </Text>
         </TouchableOpacity>
 
@@ -292,7 +292,7 @@ const styles = StyleSheet.create({
   },
   heroName: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
   heroSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  noBvnPill: {
+  tierPill: {
     backgroundColor: '#071F29',
     borderWidth: 1,
     borderColor: Theme.neonCyan,
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
-  noBvnText: { color: Theme.neonCyan, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
+  tierText: { color: Theme.neonCyan, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
   statsStrip: {
     flexDirection: 'row',
     alignItems: 'center',
