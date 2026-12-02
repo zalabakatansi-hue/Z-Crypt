@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   ScrollView,
   TouchableOpacity,
+  StyleSheet,
   StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,109 +14,93 @@ import {
   Repeat,
   Landmark,
   ShieldCheck,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
-  Activity,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Theme } from '../../constants/theme';
-
-const NGN_RATE = 1620;
-
-const ASSETS = [
-  {
-    id: 'btc',
-    name: 'Bitcoin',
-    symbol: 'BTC',
-    balance: 0.042,
-    priceUsd: 92400,
-    change24h: '+2.4%',
-    accent: '#F7931A',
-  },
-  {
-    id: 'sol',
-    name: 'Solana',
-    symbol: 'SOL',
-    balance: 14.5,
-    priceUsd: 215.2,
-    change24h: '+4.8%',
-    accent: '#00F59B',
-  },
-  {
-    id: 'bnb',
-    name: 'BNB Chain',
-    symbol: 'BNB',
-    balance: 2.15,
-    priceUsd: 645.0,
-    change24h: '+1.2%',
-    accent: '#00D8FF',
-  },
-];
-
-const USDC_CHAINS = [
-  { chain: 'BNB Smart Chain (BEP20)', amount: 420.0 },
-  { chain: 'Solana (SPL)', amount: 310.5 },
-  { chain: 'Base', amount: 150.0 },
-  { chain: 'Arbitrum One', amount: 85.0 },
-];
+import { fetchLiveMarketPrices, LivePrices } from '../../services/marketApi';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const [showNgn, setShowNgn] = useState(false);
   const [hideBalance, setHideBalance] = useState(false);
-  const [usdcExpanded, setUsdcExpanded] = useState(false);
 
-  const totalUsdc = USDC_CHAINS.reduce((acc, item) => acc + item.amount, 0);
-  const totalCryptoUsd = ASSETS.reduce(
-    (acc, item) => acc + item.balance * item.priceUsd,
-    0
-  );
-  const totalPortfolioUsd = totalCryptoUsd + totalUsdc;
+  const [prices, setPrices] = useState<LivePrices>({
+    btcUsd: 92400,
+    btcChange: 2.4,
+    solUsd: 215.2,
+    solChange: 4.8,
+    bnbUsd: 645.0,
+    bnbChange: 1.2,
+    ngnPerUsd: 1620,
+  });
 
-  const formattedTotal = hideBalance
-    ? '••••••••'
-    : showNgn
-    ? `₦${(totalPortfolioUsd * NGN_RATE).toLocaleString('en-NG', {
-        maximumFractionDigits: 0,
-      })}`
-    : `$${totalPortfolioUsd.toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`;
+  useEffect(() => {
+    fetchLiveMarketPrices().then(setPrices);
+  }, []);
+
+  const usdcBalance = 965.5;
+
+  const liveAssets = [
+    {
+      id: 'btc',
+      name: 'Bitcoin',
+      symbol: 'BTC',
+      balance: 0.042,
+      priceUsd: prices.btcUsd,
+      change24h: `${prices.btcChange >= 0 ? '+' : ''}${prices.btcChange}%`,
+      accent: '#F7931A',
+    },
+    {
+      id: 'sol',
+      name: 'Solana',
+      symbol: 'SOL',
+      balance: 14.5,
+      priceUsd: prices.solUsd,
+      change24h: `${prices.solChange >= 0 ? '+' : ''}${prices.solChange}%`,
+      accent: '#00F59B',
+    },
+    {
+      id: 'bnb',
+      name: 'BNB Chain',
+      symbol: 'BNB',
+      balance: 2.15,
+      priceUsd: prices.bnbUsd,
+      change24h: `${prices.bnbChange >= 0 ? '+' : ''}${prices.bnbChange}%`,
+      accent: '#00D8FF',
+    },
+  ];
+
+  const totalUsd =
+    usdcBalance +
+    liveAssets.reduce((sum, item) => sum + item.balance * item.priceUsd, 0);
+
+  const totalNgn = totalUsd * prices.ngnPerUsd;
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
       <ScrollView contentContainerStyle={styles.scroll}>
-        {/* Top Header */}
-        <View style={styles.header}>
+        {/* Top Bar */}
+        <View style={styles.topBar}>
           <View>
-            <View style={styles.brandRow}>
-              <Activity size={18} color={Theme.neonGreen} />
-              <Text style={styles.brandTitle}>Z-CRYPT</Text>
-            </View>
-            <View style={styles.kycBadge}>
+            <Text style={styles.brand}>Z-CRYPT</Text>
+            <TouchableOpacity
+              style={styles.verifiedRow}
+              onPress={() => router.push('/kyc')}
+            >
               <ShieldCheck size={14} color={Theme.neonCyan} />
-              <Text style={styles.kycText}>NIN Verified • Passkey Active</Text>
-            </View>
+              <Text style={styles.verifiedText}>
+                NIN Verified • Passkey Active
+              </Text>
+            </TouchableOpacity>
           </View>
-
-          <TouchableOpacity
-            style={styles.currencyToggle}
-            onPress={() => setShowNgn(!showNgn)}
-          >
-            <Text style={styles.currencyToggleText}>
-              {showNgn ? 'NGN ₦' : 'USD $'}
-            </Text>
-          </TouchableOpacity>
         </View>
 
-        {/* Neon Portfolio Card */}
-        <View style={styles.balanceCard}>
-          <View style={styles.balanceTopRow}>
-            <Text style={styles.balanceLabel}>SELF-CUSTODY PORTFOLIO</Text>
+        {/* Portfolio Card */}
+        <View style={styles.portfolioCard}>
+          <View style={styles.cardTopRow}>
+            <Text style={styles.portfolioLabel}>SELF-CUSTODY PORTFOLIO</Text>
             <TouchableOpacity onPress={() => setHideBalance(!hideBalance)}>
               {hideBalance ? (
                 <EyeOff size={18} color={Theme.neonGreen} />
@@ -126,120 +110,108 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.balanceAmount}>{formattedTotal}</Text>
-
-          <Text style={styles.subBalance}>
+          <Text style={styles.totalUsd}>
             {hideBalance
-              ? '••••'
-              : showNgn
-              ? `≈ $${totalPortfolioUsd.toFixed(2)} USD`
-              : `≈ ₦${(totalPortfolioUsd * NGN_RATE).toLocaleString('en-NG', {
-                  maximumFractionDigits: 0,
-                })} NGN`}
+              ? '••••••••'
+              : `$${totalUsd.toLocaleString('en-US', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`}
           </Text>
 
-          {/* 4 Quick Actions */}
+          <Text style={styles.totalNgn}>
+            {hideBalance
+              ? '••••••••'
+              : `≈ ₦${Math.round(totalNgn).toLocaleString('en-NG')} NGN`}
+          </Text>
+
+          {/* Quick Actions */}
           <View style={styles.actionsRow}>
-            <ActionBtn
-              icon={<ArrowDownLeft size={20} color={Theme.neonGreen} />}
-              label="Receive"
+            <TouchableOpacity
+              style={styles.actionItem}
               onPress={() => router.push('/receive')}
-            />
-            <ActionBtn
-              icon={<ArrowUpRight size={20} color={Theme.neonCyan} />}
-              label="Send"
-              onPress={() => {}}
-            />
-            <ActionBtn
-              icon={<Repeat size={20} color={Theme.neonGreen} />}
-              label="Swap"
+            >
+              <View style={styles.actionIconBox}>
+                <ArrowDownLeft size={20} color={Theme.neonGreen} />
+              </View>
+              <Text style={styles.actionLabel}>Receive</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => router.push('/receive')}
+            >
+              <View style={styles.actionIconBox}>
+                <ArrowUpRight size={20} color={Theme.neonCyan} />
+              </View>
+              <Text style={styles.actionLabel}>Send</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
               onPress={() => router.push('/(tabs)/two')}
-            />
-            <ActionBtn
-              icon={<Landmark size={20} color={Theme.neonCyan} />}
-              label="Cash Out"
+            >
+              <View style={styles.actionIconBox}>
+                <Repeat size={20} color={Theme.neonGreen} />
+              </View>
+              <Text style={styles.actionLabel}>Swap</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
               onPress={() => router.push('/offramp')}
-            />
+            >
+              <View style={styles.actionIconBox}>
+                <Landmark size={20} color={Theme.neonCyan} />
+              </View>
+              <Text style={styles.actionLabel}>Cash Out</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Multi-Chain USDC */}
-        <Text style={styles.sectionTitle}>Stablecoins // Multi-Chain</Text>
-        <TouchableOpacity
-          style={styles.assetCard}
-          activeOpacity={0.85}
-          onPress={() => setUsdcExpanded(!usdcExpanded)}
-        >
-          <View style={styles.assetMainRow}>
-            <View style={[styles.coinIcon, { borderColor: Theme.neonCyan }]}>
-              <Text style={[styles.coinIconText, { color: Theme.neonCyan }]}>$</Text>
-            </View>
-            <View style={styles.assetInfo}>
-              <Text style={styles.assetName}>USDC Unified</Text>
-              <Text style={styles.assetNetwork}>
-                BSC • Solana • Base • Arbitrum
-              </Text>
-            </View>
-            <View style={styles.assetRight}>
-              <Text style={styles.assetUsd}>
-                {hideBalance ? '••••' : `$${totalUsdc.toFixed(2)}`}
-              </Text>
-              <View style={styles.expandRow}>
-                <Text style={styles.expandText}>4 Chains</Text>
-                {usdcExpanded ? (
-                  <ChevronUp size={14} color={Theme.neonGreen} />
-                ) : (
-                  <ChevronDown size={14} color={Theme.neonGreen} />
-                )}
-              </View>
-            </View>
+        {/* Multi-Chain Stablecoins */}
+        <Text style={styles.sectionHeader}>STABLECOINS // MULTI-CHAIN</Text>
+        <View style={styles.assetCard}>
+          <View style={[styles.tokenBadge, { borderColor: Theme.neonCyan }]}>
+            <Text style={[styles.tokenLetter, { color: Theme.neonCyan }]}>$</Text>
           </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.assetName}>USDC Unified</Text>
+            <Text style={styles.assetSub}>BSC • Solana • Base • Arbitrum</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.assetUsd}>${usdcBalance.toFixed(2)}</Text>
+            <Text style={styles.chainTag}>4 Chains</Text>
+          </View>
+        </View>
 
-          {usdcExpanded && (
-            <View style={styles.chainBreakdown}>
-              {USDC_CHAINS.map((item) => (
-                <View key={item.chain} style={styles.chainRow}>
-                  <Text style={styles.chainName}>{item.chain}</Text>
-                  <Text style={styles.chainAmount}>
-                    {hideBalance ? '••••' : `${item.amount.toFixed(2)} USDC`}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </TouchableOpacity>
-
-        {/* Core Crypto Markets */}
-        <Text style={styles.sectionTitle}>Spot & Swap Assets</Text>
-        {ASSETS.map((asset) => {
-          const usdVal = asset.balance * asset.priceUsd;
+        {/* Spot Assets */}
+        <Text style={styles.sectionHeader}>SPOT & SWAP ASSETS</Text>
+        {liveAssets.map((asset) => {
+          const val = asset.balance * asset.priceUsd;
           return (
-            <TouchableOpacity key={asset.id} style={styles.assetCard}>
-              <View style={styles.assetMainRow}>
-                <View style={[styles.coinIcon, { borderColor: asset.accent }]}>
-                  <Text style={[styles.coinIconText, { color: asset.accent }]}>
-                    {asset.symbol[0]}
-                  </Text>
-                </View>
-                <View style={styles.assetInfo}>
-                  <Text style={styles.assetName}>{asset.name}</Text>
-                  <Text style={styles.assetNetwork}>
-                    {asset.balance} {asset.symbol}
-                  </Text>
-                </View>
-                <View style={styles.assetRight}>
-                  <Text style={styles.assetUsd}>
-                    {hideBalance
-                      ? '••••'
-                      : `$${usdVal.toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}`}
-                  </Text>
-                  <Text style={styles.changePositive}>{asset.change24h}</Text>
-                </View>
+            <View key={asset.id} style={styles.assetCard}>
+              <View style={[styles.tokenBadge, { borderColor: asset.accent }]}>
+                <Text style={[styles.tokenLetter, { color: asset.accent }]}>
+                  {asset.symbol[0]}
+                </Text>
               </View>
-            </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.assetName}>{asset.name}</Text>
+                <Text style={styles.assetSub}>
+                  {asset.balance} {asset.symbol}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.assetUsd}>
+                  ${val.toLocaleString('en-US', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </Text>
+                <Text style={styles.changeText}>{asset.change24h}</Text>
+              </View>
+            </View>
           );
         })}
       </ScrollView>
@@ -247,97 +219,66 @@ export default function HomeScreen() {
   );
 }
 
-function ActionBtn({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <TouchableOpacity style={styles.actionItem} onPress={onPress}>
-      <View style={styles.actionCircle}>{icon}</View>
-      <Text style={styles.actionLabel}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
-
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.bg },
   scroll: { padding: 16, paddingBottom: 40 },
-  header: {
+  topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  brandTitle: {
+  brand: {
     color: Theme.textPrimary,
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: 0.6,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 1,
   },
-  kycBadge: {
+  verifiedRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    marginTop: 4,
+    marginTop: 3,
   },
-  kycText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '600' },
-  currencyToggle: {
-    backgroundColor: Theme.cardElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-  },
-  currencyToggleText: {
-    color: Theme.neonCyan,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  balanceCard: {
-    backgroundColor: Theme.card,
+  verifiedText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '600' },
+  portfolioCard: {
+    backgroundColor: '#0A1918',
     borderRadius: 24,
     padding: 20,
-    marginBottom: 24,
     borderWidth: 1,
     borderColor: Theme.neonGreen,
+    marginBottom: 22,
   },
-  balanceTopRow: {
+  cardTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  balanceLabel: {
+  portfolioLabel: {
     color: Theme.neonGreen,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
   },
-  balanceAmount: {
+  totalUsd: {
     color: Theme.textPrimary,
-    fontSize: 36,
+    fontSize: 34,
     fontWeight: '900',
-    marginTop: 6,
+    marginTop: 8,
   },
-  subBalance: {
+  totalNgn: {
     color: Theme.textSecondary,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
-    marginTop: 2,
+    marginTop: 4,
   },
   actionsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 20,
+    marginTop: 22,
   },
   actionItem: { alignItems: 'center', gap: 6 },
-  actionCircle: {
+  actionIconBox: {
     width: 48,
     height: 48,
     borderRadius: 16,
@@ -348,55 +289,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   actionLabel: { color: Theme.textPrimary, fontSize: 12, fontWeight: '700' },
-  sectionTitle: {
+  sectionHeader: {
     color: Theme.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
     marginBottom: 10,
   },
   assetCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     backgroundColor: Theme.card,
     borderRadius: 18,
-    padding: 15,
-    marginBottom: 10,
+    padding: 14,
     borderWidth: 1,
     borderColor: Theme.border,
+    marginBottom: 10,
   },
-  assetMainRow: { flexDirection: 'row', alignItems: 'center' },
-  coinIcon: {
+  tokenBadge: {
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: Theme.cardElevated,
     borderWidth: 1.5,
+    backgroundColor: Theme.cardElevated,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
   },
-  coinIconText: { fontSize: 18, fontWeight: '800' },
-  assetInfo: { flex: 1 },
-  assetName: { color: Theme.textPrimary, fontSize: 16, fontWeight: '700' },
-  assetNetwork: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  assetRight: { alignItems: 'flex-end' },
-  assetUsd: { color: Theme.textPrimary, fontSize: 16, fontWeight: '700' },
-  changePositive: {
-    color: Theme.neonGreen,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  expandRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
-  expandText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '600' },
-  chainBreakdown: {
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: Theme.border,
-    gap: 8,
-  },
-  chainRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  chainName: { color: Theme.textSecondary, fontSize: 13 },
-  chainAmount: { color: Theme.textPrimary, fontSize: 13, fontWeight: '600' },
+  tokenLetter: { fontSize: 16, fontWeight: '900' },
+  assetName: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  assetSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  chainTag: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  changeText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
 });
