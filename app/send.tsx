@@ -25,6 +25,7 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { Theme } from '../constants/theme';
+import { CoinIcon } from '../components/CoinIcon';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
@@ -42,7 +43,6 @@ const ASSETS = [
 
 function extractAddressFromQr(rawData: string): string {
   const trimmed = String(rawData || '').trim();
-  // Strip URI prefixes like "ethereum:0x...", "solana:...", "bitcoin:..."
   const colonIdx = trimmed.indexOf(':');
   const candidate = colonIdx > -1 ? trimmed.slice(colonIdx + 1) : trimmed;
   const qIdx = candidate.indexOf('?');
@@ -156,6 +156,7 @@ export default function SendCryptoScreen() {
                   style={[styles.chip, active && styles.chipActive]}
                   onPress={() => setSelectedAsset(item)}
                 >
+                  <CoinIcon symbol={item.symbol} size={20} />
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
                     {item.symbol}
                   </Text>
@@ -284,7 +285,10 @@ const styles = StyleSheet.create({
   label: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginBottom: 8 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
     backgroundColor: Theme.cardElevated,
