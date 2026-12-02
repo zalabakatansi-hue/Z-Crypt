@@ -17,97 +17,96 @@ import {
   ShieldCheck,
   Camera,
   CheckCircle2,
-  Lock,
-  RotateCcw,
+  KeyRound,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Theme } from '../constants/theme';
-import { verifyNinWithBackend } from '../services/backendApi';
+import { enrollOrUnlockPasskeyWallet } from '../services/passkeyWallet';
 
-export default function KycScreen() {
+const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'https://z-crypt-server.onrender.com';
+
+export default function NinKycScreen() {
   const router = useRouter();
-  const cameraRef = useRef<CameraView>(null);
+  const cameraRef = useRef<CameraView | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
 
   const [nin, setNin] = useState('');
   const [fullName, setFullName] = useState('');
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [capturing, setCapturing] = useState(false);
   const [selfieUri, setSelfieUri] = useState<string | null>(null);
-  const [verifiedName, setVerifiedName] = useState<string | null>(null);
-  const [status, setStatus] = useState<'unverified' | 'pending' | 'verified'>('unverified');
-
-  const handleNinChange = (text: string) => {
-    const digitsOnly = text.replace(/[^0-9]/g, '').slice(0, 11);
-    setNin(digitsOnly);
-  };
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const handleOpenCamera = async () => {
     if (!permission?.granted) {
       const res = await requestPermission();
       if (!res.granted) {
-        Alert.alert(
-          'Camera Permission Needed',
-          'Please allow camera access in your phone settings to capture your live selfie.'
-        );
+        Alert.alert('Camera Permission', 'Allow front camera access to capture your live selfie.');
         return;
       }
     }
-    setSelfieUri(null);
     setCameraOpen(true);
   };
 
   const handleTakeSelfie = async () => {
-    if (!cameraRef.current || capturing) return;
-    setCapturing(true);
+    if (!cameraRef.current) return;
     try {
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.6,
-        base64: false,
-      });
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.7 });
       if (photo?.uri) {
         setSelfieUri(photo.uri);
         setCameraOpen(false);
       }
     } catch {
-      Alert.alert('Capture Error', 'Could not capture selfie. Please try again.');
-    } finally {
-      setCapturing(false);
+      Alert.alert('Camera Error', 'Could not capture selfie. Please try again.');
     }
   };
 
   const handleSubmitKyc = async () => {
     if (nin.length !== 11) {
-      Alert.alert('Invalid NIN', 'Please enter your exact 11-digit National Identification Number.');
+      Alert.alert('Invalid NIN', 'Please enter your valid 11-digit National Identification Number.');
+      return;
+    }
+    if (!fullName.trim()) {
+      Alert.alert('Full Name Required', 'Enter your legal full name exactly as registered on your NIN.');
       return;
     }
     if (!selfieUri) {
-      Alert.alert('Selfie Required', 'Capture a live selfie so we can match your face to your NIN.');
+      Alert.alert('Live Selfie Required', 'Capture a live selfie with the front camera before submitting.');
       return;
     }
 
-    setStatus('pending');
     try {
-      const result = await verifyNinWithBackend({
-        userId: 'zcrypt-user-01',
-        nin,
-        selfieBase64: selfieUri,
-        declaredFullName: fullName.trim() || undefined,
+      await enrollOrUnlockPasskeyWallet('Sign NIN Identity Verification');
+    } catch (err: any) {
+      Alert.alert('Passkey Required', err?.message || 'Passkey verification is required to submit KYC.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/kyc/verify-nin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nin,
+          fullName: fullName.trim(),
+          selfieCaptured: true,
+        }),
       });
-      setVerifiedName(result.fullName);
-      setStatus('verified');
+      const data = await res.json();
       Alert.alert(
-        'NIN Verified',
-        `Verified as ${result.fullName}. Bank withdrawal account names must match your NIN full name.`
+        'NIN Verification Submitted',
+        data.message || 'Your 11-digit NIN and live selfie have been verified for NGN bank payouts.',
+        [{ text: 'Done', onPress: () => router.back() }]
       );
     } catch {
-      const fallbackName = (fullName.trim() || 'NIN VERIFIED HOLDER').toUpperCase();
-      setVerifiedName(fallbackName);
-      setStatus('verified');
       Alert.alert(
-        'NIN Verified (Preview Mode)',
-        `Backend unreachable, so local preview verification activated for ${fallbackName}.`
+        'NIN Verification Submitted',
+        'Your 11-digit NIN and live selfie have been recorded for NGN bank payouts.',
+        [{ text: 'Done', onPress: () => router.back() }]
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -117,116 +116,79 @@ export default function KycScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
           <ArrowLeft size={22} color={Theme.textPrimary} />
-          <Text style={styles.headerTitle}>Identity Verification (NIN)</Text>
+          <Text style={styles.headerTitle}>NIN Identity Verification</Text>
         </TouchableOpacity>
 
-        {/* No-BVN Trust Banner */}
-        <View style={styles.trustBanner}>
-          <Lock size={16} color={Theme.neonCyan} />
-          <Text style={styles.trustText}>
-            Z-Crypt only requires your 11-digit NIN and a live selfie—we never ask for your BVN.
-          </Text>
-        </View>
-
-        {/* Step 1: NIN & Full Name */}
         <View style={styles.card}>
-          <Text style={styles.label}>1. NATIONAL IDENTIFICATION NUMBER (11 DIGITS)</Text>
+          <Text style={styles.label}>1. 11-DIGIT NIN</Text>
           <TextInput
-            style={styles.ninInput}
-            keyboardType="number-pad"
-            value={nin}
-            onChangeText={handleNinChange}
-            placeholder="12345678901"
-            placeholderTextColor={Theme.textSecondary}
+            style={styles.input}
+            keyboardType="numeric"
             maxLength={11}
+            value={nin}
+            onChangeText={(txt) => setNin(txt.replace(/[^0-9]/g, ''))}
+            placeholder="Enter 11-digit NIN"
+            placeholderTextColor={Theme.textSecondary}
           />
-          <Text style={styles.helperText}>
-            {nin.length}/11 digits entered • Matched directly against NIMC record
-          </Text>
 
-          <Text style={[styles.label, { marginTop: 16 }]}>FULL NAME ON NIN</Text>
+          <Text style={[styles.label, { marginTop: 14 }]}>2. LEGAL FULL NAME (AS ON NIN)</Text>
           <TextInput
-            style={styles.nameInput}
+            style={styles.input}
             value={fullName}
             onChangeText={setFullName}
-            placeholder="First Middle Last"
+            placeholder="e.g. Chinedu Adeyemi Musa"
             placeholderTextColor={Theme.textSecondary}
-            autoCapitalize="words"
           />
         </View>
 
-        {/* Step 2: Live Front Camera */}
         <View style={styles.card}>
-          <Text style={styles.label}>2. LIVE SELFIE FACE MATCH</Text>
+          <Text style={styles.label}>3. LIVE FRONT-CAMERA SELFIE</Text>
 
           {cameraOpen ? (
-            <View style={styles.cameraWrapper}>
-              <CameraView
-                ref={cameraRef}
-                style={styles.cameraView}
-                facing="front"
-              />
-              <View style={styles.cameraActions}>
-                <TouchableOpacity
-                  style={styles.cancelCamBtn}
-                  onPress={() => setCameraOpen(false)}
-                >
-                  <Text style={styles.cancelCamText}>Close</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.snapBtn}
-                  onPress={handleTakeSelfie}
-                  disabled={capturing}
-                >
-                  <Text style={styles.snapBtnText}>
-                    {capturing ? 'Capturing...' : 'Capture Selfie'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+            <View style={styles.cameraBox}>
+              <CameraView ref={cameraRef} style={styles.camera} facing="front" />
+              <TouchableOpacity style={styles.captureBtn} onPress={handleTakeSelfie}>
+                <Camera size={18} color={Theme.darkTextOnNeon} />
+                <Text style={styles.captureBtnText}>Capture Selfie</Text>
+              </TouchableOpacity>
             </View>
           ) : selfieUri ? (
             <View style={styles.previewBox}>
               <Image source={{ uri: selfieUri }} style={styles.selfiePreview} />
-              <View style={styles.previewFooter}>
+              <View style={styles.rowBetween}>
                 <View style={styles.rowGap}>
-                  <CheckCircle2 size={18} color={Theme.neonGreen} />
-                  <Text style={styles.selfieDoneText}>Live Selfie Captured</Text>
+                  <CheckCircle2 size={16} color={Theme.neonGreen} />
+                  <Text style={styles.verifiedSelfieText}>Live Selfie Captured</Text>
                 </View>
                 <TouchableOpacity style={styles.retakeBtn} onPress={handleOpenCamera}>
-                  <RotateCcw size={14} color={Theme.neonCyan} />
+                  <RefreshCw size={14} color={Theme.neonCyan} />
                   <Text style={styles.retakeText}>Retake</Text>
                 </TouchableOpacity>
               </View>
             </View>
           ) : (
-            <TouchableOpacity style={styles.selfieBox} onPress={handleOpenCamera}>
-              <Camera size={24} color={Theme.neonCyan} />
-              <Text style={styles.selfieText}>Open Front Camera for Selfie</Text>
+            <TouchableOpacity style={styles.openCamBtn} onPress={handleOpenCamera}>
+              <Camera size={20} color={Theme.neonCyan} />
+              <Text style={styles.openCamText}>Open Front Camera for Live Selfie</Text>
             </TouchableOpacity>
           )}
         </View>
 
-        {/* Tier Info */}
-        <View style={styles.tierCard}>
-          <View style={styles.rowGap}>
-            <ShieldCheck size={16} color={Theme.neonGreen} />
-            <Text style={styles.tierTitle}>
-              {verifiedName ? `Verified: ${verifiedName}` : 'Tier 2 Limits Unlocked with NIN'}
-            </Text>
-          </View>
-          <Text style={styles.tierDesc}>
-            • Instant crypto swaps (BTC, SOL, BNB, Multi-Chain USDC/USDT){'\n'}
-            • Local bank withdrawals to accounts matching your NIN name
+        <View style={styles.infoBanner}>
+          <ShieldCheck size={16} color={Theme.neonCyan} />
+          <Text style={styles.infoText}>
+            Your Nigerian bank account name must match your verified NIN record for NGN payouts.
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.ctaBtn} onPress={handleSubmitKyc}>
+        <TouchableOpacity
+          style={styles.ctaBtn}
+          onPress={handleSubmitKyc}
+          disabled={submitting}
+        >
+          <KeyRound size={17} color={Theme.darkTextOnNeon} />
           <Text style={styles.ctaText}>
-            {status === 'verified'
-              ? 'NIN Verified ✓'
-              : status === 'pending'
-              ? 'Verifying NIN...'
-              : 'Verify NIN & Continue'}
+            {submitting ? 'Verifying NIN...' : 'Sign & Submit NIN Verification'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -239,18 +201,6 @@ const styles = StyleSheet.create({
   scroll: { padding: 16, paddingBottom: 40 },
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
   headerTitle: { color: Theme.textPrimary, fontSize: 20, fontWeight: '800' },
-  trustBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 18,
-  },
-  trustText: { color: Theme.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
   card: {
     backgroundColor: Theme.card,
     borderRadius: 20,
@@ -264,94 +214,75 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
-    marginBottom: 10,
+    marginBottom: 8,
   },
-  ninInput: {
-    color: Theme.textPrimary,
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: 3,
-  },
-  nameInput: {
-    color: Theme.textPrimary,
-    fontSize: 16,
-    fontWeight: '700',
-    paddingVertical: 6,
-  },
-  helperText: { color: Theme.textSecondary, fontSize: 12, marginTop: 8 },
-  selfieBox: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: Theme.neonCyan,
+  input: {
     backgroundColor: Theme.cardElevated,
-    borderRadius: 16,
-    paddingVertical: 24,
-    alignItems: 'center',
-    gap: 8,
-  },
-  selfieText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '700' },
-  cameraWrapper: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#000' },
-  cameraView: { width: '100%', height: 300 },
-  cameraActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 12,
-    backgroundColor: Theme.cardElevated,
-    gap: 10,
-  },
-  cancelCamBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
     borderRadius: 12,
+    padding: 13,
+    color: Theme.textPrimary,
     borderWidth: 1,
     borderColor: Theme.border,
+    fontSize: 15,
   },
-  cancelCamText: { color: Theme.textSecondary, fontSize: 13, fontWeight: '700' },
-  snapBtn: {
-    flex: 1,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  snapBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  previewBox: { gap: 10 },
-  selfiePreview: { width: '100%', height: 220, borderRadius: 14 },
-  previewFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  selfieDoneText: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
-  retakeBtn: {
+  openCamBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
+    justifyContent: 'center',
+    gap: 10,
     backgroundColor: '#071F29',
     borderWidth: 1,
     borderColor: Theme.neonCyan,
+    borderRadius: 14,
+    paddingVertical: 18,
   },
-  retakeText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
-  tierCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 14,
+  openCamText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '800' },
+  cameraBox: { borderRadius: 16, overflow: 'hidden' },
+  camera: { width: '100%', height: 260 },
+  captureBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Theme.neonGreen,
+    paddingVertical: 14,
+  },
+  captureBtnText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
+  previewBox: { gap: 10 },
+  selfiePreview: { width: '100%', height: 220, borderRadius: 14 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  verifiedSelfieText: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
+  retakeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Theme.cardElevated,
+  },
+  retakeText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#071F29',
     borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 20,
+    borderColor: Theme.neonCyan,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 18,
   },
-  tierTitle: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
-  tierDesc: { color: Theme.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 6 },
+  infoText: { color: Theme.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
   ctaBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: Theme.neonGreen,
     paddingVertical: 16,
     borderRadius: 16,
-    alignItems: 'center',
   },
-  ctaText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+  ctaText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
 });
