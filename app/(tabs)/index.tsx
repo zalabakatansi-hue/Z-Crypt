@@ -128,20 +128,18 @@ export default function WalletHomeScreen() {
             ≈ ₦{totalNgn.toLocaleString('en-NG')} NGN (@ ₦{ngnRate.toLocaleString('en-NG')}/$)
           </Text>
 
-          {/* Primary 2-Button Row: Buy & Cash Out */}
           <View style={styles.primaryRow}>
             <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/buy')}>
               <PlusCircle size={16} color={Theme.darkTextOnNeon} />
               <Text style={styles.actionBtnText}>Buy Crypto</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.cashOutBtn} onPress={() => router.push('/offramp')}>
+            <TouchableOpacity style={styles.sellBtn} onPress={() => router.push('/offramp')}>
               <Landmark size={16} color={Theme.neonCyan} />
-              <Text style={styles.cashOutBtnText}>Cash Out</Text>
+              <Text style={styles.sellBtnText}>Sell Crypto</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Secondary 3-Button Row: Receive, Send, Swap */}
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/receive')}>
               <ArrowDownLeft size={15} color={Theme.neonGreen} />
@@ -250,6 +248,16 @@ export default function WalletHomeScreen() {
                     onPress={() => {
                       const coin = selectedAsset.symbol;
                       setSelectedAsset(null);
+                      router.push({ pathname: '/offramp', params: { coin } });
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Sell</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      const coin = selectedAsset.symbol;
+                      setSelectedAsset(null);
                       router.push({ pathname: '/receive', params: { coin } });
                     }}
                   >
@@ -272,15 +280,6 @@ export default function WalletHomeScreen() {
                     }}
                   >
                     <Text style={styles.secondaryBtnText}>Swap</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() => {
-                      setSelectedAsset(null);
-                      router.push('/offramp');
-                    }}
-                  >
-                    <Text style={styles.secondaryBtnText}>Cash Out</Text>
                   </TouchableOpacity>
                 </View>
               </>
@@ -343,7 +342,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   actionBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  cashOutBtn: {
+  sellBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -355,7 +354,7 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: 14,
   },
-  cashOutBtnText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
+  sellBtnText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
   actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   secondaryBtn: {
     flex: 1,
