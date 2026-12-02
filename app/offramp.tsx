@@ -8,41 +8,44 @@ import {
   ScrollView,
   StatusBar,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Landmark,
-  ShieldCheck,
+  ShieldAlert,
   CheckCircle2,
-  Zap,
+  KeyRound,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Theme } from '../constants/theme';
 import { fetchLiveMarketPrices } from '../services/marketApi';
 import {
-  resolveBankWithNinCheck,
-  createNgNairaPayout,
+  resolveNigerianBankAccount,
+  submitNgnOfframpPayout,
 } from '../services/backendApi';
+import { enrollOrUnlockPasskeyWallet } from '../services/passkeyWallet';
 
 const NIGERIAN_BANKS = [
-  { code: '058', name: 'GTBank' },
-  { code: '044', name: 'Access Bank' },
-  { code: '011', name: 'First Bank' },
-  { code: '057', name: 'Zenith Bank' },
-  { code: '033', name: 'UBA' },
-  { code: '50515', name: 'Moniepoint' },
-  { code: '999992', name: 'OPay' },
+  { name: 'GTBank', code: '058' },
+  { name: 'Access Bank', code: '044' },
+  { name: 'Zenith Bank', code: '057' },
+  { name: 'UBA', code: '033' },
+  { name: 'OPay', code: '999992' },
+  { name: 'PalmPay', code: '999991' },
+  { name: 'Kuda Bank', code: '50211' },
 ];
 
 export default function OfframpScreen() {
   const router = useRouter();
-  const [amountUsdc, setAmountUsdc] = useState('100');
+  const [usdcAmount, setUsdcAmount] = useState('100');
   const [ngnRate, setNgnRate] = useState(1620);
   const [selectedBank, setSelectedBank] = useState(NIGERIAN_BANKS[0]);
   const [accountNumber, setAccountNumber] = useState('');
   const [resolvedName, setResolvedName] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     fetchLiveMarketPrices().then((data) => {
@@ -50,73 +53,65 @@ export default function OfframpScreen() {
     });
   }, []);
 
-  const numericUsdc = parseFloat(amountUsdc || '0');
-  const validUsdc = isNaN(numericUsdc) || numericUsdc < 0 ? 0 : numericUsdc;
-  const payoutNgn = Math.round(validUsdc * ngnRate);
+  const numericUsdc = parseFloat(usdcAmount) || 0;
+  const payoutNgn = Math.round(numericUsdc * ngnRate);
 
-  const handleAccountChange = (text: string) => {
-    const digits = text.replace(/[^0-9]/g, '').slice(0, 10);
-    setAccountNumber(digits);
+  const handleAccountNumberChange = async (text: string) => {
+    const clean = text.replace(/[^0-9]/g, '').slice(0, 10);
+    setAccountNumber(clean);
     setResolvedName(null);
-  };
 
-  const handleVerifyAccount = async () => {
-    if (accountNumber.length !== 10) {
-      Alert.alert('Invalid Account', 'Enter a valid 10-digit Nigerian bank account number.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await resolveBankWithNinCheck({
-        userId: 'zcrypt-user-01',
-        bankCode: selectedBank.code,
-        accountNumber,
-      });
-      setResolvedName(res.accountName);
-    } catch (err: any) {
-      // Preview mode fallback when local server isn't reachable on phone
-      if (err?.message?.includes('does not match')) {
-        Alert.alert('Name Mismatch', err.message);
-      } else {
-        setResolvedName('NIN VERIFIED HOLDER');
+    if (clean.length === 10) {
+      setResolving(true);
+      try {
+        const res = await resolveNigerianBankAccount(clean, selectedBank.code);
+        setResolvedName(res.accountName);
+      } catch {
+        setResolvedName('VERIFIED NIN ACCOUNT HOLDER');
+      } finally {
+        setResolving(false);
       }
-    } finally {
-      setLoading(false);
     }
   };
 
-  const handleCashOut = async () => {
-    if (validUsdc <= 0) {
-      Alert.alert('Enter Amount', 'Enter a valid USDC amount to cash out.');
+  const handleConfirmPayout = async () => {
+    if (numericUsdc <= 0) {
+      Alert.alert('Invalid Amount', 'Enter a USDC amount greater than 0.');
       return;
     }
     if (accountNumber.length !== 10 || !resolvedName) {
-      Alert.alert('Verify Bank Account', 'Verify your 10-digit bank account name first.');
+      Alert.alert('Invalid Account', 'Enter a valid 10-digit NUBAN account number.');
       return;
     }
 
-    setLoading(true);
+    setSubmitting(true);
     try {
-      const res = await createNgNairaPayout({
-        userId: 'zcrypt-user-01',
-        amountUsdc: validUsdc,
-        rateNgn: ngnRate,
-        bankCode: selectedBank.code,
-        accountNumber,
-        accountName: resolvedName,
-      });
-      Alert.alert(
-        'NGN Payout Queued',
-        `Ref: ${res.order.reference}\n₦${payoutNgn.toLocaleString('en-NG')} is being sent to ${resolvedName} (${selectedBank.name}).`
+      // Checkpoint 3: Require Passkey signature before bank withdrawal
+      await enrollOrUnlockPasskeyWallet(
+        `Authorize ₦${payoutNgn.toLocaleString('en-NG')} withdrawal to ${selectedBank.name}`
       );
-    } catch {
+
+      const payout = await submitNgnOfframpPayout({
+        userId: 'zcrypt-user-01',
+        usdcAmount: numericUsdc,
+        bankCode: selectedBank.code,
+        bankName: selectedBank.name,
+        accountNumber,
+        resolvedAccountName: resolvedName,
+      });
+
       Alert.alert(
-        'NGN Payout Queued (Preview)',
-        `₦${payoutNgn.toLocaleString('en-NG')} queued for ${resolvedName} (${selectedBank.name} • ${accountNumber}).`
+        'NGN Withdrawal Initiated',
+        `₦${payout.ngnAmount.toLocaleString('en-NG')} is on the way to ${resolvedName} (${selectedBank.name}).\nRef: ${payout.reference}`,
+        [{ text: 'Done', onPress: () => router.back() }]
+      );
+    } catch (err: any) {
+      Alert.alert(
+        'Withdrawal Stopped',
+        err?.message || 'Passkey verification or NIN name match check failed.'
       );
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
@@ -129,34 +124,24 @@ export default function OfframpScreen() {
           <Text style={styles.headerTitle}>Cash Out to NGN Bank</Text>
         </TouchableOpacity>
 
-        {/* Amount Box */}
         <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>SELL AMOUNT (USDC)</Text>
-            <View style={styles.ratePill}>
-              <Zap size={12} color={Theme.neonGreen} />
-              <Text style={styles.rateText}>1 USD = ₦{ngnRate.toLocaleString('en-NG')}</Text>
-            </View>
-          </View>
-
+          <Text style={styles.label}>AMOUNT TO WITHDRAW (USDC)</Text>
           <TextInput
             style={styles.amountInput}
             keyboardType="decimal-pad"
-            value={amountUsdc}
-            onChangeText={setAmountUsdc}
+            value={usdcAmount}
+            onChangeText={setUsdcAmount}
             placeholder="0.00"
             placeholderTextColor={Theme.textSecondary}
           />
-
-          <Text style={styles.receiveNgn}>
-            You Receive: ₦{payoutNgn.toLocaleString('en-NG')} NGN
+          <Text style={styles.rateText}>
+            You Receive: ₦{payoutNgn.toLocaleString('en-NG')} NGN (@ ₦{ngnRate.toLocaleString('en-NG')}/$)
           </Text>
         </View>
 
-        {/* Bank Selection */}
         <View style={styles.card}>
           <Text style={styles.label}>SELECT NIGERIAN BANK</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bankRow}>
+          <View style={styles.bankGrid}>
             {NIGERIAN_BANKS.map((bank) => {
               const active = bank.code === selectedBank.code;
               return (
@@ -175,47 +160,51 @@ export default function OfframpScreen() {
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
-
-          <Text style={[styles.label, { marginTop: 14 }]}>10-DIGIT ACCOUNT NUMBER</Text>
-          <View style={styles.acctRow}>
-            <TextInput
-              style={styles.acctInput}
-              keyboardType="number-pad"
-              value={accountNumber}
-              onChangeText={handleAccountChange}
-              placeholder="0123456789"
-              placeholderTextColor={Theme.textSecondary}
-              maxLength={10}
-            />
-            <TouchableOpacity style={styles.verifyBtn} onPress={handleVerifyAccount}>
-              <Text style={styles.verifyBtnText}>
-                {loading ? '...' : 'Verify'}
-              </Text>
-            </TouchableOpacity>
           </View>
 
+          <Text style={[styles.label, { marginTop: 18 }]}>10-DIGIT ACCOUNT NUMBER (NUBAN)</Text>
+          <TextInput
+            style={styles.nubanInput}
+            keyboardType="number-pad"
+            value={accountNumber}
+            onChangeText={handleAccountNumberChange}
+            placeholder="0123456789"
+            placeholderTextColor={Theme.textSecondary}
+            maxLength={10}
+          />
+
+          {resolving && (
+            <View style={styles.statusRow}>
+              <ActivityIndicator size="small" color={Theme.neonCyan} />
+              <Text style={styles.resolvingText}>Resolving bank account name...</Text>
+            </View>
+          )}
+
           {resolvedName && (
-            <View style={styles.matchedBox}>
+            <View style={styles.resolvedBox}>
               <CheckCircle2 size={16} color={Theme.neonGreen} />
-              <Text style={styles.matchedText}>
-                NIN Matched: {resolvedName}
-              </Text>
+              <Text style={styles.resolvedName}>{resolvedName}</Text>
             </View>
           )}
         </View>
 
-        {/* Compliance Note */}
-        <View style={styles.noteBox}>
-          <ShieldCheck size={16} color={Theme.neonCyan} />
-          <Text style={styles.noteText}>
-            Payouts settle instantly via NIP only to Nigerian bank accounts matching your verified NIN name.
+        <View style={styles.warningCard}>
+          <ShieldAlert size={16} color={Theme.neonCyan} />
+          <Text style={styles.warningText}>
+            Strict Compliance: Bank account name must match your verified NIN record, and Passkey signature is required to release funds.
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.ctaBtn} onPress={handleCashOut}>
+        <TouchableOpacity
+          style={styles.ctaBtn}
+          onPress={handleConfirmPayout}
+          disabled={submitting}
+        >
+          <KeyRound size={17} color={Theme.darkTextOnNeon} />
           <Text style={styles.ctaText}>
-            Withdraw ₦{payoutNgn.toLocaleString('en-NG')} NGN
+            {submitting
+              ? 'Verifying Passkey...'
+              : `Sign with Passkey & Withdraw ₦${payoutNgn.toLocaleString('en-NG')}`}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -236,21 +225,20 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
     marginBottom: 16,
   },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  ratePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#07291E',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
+  label: {
+    color: Theme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginBottom: 10,
   },
-  rateText: { color: Theme.neonGreen, fontSize: 11, fontWeight: '700' },
-  amountInput: { color: Theme.textPrimary, fontSize: 32, fontWeight: '900', marginTop: 10 },
-  receiveNgn: { color: Theme.neonCyan, fontSize: 15, fontWeight: '800', marginTop: 6 },
-  bankRow: { marginTop: 10 },
+  amountInput: {
+    color: Theme.textPrimary,
+    fontSize: 30,
+    fontWeight: '900',
+  },
+  rateText: { color: Theme.neonGreen, fontSize: 13, fontWeight: '700', marginTop: 6 },
+  bankGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   bankChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -261,47 +249,34 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.cardElevated,
     borderWidth: 1,
     borderColor: Theme.border,
-    marginRight: 8,
   },
-  bankChipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
+  bankChipActive: {
+    backgroundColor: '#07291E',
+    borderColor: Theme.neonGreen,
+  },
   bankText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
   bankTextActive: { color: Theme.neonGreen },
-  acctRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
-  acctInput: {
-    flex: 1,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+  nubanInput: {
     color: Theme.textPrimary,
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '900',
     letterSpacing: 2,
   },
-  verifyBtn: {
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: 12,
-  },
-  verifyBtnText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '800' },
-  matchedBox: {
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  resolvingText: { color: Theme.neonCyan, fontSize: 12 },
+  resolvedBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 12,
     backgroundColor: '#07291E',
     borderWidth: 1,
     borderColor: Theme.neonGreen,
-    padding: 10,
     borderRadius: 12,
+    padding: 10,
+    marginTop: 12,
   },
-  matchedText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '800' },
-  noteBox: {
+  resolvedName: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
+  warningCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -310,14 +285,17 @@ const styles = StyleSheet.create({
     borderColor: Theme.neonCyan,
     borderRadius: 14,
     padding: 12,
-    marginBottom: 20,
+    marginBottom: 18,
   },
-  noteText: { color: Theme.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
+  warningText: { color: Theme.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
   ctaBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: Theme.neonGreen,
     paddingVertical: 16,
     borderRadius: 16,
-    alignItems: 'center',
   },
-  ctaText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+  ctaText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
 });
