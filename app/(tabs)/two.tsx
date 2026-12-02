@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,55 +10,87 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 import { ArrowDownUp, ShieldCheck, Zap } from 'lucide-react-native';
 import { Theme } from '../../constants/theme';
-import { fetchLiveSwapQuote } from '../../services/marketApi';
+import {
+  fetchLiveMarketPrices,
+  fetchLiveSwapQuote,
+  LivePrices,
+} from '../../services/marketApi';
 
-const PRICES_USD: Record<string, number> = {
-  SOL: 215.2,
-  'USDC (BSC)': 1.0,
-  'USDC (SOL)': 1.0,
-  BNB: 645.0,
-  BTC: 92400.0,
-};
-
-const TOKENS = Object.keys(PRICES_USD);
+const TOKENS = ['SOL', 'USDC (BSC)', 'USDC (SOL)', 'BNB', 'BTC'] as const;
+type TokenSymbol = (typeof TOKENS)[number];
 
 export default function SwapScreen() {
-  const [payToken, setPayToken] = useState('SOL');
-  const [receiveToken, setReceiveToken] = useState('USDC (BSC)');
+  const [payToken, setPayToken] = useState<TokenSymbol>('SOL');
+  const [receiveToken, setReceiveToken] = useState<TokenSymbol>('USDC (BSC)');
   const [payAmount, setPayAmount] = useState('1');
+
+  const [market, setMarket] = useState<LivePrices>({
+    btcUsd: 61000,
+    btcChange: 0,
+    solUsd: 73.0,
+    solChange: 0,
+    bnbUsd: 565.0,
+    bnbChange: 0,
+    ngnPerUsd: 1620,
+    isLive: false,
+    source: 'Cached Baseline',
+  });
+
   const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
-  const [routeName, setRouteName] = useState<string>('Z-Crypt Price Estimate');
+  const [routeName, setRouteName] = useState<string>('Live Market Estimate');
+
+  const refreshMarket = useCallback(() => {
+    fetchLiveMarketPrices().then((latest) => {
+      setMarket(latest);
+    });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshMarket();
+    }, [refreshMarket])
+  );
+
+  const tokenUsdPrice: Record<TokenSymbol, number> = {
+    SOL: market.solUsd,
+    BNB: market.bnbUsd,
+    BTC: market.btcUsd,
+    'USDC (BSC)': 1.0,
+    'USDC (SOL)': 1.0,
+  };
 
   const numericPay = parseFloat(payAmount || '0');
-  const usdValue = isNaN(numericPay) ? 0 : numericPay * PRICES_USD[payToken];
+  const validPay = isNaN(numericPay) || numericPay < 0 ? 0 : numericPay;
+  const usdValue = validPay * tokenUsdPrice[payToken];
   const fallbackReceive =
-    PRICES_USD[receiveToken] > 0 ? usdValue / PRICES_USD[receiveToken] : 0;
+    tokenUsdPrice[receiveToken] > 0 ? usdValue / tokenUsdPrice[receiveToken] : 0;
 
   useEffect(() => {
     let active = true;
-    if (!numericPay || numericPay <= 0 || payToken === receiveToken) {
+    if (!validPay || validPay <= 0 || payToken === receiveToken) {
       setLiveQuoteOut(null);
-      setRouteName('Z-Crypt Price Estimate');
+      setRouteName(market.isLive ? `${market.source} Rate` : 'Live Market Estimate');
       return;
     }
 
-    fetchLiveSwapQuote(payToken, receiveToken, numericPay).then((quote) => {
+    fetchLiveSwapQuote(payToken, receiveToken, validPay).then((quote) => {
       if (!active) return;
       if (quote && quote.estimatedOut > 0) {
         setLiveQuoteOut(quote.estimatedOut);
         setRouteName(quote.routeTool);
       } else {
         setLiveQuoteOut(null);
-        setRouteName('Z-Crypt Price Estimate');
+        setRouteName(market.isLive ? `${market.source} Rate` : 'Live Market Estimate');
       }
     });
 
     return () => {
       active = false;
     };
-  }, [payToken, receiveToken, numericPay]);
+  }, [payToken, receiveToken, validPay, market]);
 
   const finalReceive = liveQuoteOut ?? fallbackReceive;
 
@@ -69,7 +101,7 @@ export default function SwapScreen() {
   };
 
   const handleSwap = () => {
-    if (!numericPay || numericPay <= 0) {
+    if (!validPay || validPay <= 0) {
       Alert.alert('Enter Amount', 'Please enter a valid amount to swap.');
       return;
     }
@@ -80,7 +112,7 @@ export default function SwapScreen() {
 
     Alert.alert(
       'Passkey Sign Required',
-      `Swap ${numericPay} ${payToken} for ~${finalReceive.toFixed(
+      `Swap ${validPay} ${payToken} for ~${finalReceive.toFixed(
         receiveToken.startsWith('USDC') ? 2 : 5
       )} ${receiveToken} via ${routeName}?`,
       [
@@ -90,7 +122,7 @@ export default function SwapScreen() {
           onPress: () =>
             Alert.alert(
               'Swap Submitted',
-              `Route queued via ${routeName}: ${numericPay} ${payToken} → ${receiveToken}.`
+              `Route queued via ${routeName}: ${validPay} ${payToken} → ${receiveToken}.`
             ),
         },
       ]
