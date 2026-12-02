@@ -6,9 +6,9 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
+  Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Clipboard from 'expo-clipboard';
 import {
   KeyRound,
   ShieldCheck,
@@ -53,9 +53,9 @@ export default function AccountSecurityScreen() {
     }
   };
 
-  const copyAddress = async (label: string, address?: string) => {
+  const copyAddress = (label: string, address?: string) => {
     if (!address) return;
-    await Clipboard.setStringAsync(address);
+    Clipboard.setString(address);
     Alert.alert('Copied', `${label} address copied to clipboard.`);
   };
 
