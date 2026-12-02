@@ -61,7 +61,7 @@
       "typedRoutes": true
     },
     "updates": {
-      "url": "https://u.expo.dev/REPLACE_WITH_YOUR_EXPO_PROJECT_ID"
+      "url": "https://u.expo.dev/59ffe5cc-f284-47ce-bc21-b2aee6686273"
     },
     "runtimeVersion": {
       "policy": "appVersion"
@@ -69,7 +69,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "REPLACE_WITH_YOUR_EXPO_PROJECT_ID"
+        "projectId": "59ffe5cc-f284-47ce-bc21-b2aee6686273"
       }
     }
   }
