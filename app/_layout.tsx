@@ -12,6 +12,7 @@ export default function RootLayout() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="offramp" />
       <Stack.Screen name="receive" />
+      <Stack.Screen name="kyc" />
     </Stack>
   );
 }
