@@ -5,11 +5,10 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
   Share,
+  Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Clipboard from 'expo-clipboard';
 import {
   ArrowLeft,
   Copy,
@@ -71,7 +70,7 @@ export default function ReceiveCryptoScreen() {
       setWallet(created);
       return;
     }
-    await Clipboard.setStringAsync(activeAddress);
+    Clipboard.setString(activeAddress);
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
