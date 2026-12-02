@@ -345,4 +345,5 @@ const styles = StyleSheet.create({
   assetSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
   assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
   chainTag: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  changeText: { color:
+  changeText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
+});
