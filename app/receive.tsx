@@ -18,8 +18,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   KeyRound,
+  Network,
 } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Theme } from '../constants/theme';
 import {
   getStoredPasskeyWallet,
@@ -27,35 +28,85 @@ import {
   PasskeyWalletAccount,
 } from '../services/passkeyWallet';
 
-type NetworkOption = {
-  id: 'evm' | 'solana' | 'bitcoin';
+type CoinSymbol = 'USDC' | 'USDT' | 'BNB' | 'BTC' | 'SOL';
+type WalletChainKey = 'evm' | 'solana' | 'bitcoin';
+
+type ReceiveNetworkOption = {
+  id: string;
+  chainKey: WalletChainKey;
   label: string;
-  assets: string;
   warning: string;
 };
 
-const NETWORKS: NetworkOption[] = [
-  {
-    id: 'evm',
-    label: 'BNB / Base (EVM)',
-    assets: 'USDC, USDT, BNB',
-    warning: 'Send only BNB Smart Chain (BEP-20) or Base assets to this address.',
-  },
-  {
-    id: 'solana',
-    label: 'Solana',
-    assets: 'SOL, USDC (SPL), USDT',
-    warning: 'Send only Solana SPL assets or native SOL to this address.',
-  },
-  {
-    id: 'bitcoin',
-    label: 'Bitcoin',
-    assets: 'BTC (Native SegWit)',
-    warning: 'Send only native Bitcoin (BTC) to this address.',
-  },
-];
+const COIN_RECEIVE_NETWORKS: Record<CoinSymbol, ReceiveNetworkOption[]> = {
+  USDC: [
+    {
+      id: 'bsc',
+      chainKey: 'evm',
+      label: 'BNB Smart Chain (BSC / BEP-20)',
+      warning: 'Send only USDC on BNB Smart Chain (BEP-20) to this address.',
+    },
+    {
+      id: 'solana',
+      chainKey: 'solana',
+      label: 'Solana Network (SPL)',
+      warning: 'Send only USDC on Solana (SPL) to this address.',
+    },
+    {
+      id: 'base',
+      chainKey: 'evm',
+      label: 'Base Network',
+      warning: 'Send only USDC on Base to this address.',
+    },
+  ],
+  USDT: [
+    {
+      id: 'bsc',
+      chainKey: 'evm',
+      label: 'BNB Smart Chain (BSC / BEP-20)',
+      warning: 'Send only USDT on BNB Smart Chain (BEP-20) to this address.',
+    },
+    {
+      id: 'solana',
+      chainKey: 'solana',
+      label: 'Solana Network (SPL)',
+      warning: 'Send only USDT on Solana (SPL) to this address.',
+    },
+    {
+      id: 'base',
+      chainKey: 'evm',
+      label: 'Base Network',
+      warning: 'Send only USDT on Base to this address.',
+    },
+  ],
+  BNB: [
+    {
+      id: 'bsc',
+      chainKey: 'evm',
+      label: 'BSC Network (BNB Smart Chain)',
+      warning: 'Send only native BNB on BSC Network to this address.',
+    },
+  ],
+  BTC: [
+    {
+      id: 'btc',
+      chainKey: 'bitcoin',
+      label: 'Bitcoin Network (BTC)',
+      warning: 'Send only native Bitcoin (BTC) on the Bitcoin Network to this address.',
+    },
+  ],
+  SOL: [
+    {
+      id: 'solana',
+      chainKey: 'solana',
+      label: 'Solana Network (SOL)',
+      warning: 'Send only native SOL on the Solana Network to this address.',
+    },
+  ],
+};
 
-// Deterministic QR-style matrix generator using react-native-svg
+const COINS: CoinSymbol[] = ['USDC', 'USDT', 'BNB', 'BTC', 'SOL'];
+
 function AddressQrMatrix({ value, size = 190 }: { value: string; size?: number }) {
   const grid = useMemo(() => {
     const cells = 21;
@@ -123,9 +174,27 @@ function AddressQrMatrix({ value, size = 190 }: { value: string; size?: number }
 
 export default function ReceiveCryptoScreen() {
   const router = useRouter();
-  const [selectedNet, setSelectedNet] = useState<NetworkOption>(NETWORKS[0]);
+  const params = useLocalSearchParams<{ coin?: string }>();
+
+  const initialCoin: CoinSymbol =
+    params.coin && COINS.includes(params.coin.toUpperCase() as CoinSymbol)
+      ? (params.coin.toUpperCase() as CoinSymbol)
+      : 'USDC';
+
+  const [selectedCoin, setSelectedCoin] = useState<CoinSymbol>(initialCoin);
+  const [selectedNetworkId, setSelectedNetworkId] = useState<string>(
+    COIN_RECEIVE_NETWORKS[initialCoin][0].id
+  );
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (params.coin && COINS.includes(params.coin.toUpperCase() as CoinSymbol)) {
+      const normalized = params.coin.toUpperCase() as CoinSymbol;
+      setSelectedCoin(normalized);
+      setSelectedNetworkId(COIN_RECEIVE_NETWORKS[normalized][0].id);
+    }
+  }, [params.coin]);
 
   useEffect(() => {
     getStoredPasskeyWallet().then((stored) => {
@@ -133,14 +202,29 @@ export default function ReceiveCryptoScreen() {
     });
   }, []);
 
+  const availableNetworks = COIN_RECEIVE_NETWORKS[selectedCoin];
+  const isMultiNetwork = availableNetworks.length > 1;
+  const activeNetwork =
+    availableNetworks.find((n) => n.id === selectedNetworkId) || availableNetworks[0];
+
   const currentAddress = useMemo(() => {
     if (!wallet) {
-      if (selectedNet.id === 'bitcoin') return 'bc1qzcrypt9x8m4k2p7v0w3n5r8t6y4u2i0o9p8a7s';
-      if (selectedNet.id === 'solana') return 'ZCryp7SoL9x8m4k2p7v0w3n5r8t6y4u2i0o9p8a7s';
+      if (activeNetwork.chainKey === 'bitcoin') {
+        return 'bc1qzcrypt9x8m4k2p7v0w3n5r8t6y4u2i0o9p8a7s';
+      }
+      if (activeNetwork.chainKey === 'solana') {
+        return 'ZCryp7SoL9x8m4k2p7v0w3n5r8t6y4u2i0o9p8a7s';
+      }
       return '0x71C9A4B2E8F03D61A92C4E5B8F10D3A7E9C2B401';
     }
-    return wallet.addresses[selectedNet.id];
-  }, [wallet, selectedNet]);
+    return wallet.addresses[activeNetwork.chainKey];
+  }, [wallet, activeNetwork]);
+
+  const handleSelectCoin = (coin: CoinSymbol) => {
+    setSelectedCoin(coin);
+    setSelectedNetworkId(COIN_RECEIVE_NETWORKS[coin][0].id);
+    setCopied(false);
+  };
 
   const handleActivatePasskey = async () => {
     try {
@@ -166,7 +250,7 @@ export default function ReceiveCryptoScreen() {
   const handleShareAddress = async () => {
     try {
       await Share.share({
-        message: `My Z-Crypt ${selectedNet.label} (${selectedNet.assets}) deposit address:\n${currentAddress}`,
+        message: `My Z-Crypt ${selectedCoin} (${activeNetwork.label}) deposit address:\n${currentAddress}`,
       });
     } catch {
       Alert.alert('Share Cancelled', 'Could not open share sheet.');
@@ -179,10 +263,9 @@ export default function ReceiveCryptoScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
           <ArrowLeft size={22} color={Theme.textPrimary} />
-          <Text style={styles.headerTitle}>Receive Crypto</Text>
+          <Text style={styles.headerTitle}>Receive {selectedCoin}</Text>
         </TouchableOpacity>
 
-        {/* Passkey Wallet Banner if not yet enrolled */}
         {!wallet && (
           <TouchableOpacity style={styles.passkeyBanner} onPress={handleActivatePasskey}>
             <KeyRound size={17} color={Theme.neonCyan} />
@@ -192,36 +275,70 @@ export default function ReceiveCryptoScreen() {
           </TouchableOpacity>
         )}
 
-        {/* Network Selector */}
-        <Text style={styles.sectionLabel}>1. SELECT DEPOSIT NETWORK</Text>
-        <View style={styles.netRow}>
-          {NETWORKS.map((net) => {
-            const active = net.id === selectedNet.id;
+        {/* Coin Selector */}
+        <Text style={styles.sectionLabel}>1. SELECT COIN</Text>
+        <View style={styles.chipRow}>
+          {COINS.map((coin) => {
+            const active = coin === selectedCoin;
             return (
               <TouchableOpacity
-                key={net.id}
-                style={[styles.netChip, active && styles.netChipActive]}
-                onPress={() => {
-                  setSelectedNet(net);
-                  setCopied(false);
-                }}
+                key={coin}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => handleSelectCoin(coin)}
               >
-                <Text style={[styles.netChipTitle, active && styles.netChipTitleActive]}>
-                  {net.label}
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {coin}
                 </Text>
-                <Text style={styles.netChipAssets}>{net.assets}</Text>
               </TouchableOpacity>
             );
           })}
         </View>
 
+        {/* Network Selector (Multiple for USDC/USDT, Single Affiliated for BNB/BTC/SOL) */}
+        <View style={styles.netHeaderRow}>
+          <Network size={14} color={Theme.neonCyan} />
+          <Text style={styles.sectionLabel}>
+            {isMultiNetwork ? '2. SELECT DEPOSIT NETWORK' : '2. AFFILIATED NETWORK'}
+          </Text>
+        </View>
+
+        {isMultiNetwork ? (
+          <View style={styles.netRow}>
+            {availableNetworks.map((net) => {
+              const active = net.id === activeNetwork.id;
+              return (
+                <TouchableOpacity
+                  key={net.id}
+                  style={[styles.netChip, active && styles.netChipActive]}
+                  onPress={() => {
+                    setSelectedNetworkId(net.id);
+                    setCopied(false);
+                  }}
+                >
+                  <Text style={[styles.netChipTitle, active && styles.netChipTitleActive]}>
+                    {net.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        ) : (
+          <View style={styles.lockedNetBox}>
+            <Text style={styles.lockedNetText}>{activeNetwork.label}</Text>
+          </View>
+        )}
+
         {/* QR Code & Address Card */}
         <View style={styles.qrCard}>
-          <Text style={styles.badgeText}>{selectedNet.assets}</Text>
+          <Text style={styles.badgeText}>
+            {selectedCoin} • {activeNetwork.label}
+          </Text>
 
           <AddressQrMatrix value={currentAddress} size={190} />
 
-          <Text style={styles.addrLabel}>YOUR {selectedNet.label.toUpperCase()} ADDRESS</Text>
+          <Text style={styles.addrLabel}>
+            YOUR {selectedCoin} ({activeNetwork.label.toUpperCase()}) ADDRESS
+          </Text>
           <View style={styles.addressBox}>
             <Text style={styles.addressText} selectable>
               {currentAddress}
@@ -236,7 +353,7 @@ export default function ReceiveCryptoScreen() {
                 <Copy size={16} color={Theme.darkTextOnNeon} />
               )}
               <Text style={styles.copyBtnText}>
-                {copied ? 'Ready to Paste' : 'Copy / Quick Send'}
+                {copied ? 'Ready to Paste' : 'Copy / Share'}
               </Text>
             </TouchableOpacity>
 
@@ -250,7 +367,7 @@ export default function ReceiveCryptoScreen() {
         {/* Network Safety Warning */}
         <View style={styles.warningBox}>
           <AlertTriangle size={17} color={Theme.neonCyan} />
-          <Text style={styles.warningText}>{selectedNet.warning}</Text>
+          <Text style={styles.warningText}>{activeNetwork.warning}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -279,6 +396,29 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.8,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 16,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
+  chipText: { color: Theme.textSecondary, fontSize: 13, fontWeight: '800' },
+  chipTextActive: { color: Theme.neonGreen },
+  netHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginBottom: 10,
   },
   netRow: { gap: 8, marginBottom: 18 },
@@ -293,9 +433,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#07291E',
     borderColor: Theme.neonGreen,
   },
-  netChipTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
+  netChipTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
   netChipTitleActive: { color: Theme.neonGreen },
-  netChipAssets: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  lockedNetBox: {
+    padding: 13,
+    borderRadius: 14,
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    marginBottom: 18,
+  },
+  lockedNetText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '800' },
   qrCard: {
     backgroundColor: Theme.card,
     borderRadius: 22,
@@ -327,6 +475,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.8,
     marginBottom: 8,
+    textAlign: 'center',
   },
   addressBox: {
     width: '100%',
