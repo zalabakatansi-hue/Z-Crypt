@@ -2,31 +2,30 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  TextInput,
+  ScrollView,
   TouchableOpacity,
   StyleSheet,
-  ScrollView,
   StatusBar,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowDownUp, ShieldCheck, Zap } from 'lucide-react-native';
-import { Theme } from '../../constants/theme';
 import {
-  fetchLiveMarketPrices,
-  fetchLiveSwapQuote,
-  LivePrices,
-} from '../../services/marketApi';
+  ArrowDownLeft,
+  ArrowUpRight,
+  Repeat,
+  Landmark,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+} from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { Theme } from '../../constants/theme';
+import { fetchLiveMarketPrices, LivePrices } from '../../services/marketApi';
 
-const TOKENS = ['SOL', 'USDC (BSC)', 'USDC (SOL)', 'BNB', 'BTC'] as const;
-type TokenSymbol = (typeof TOKENS)[number];
+export default function WalletScreen() {
+  const router = useRouter();
+  const [hideBalance, setHideBalance] = useState(false);
 
-export default function SwapScreen() {
-  const [payToken, setPayToken] = useState<TokenSymbol>('SOL');
-  const [receiveToken, setReceiveToken] = useState<TokenSymbol>('USDC (BSC)');
-  const [payAmount, setPayAmount] = useState('1');
-
-  const [market, setMarket] = useState<LivePrices>({
+  const [prices, setPrices] = useState<LivePrices>({
     btcUsd: 61000,
     btcChange: 0,
     solUsd: 73.0,
@@ -38,199 +37,200 @@ export default function SwapScreen() {
     source: 'Cached Baseline',
   });
 
-  const [liveQuoteOut, setLiveQuoteOut] = useState<number | null>(null);
-  const [routeName, setRouteName] = useState<string>('Live Market Estimate');
+  const loadPrices = () => {
+    fetchLiveMarketPrices().then(setPrices);
+  };
 
   useEffect(() => {
-    fetchLiveMarketPrices().then(setMarket);
+    loadPrices();
   }, []);
 
-  const tokenUsdPrice: Record<TokenSymbol, number> = {
-    SOL: market.solUsd,
-    BNB: market.bnbUsd,
-    BTC: market.btcUsd,
-    'USDC (BSC)': 1.0,
-    'USDC (SOL)': 1.0,
-  };
+  const usdcBalance = 965.5;
 
-  const numericPay = parseFloat(payAmount || '0');
-  const validPay = isNaN(numericPay) || numericPay < 0 ? 0 : numericPay;
-  const usdValue = validPay * tokenUsdPrice[payToken];
-  const fallbackReceive =
-    tokenUsdPrice[receiveToken] > 0 ? usdValue / tokenUsdPrice[receiveToken] : 0;
+  const liveAssets = [
+    {
+      id: 'btc',
+      name: 'Bitcoin',
+      symbol: 'BTC',
+      balance: 0.042,
+      priceUsd: prices.btcUsd,
+      change24h: `${prices.btcChange >= 0 ? '+' : ''}${prices.btcChange}%`,
+      accent: '#F7931A',
+    },
+    {
+      id: 'sol',
+      name: 'Solana',
+      symbol: 'SOL',
+      balance: 14.5,
+      priceUsd: prices.solUsd,
+      change24h: `${prices.solChange >= 0 ? '+' : ''}${prices.solChange}%`,
+      accent: '#00F59B',
+    },
+    {
+      id: 'bnb',
+      name: 'BNB Chain',
+      symbol: 'BNB',
+      balance: 2.15,
+      priceUsd: prices.bnbUsd,
+      change24h: `${prices.bnbChange >= 0 ? '+' : ''}${prices.bnbChange}%`,
+      accent: '#00D8FF',
+    },
+  ];
 
-  useEffect(() => {
-    let active = true;
-    if (!validPay || validPay <= 0 || payToken === receiveToken) {
-      setLiveQuoteOut(null);
-      setRouteName('Live Market Estimate');
-      return;
-    }
+  const totalUsd =
+    usdcBalance +
+    liveAssets.reduce((sum, item) => sum + item.balance * item.priceUsd, 0);
 
-    fetchLiveSwapQuote(payToken, receiveToken, validPay).then((quote) => {
-      if (!active) return;
-      if (quote && quote.estimatedOut > 0) {
-        setLiveQuoteOut(quote.estimatedOut);
-        setRouteName(quote.routeTool);
-      } else {
-        setLiveQuoteOut(null);
-        setRouteName(market.isLive ? `${market.source} Rate` : 'Live Market Estimate');
-      }
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [payToken, receiveToken, validPay, market.isLive, market.source]);
-
-  const finalReceive = liveQuoteOut ?? fallbackReceive;
-
-  const flipTokens = () => {
-    const prevPay = payToken;
-    setPayToken(receiveToken);
-    setReceiveToken(prevPay);
-  };
-
-  const handleSwap = () => {
-    if (!validPay || validPay <= 0) {
-      Alert.alert('Enter Amount', 'Please enter a valid amount to swap.');
-      return;
-    }
-    if (payToken === receiveToken) {
-      Alert.alert('Same Asset', 'Pick two different tokens or chains to swap.');
-      return;
-    }
-
-    Alert.alert(
-      'Passkey Sign Required',
-      `Swap ${validPay} ${payToken} for ~${finalReceive.toFixed(
-        receiveToken.startsWith('USDC') ? 2 : 5
-      )} ${receiveToken} via ${routeName}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Approve with Passkey',
-          onPress: () =>
-            Alert.alert(
-              'Swap Submitted',
-              `Route queued via ${routeName}: ${validPay} ${payToken} → ${receiveToken}.`
-            ),
-        },
-      ]
-    );
-  };
+  const totalNgn = totalUsd * prices.ngnPerUsd;
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
       <ScrollView contentContainerStyle={styles.scroll}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Z-CRYPT // SWAP</Text>
-          <View style={styles.badge}>
-            <Zap size={13} color={Theme.neonGreen} />
-            <Text style={styles.badgeText}>Multi-Chain Route</Text>
+        {/* Top Bar */}
+        <View style={styles.topBar}>
+          <View>
+            <Text style={styles.brand}>Z-CRYPT</Text>
+            <TouchableOpacity
+              style={styles.verifiedRow}
+              onPress={() => router.push('/kyc')}
+            >
+              <ShieldCheck size={14} color={Theme.neonCyan} />
+              <Text style={styles.verifiedText}>
+                NIN Verified • Passkey Active
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Pay Card */}
-        <View style={styles.box}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>YOU PAY</Text>
-            <Text style={styles.usdSub}>≈ ${usdValue.toFixed(2)} USD</Text>
+        {/* Portfolio Card */}
+        <View style={styles.portfolioCard}>
+          <View style={styles.cardTopRow}>
+            <Text style={styles.portfolioLabel}>SELF-CUSTODY PORTFOLIO</Text>
+            <TouchableOpacity onPress={() => setHideBalance(!hideBalance)}>
+              {hideBalance ? (
+                <EyeOff size={18} color={Theme.neonGreen} />
+              ) : (
+                <Eye size={18} color={Theme.neonGreen} />
+              )}
+            </TouchableOpacity>
           </View>
 
-          <TextInput
-            style={styles.input}
-            keyboardType="decimal-pad"
-            value={payAmount}
-            onChangeText={setPayAmount}
-            placeholder="0.00"
-            placeholderTextColor={Theme.textSecondary}
-          />
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-            {TOKENS.map((token) => (
-              <TouchableOpacity
-                key={token}
-                style={[styles.chip, payToken === token && styles.chipActiveGreen]}
-                onPress={() => setPayToken(token)}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    payToken === token && styles.chipTextActiveGreen,
-                  ]}
-                >
-                  {token}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Flip Button */}
-        <TouchableOpacity style={styles.flipBtn} onPress={flipTokens}>
-          <ArrowDownUp size={20} color={Theme.neonCyan} />
-        </TouchableOpacity>
-
-        {/* Receive Card */}
-        <View style={styles.box}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>YOU RECEIVE (EST.)</Text>
-            <Text style={styles.usdSub}>≈ ${usdValue.toFixed(2)} USD</Text>
-          </View>
-
-          <Text style={styles.receiveOutput}>
-            {finalReceive.toFixed(receiveToken.startsWith('USDC') ? 2 : 5)}
+          <Text style={styles.totalUsd}>
+            {hideBalance
+              ? '••••••••'
+              : `$${totalUsd.toLocaleString('en-US', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`}
           </Text>
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-            {TOKENS.map((token) => (
-              <TouchableOpacity
-                key={token}
-                style={[
-                  styles.chip,
-                  receiveToken === token && styles.chipActiveCyan,
-                ]}
-                onPress={() => setReceiveToken(token)}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    receiveToken === token && styles.chipTextActiveCyan,
-                  ]}
-                >
-                  {token}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
+          <Text style={styles.totalNgn}>
+            {hideBalance
+              ? '••••••••'
+              : `≈ ₦${Math.round(totalNgn).toLocaleString('en-NG')} NGN`}
+          </Text>
+
+          <TouchableOpacity onPress={loadPrices} style={styles.feedRow}>
+            <Text
+              style={[
+                styles.feedText,
+                { color: prices.isLive ? Theme.neonGreen : Theme.neonCyan },
+              ]}
+            >
+              {prices.source} • Tap to Refresh
+            </Text>
+          </TouchableOpacity>
+
+          {/* Quick Actions */}
+          <View style={styles.actionsRow}>
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => router.push('/receive')}
+            >
+              <View style={styles.actionIconBox}>
+                <ArrowDownLeft size={20} color={Theme.neonGreen} />
+              </View>
+              <Text style={styles.actionLabel}>Receive</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => router.push('/receive')}
+            >
+              <View style={styles.actionIconBox}>
+                <ArrowUpRight size={20} color={Theme.neonCyan} />
+              </View>
+              <Text style={styles.actionLabel}>Send</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => router.push('/(tabs)/two')}
+            >
+              <View style={styles.actionIconBox}>
+                <Repeat size={20} color={Theme.neonGreen} />
+              </View>
+              <Text style={styles.actionLabel}>Swap</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => router.push('/offramp')}
+            >
+              <View style={styles.actionIconBox}>
+                <Landmark size={20} color={Theme.neonCyan} />
+              </View>
+              <Text style={styles.actionLabel}>Cash Out</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* Route Info */}
-        <View style={styles.infoCard}>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>Active Route</Text>
-            <Text style={styles.infoVal}>{routeName}</Text>
+        {/* Multi-Chain Stablecoins */}
+        <Text style={styles.sectionHeader}>STABLECOINS // MULTI-CHAIN</Text>
+        <View style={styles.assetCard}>
+          <View style={[styles.tokenBadge, { borderColor: Theme.neonCyan }]}>
+            <Text style={[styles.tokenLetter, { color: Theme.neonCyan }]}>$</Text>
           </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>Execution Mode</Text>
-            <Text style={styles.infoVal}>Self-Custody Passkey</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.assetName}>USDC Unified</Text>
+            <Text style={styles.assetSub}>BSC • Solana • Base • Arbitrum</Text>
           </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>Off-Ramp Ready</Text>
-            <View style={styles.inlineVerified}>
-              <ShieldCheck size={14} color={Theme.neonGreen} />
-              <Text style={styles.infoValGreen}>Instant NGN Cash Out</Text>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.assetUsd}>${usdcBalance.toFixed(2)}</Text>
+            <Text style={styles.chainTag}>4 Chains</Text>
+          </View>
+        </View>
+
+        {/* Spot Assets */}
+        <Text style={styles.sectionHeader}>SPOT & SWAP ASSETS</Text>
+        {liveAssets.map((asset) => {
+          const val = asset.balance * asset.priceUsd;
+          return (
+            <View key={asset.id} style={styles.assetCard}>
+              <View style={[styles.tokenBadge, { borderColor: asset.accent }]}>
+                <Text style={[styles.tokenLetter, { color: asset.accent }]}>
+                  {asset.symbol[0]}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.assetName}>{asset.name}</Text>
+                <Text style={styles.assetSub}>
+                  {asset.balance} {asset.symbol}
+                </Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.assetUsd}>
+                  ${val.toLocaleString('en-US', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </Text>
+                <Text style={styles.changeText}>{asset.change24h}</Text>
+              </View>
             </View>
-          </View>
-        </View>
-
-        <TouchableOpacity style={styles.ctaBtn} onPress={handleSwap}>
-          <Text style={styles.ctaText}>
-            Swap {payToken} → {receiveToken}
-          </Text>
-        </TouchableOpacity>
+          );
+        })}
       </ScrollView>
     </SafeAreaView>
   );
@@ -239,85 +239,111 @@ export default function SwapScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.bg },
   scroll: { padding: 16, paddingBottom: 40 },
-  header: {
+  topBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
   },
-  title: { color: Theme.textPrimary, fontSize: 18, fontWeight: '800', letterSpacing: 0.6 },
-  badge: {
+  brand: {
+    color: Theme.textPrimary,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  verifiedRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#07291E',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
+    marginTop: 3,
+  },
+  verifiedText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '600' },
+  portfolioCard: {
+    backgroundColor: '#0A1918',
+    borderRadius: 24,
+    padding: 20,
     borderWidth: 1,
     borderColor: Theme.neonGreen,
+    marginBottom: 22,
   },
-  badgeText: { color: Theme.neonGreen, fontSize: 11, fontWeight: '700' },
-  box: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
+  cardTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  usdSub: { color: Theme.textSecondary, fontSize: 12, fontWeight: '600' },
-  input: { color: Theme.textPrimary, fontSize: 32, fontWeight: '900', marginTop: 8 },
-  receiveOutput: { color: Theme.neonCyan, fontSize: 32, fontWeight: '900', marginTop: 8 },
-  chipRow: { marginTop: 14 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 14,
+  portfolioLabel: {
+    color: Theme.neonGreen,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  totalUsd: {
+    color: Theme.textPrimary,
+    fontSize: 34,
+    fontWeight: '900',
+    marginTop: 8,
+  },
+  totalNgn: {
+    color: Theme.textSecondary,
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  feedRow: {
+    marginTop: 6,
+  },
+  feedText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 22,
+  },
+  actionItem: { alignItems: 'center', gap: 6 },
+  actionIconBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     backgroundColor: Theme.cardElevated,
     borderWidth: 1,
     borderColor: Theme.border,
-    marginRight: 8,
-  },
-  chipActiveGreen: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipActiveCyan: { backgroundColor: '#071F29', borderColor: Theme.neonCyan },
-  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  chipTextActiveGreen: { color: Theme.neonGreen },
-  chipTextActiveCyan: { color: Theme.neonCyan },
-  flipBtn: {
-    alignSelf: 'center',
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
     justifyContent: 'center',
     alignItems: 'center',
-    marginVertical: -12,
-    zIndex: 2,
   },
-  infoCard: {
+  actionLabel: { color: Theme.textPrimary, fontSize: 12, fontWeight: '700' },
+  sectionHeader: {
+    color: Theme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    marginBottom: 10,
+  },
+  assetCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
     backgroundColor: Theme.card,
     borderRadius: 18,
     padding: 14,
     borderWidth: 1,
     borderColor: Theme.border,
-    marginTop: 16,
-    gap: 10,
+    marginBottom: 10,
   },
-  infoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  infoKey: { color: Theme.textSecondary, fontSize: 13 },
-  infoVal: { color: Theme.textPrimary, fontSize: 13, fontWeight: '700' },
-  inlineVerified: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  infoValGreen: { color: Theme.neonGreen, fontSize: 13, fontWeight: '700' },
-  ctaBtn: {
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 16,
-    borderRadius: 16,
+  tokenBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    backgroundColor: Theme.cardElevated,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 20,
   },
-  ctaText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+  tokenLetter: { fontSize: 16, fontWeight: '900' },
+  assetName: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  assetSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  chainTag: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  changeText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
 });
