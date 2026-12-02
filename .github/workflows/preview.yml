@@ -8,6 +8,8 @@ on:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      npm_config_legacy_peer_deps: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,11 +17,11 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies and EAS CLI
         run: |
-          npm install --legacy-peer-deps
+          npm install
           npm install -g eas-cli
 
       - name: Publish Expo preview update
