@@ -162,12 +162,12 @@ export default function WalletHomeScreen() {
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
               <ShieldCheck size={18} color={Theme.neonGreen} />
-              <Text style={styles.kycTitle}>NIN Identity Verification (No BVN)</Text>
+              <Text style={styles.kycTitle}>NIN Identity Verification</Text>
             </View>
             <ArrowUpRight size={18} color={Theme.textSecondary} />
           </View>
           <Text style={styles.kycSub}>
-            Verify your 11-digit NIN + live selfie for NGN bank withdrawals with strict name matching.
+            Verify your 11-digit NIN + live selfie for NGN bank payouts with strict name matching.
           </Text>
         </TouchableOpacity>
 
