@@ -16,11 +16,18 @@ import {
   ShieldCheck,
   KeyRound,
   CheckCircle2,
+  BookmarkCheck,
 } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Theme } from '../constants/theme';
 import { fetchLiveMarketPrices } from '../services/marketApi';
 import { enrollOrUnlockPasskeyWallet } from '../services/passkeyWallet';
+import { getVerifiedNinProfile, VerifiedNinProfile } from '../services/kycStorage';
+import {
+  getSavedPayoutAccounts,
+  savePayoutAccount,
+  SavedPayoutAccount,
+} from '../services/payoutAccountsStorage';
 
 type SellCoin = 'USDC' | 'USDT' | 'BTC' | 'ETH' | 'SOL' | 'TON' | 'BNB';
 
@@ -52,7 +59,8 @@ export default function SellCryptoScreen() {
   const [ngnInput, setNgnInput] = useState('50000');
   const [ngnRate, setNgnRate] = useState(1620);
   const [coinPrices, setCoinPrices] = useState<Record<SellCoin, number>>(COIN_DEFAULT_PRICES);
-  const [ninInput, setNinInput] = useState('');
+  const [kycProfile, setKycProfile] = useState<VerifiedNinProfile | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<SavedPayoutAccount[]>([]);
   const [bankCode, setBankCode] = useState('058');
   const [bankName, setBankName] = useState('GTBank Nigeria');
   const [accountNumber, setAccountNumber] = useState('');
@@ -67,6 +75,19 @@ export default function SellCryptoScreen() {
   }, [params.coin]);
 
   useEffect(() => {
+    getVerifiedNinProfile().then((profile) => {
+      if (profile) setKycProfile(profile);
+    });
+    getSavedPayoutAccounts().then((list) => {
+      setSavedAccounts(list);
+      if (list.length > 0 && !accountNumber) {
+        const latest = list[0];
+        setBankCode(latest.bankCode);
+        setBankName(latest.bankName);
+        setAccountNumber(latest.accountNumber);
+        setResolvedName(latest.accountName);
+      }
+    });
     fetchLiveMarketPrices().then((live) => {
       if (live.ngnPerUsd > 0) setNgnRate(live.ngnPerUsd);
       setCoinPrices((prev) => ({
@@ -77,6 +98,13 @@ export default function SellCryptoScreen() {
       }));
     });
   }, []);
+
+  const handleSelectSavedAccount = (item: SavedPayoutAccount) => {
+    setBankCode(item.bankCode);
+    setBankName(item.bankName);
+    setAccountNumber(item.accountNumber);
+    setResolvedName(item.accountName);
+  };
 
   const numericNgn = parseFloat(ngnInput.replace(/,/g, '')) || 0;
   const usdEquivalent = ngnRate > 0 ? numericNgn / ngnRate : 0;
@@ -97,7 +125,7 @@ export default function SellCryptoScreen() {
         body: JSON.stringify({
           bankCode,
           accountNumber,
-          nin: ninInput.trim() || undefined,
+          nin: kycProfile?.nin || undefined,
         }),
       });
       const data = await res.json();
@@ -105,7 +133,10 @@ export default function SellCryptoScreen() {
         throw new Error(data.error || 'Could not resolve bank account.');
       }
       if (data.ninVerified && data.nameMatchesNin === false) {
-        Alert.alert('NIN Name Mismatch', data.mismatchReason || 'Account name does not match NIN.');
+        Alert.alert(
+          'Account Name Mismatch',
+          data.mismatchReason || 'Bank account name must match your verified profile.'
+        );
       }
       setResolvedName(data.accountName);
     } catch (err: any) {
@@ -116,6 +147,17 @@ export default function SellCryptoScreen() {
   };
 
   const handleConfirmSell = async () => {
+    if (!kycProfile) {
+      Alert.alert(
+        'One-Time KYC Required',
+        'Complete your quick one-time NIN verification first to unlock NGN bank payouts.',
+        [
+          { text: 'Verify Now', onPress: () => router.push('/kyc') },
+          { text: 'Cancel', style: 'cancel' },
+        ]
+      );
+      return;
+    }
     if (numericNgn < 1000) {
       Alert.alert('Minimum Amount', 'Enter at least ₦1,000 NGN to sell crypto.');
       return;
@@ -138,7 +180,7 @@ export default function SellCryptoScreen() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          nin: ninInput.trim() || undefined,
+          nin: kycProfile.nin,
           coin: selectedCoin,
           cryptoAmount: Number(formattedCrypto),
           amountNgn: numericNgn,
@@ -152,11 +194,18 @@ export default function SellCryptoScreen() {
         throw new Error(data.error || 'Payout failed.');
       }
 
+      const finalAcctName = data.payout?.accountName || resolvedName || kycProfile.fullName;
+      const updatedList = await savePayoutAccount({
+        bankCode,
+        bankName,
+        accountNumber,
+        accountName: finalAcctName,
+      });
+      setSavedAccounts(updatedList);
+
       Alert.alert(
         `Payout ${data.payout?.id || 'Initiated'}`,
-        `Sold ${formattedCrypto} ${selectedCoin} for ₦${numericNgn.toLocaleString('en-NG')} to ${
-          data.payout?.accountName || resolvedName || accountNumber
-        } (${bankName}).`,
+        `Sold ${formattedCrypto} ${selectedCoin} for ₦${numericNgn.toLocaleString('en-NG')} to ${finalAcctName} (${bankName}).`,
         [{ text: 'Done', onPress: () => router.back() }]
       );
     } catch (err: any) {
@@ -234,30 +283,54 @@ export default function SellCryptoScreen() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>3. NIGERIAN BANK ACCOUNT (MATCHES VERIFIED NIN)</Text>
+          <Text style={styles.label}>3. NIGERIAN BANK ACCOUNT</Text>
 
-          <TextInput
-            style={[styles.input, { marginBottom: 10 }]}
-            keyboardType="numeric"
-            maxLength={11}
-            value={ninInput}
-            onChangeText={(txt) => setNinInput(txt.replace(/[^0-9]/g, ''))}
-            placeholder="Verified 11-digit NIN (for name check)"
-            placeholderTextColor={Theme.textSecondary}
-          />
+          {savedAccounts.length > 0 && (
+            <View style={styles.savedSection}>
+              <View style={styles.savedHeader}>
+                <BookmarkCheck size={14} color={Theme.neonGreen} />
+                <Text style={styles.savedTitle}>SAVED PAYOUT ACCOUNTS (TAP TO USE)</Text>
+              </View>
+              {savedAccounts.map((item) => {
+                const isSelected =
+                  item.accountNumber === accountNumber && item.bankCode === bankCode;
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[styles.savedCard, isSelected && styles.savedCardActive]}
+                    onPress={() => handleSelectSavedAccount(item)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.savedBankLine}>
+                        {item.bankName} • {item.accountNumber}
+                      </Text>
+                      <Text style={styles.savedHolder}>{item.accountName}</Text>
+                    </View>
+                    {isSelected && <CheckCircle2 size={16} color={Theme.neonGreen} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
           <View style={styles.bankRow}>
             <TextInput
               style={[styles.input, { flex: 1 }]}
               value={bankCode}
-              onChangeText={setBankCode}
+              onChangeText={(val) => {
+                setBankCode(val);
+                setResolvedName('');
+              }}
               placeholder="Code (e.g. 058)"
               placeholderTextColor={Theme.textSecondary}
             />
             <TextInput
               style={[styles.input, { flex: 2 }]}
               value={bankName}
-              onChangeText={setBankName}
+              onChangeText={(val) => {
+                setBankName(val);
+                setResolvedName('');
+              }}
               placeholder="Bank Name"
               placeholderTextColor={Theme.textSecondary}
             />
@@ -293,7 +366,9 @@ export default function SellCryptoScreen() {
         <View style={styles.infoBanner}>
           <ShieldCheck size={16} color={Theme.neonCyan} />
           <Text style={styles.infoText}>
-            Requires Passkey signature. Payouts settle only to bank accounts matching your NIN record.
+            {kycProfile
+              ? `Verified as ${kycProfile.fullName}. Authorize payout with your Passkey.`
+              : 'Requires Passkey signature. Payouts settle to your verified bank account.'}
           </Text>
         </View>
 
@@ -383,6 +458,25 @@ const styles = StyleSheet.create({
   },
   summaryCrypto: { color: Theme.neonCyan, fontSize: 22, fontWeight: '900', marginTop: 4 },
   summaryMeta: { color: Theme.textSecondary, fontSize: 12, marginTop: 4 },
+  savedSection: { marginBottom: 14, gap: 8 },
+  savedHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  savedTitle: { color: Theme.neonGreen, fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  savedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 11,
+    borderRadius: 12,
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  savedCardActive: {
+    backgroundColor: '#07291E',
+    borderColor: Theme.neonGreen,
+  },
+  savedBankLine: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
+  savedHolder: { color: Theme.textSecondary, fontSize: 11, marginTop: 2 },
   bankRow: { flexDirection: 'row', gap: 8 },
   input: {
     backgroundColor: Theme.cardElevated,
