@@ -19,10 +19,9 @@ export default function RootLayout() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: Theme.bg },
-          animation: 'slide_from_right',
         }}
       >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" />
         <Stack.Screen name="buy" />
         <Stack.Screen name="offramp" />
         <Stack.Screen name="receive" />
