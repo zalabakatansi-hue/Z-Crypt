@@ -30,22 +30,14 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import { CoinIcon } from '../../components/CoinIcon';
-import { fetchLiveMarketPrices } from '../../services/marketApi';
-import {
-  getStoredPasskeyWallet,
-  enrollOrUnlockPasskeyWallet,
-  PasskeyWalletAccount,
-} from '../../services/passkeyWallet';
-import { getVerifiedNinProfile } from '../../services/kycStorage';
-import { fetchTransactions, ZCryptTransaction } from '../../services/transactionsApi';
-import { fetchOnChainBalances } from '../../services/chainBalances';
-import {
-  getStatusAlerts,
-  markAlertSeen,
-  StatusAlertItem,
-} from '../../services/alertsStorage';
+import * as MarketApi from '../../services/marketApi';
+import * as PasskeyWallet from '../../services/passkeyWallet';
+import * as KycStorage from '../../services/kycStorage';
+import * as TransactionsApi from '../../services/transactionsApi';
+import * as ChainBalances from '../../services/chainBalances';
+import * as AlertsStorage from '../../services/alertsStorage';
 
-// How long the banner stays visible on screen before disappearing (e.g. 15_000 = 15s, 120_000 = 2m)
+// How long the banner stays visible on screen before disappearing (15_000 = 15s, 120_000 = 2m)
 const BANNER_DURATION_MS = 15_000;
 
 interface AssetItem {
@@ -59,10 +51,10 @@ interface AssetItem {
 
 export default function WalletHomeScreen() {
   const router = useRouter();
-  const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletAccount | null>(null);
+  const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWallet.PasskeyWalletAccount | null>(null);
   const [isKycVerified, setIsKycVerified] = useState(false);
-  const [recentTx, setRecentTx] = useState<ZCryptTransaction[]>([]);
-  const [activeBanner, setActiveBanner] = useState<StatusAlertItem | null>(null);
+  const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
+  const [activeBanner, setActiveBanner] = useState<AlertsStorage.StatusAlertItem | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [syncingChain, setSyncingChain] = useState(false);
   const [chainLive, setChainLive] = useState(false);
@@ -77,47 +69,67 @@ export default function WalletHomeScreen() {
   ]);
 
   const loadMarketData = useCallback(async () => {
-    const live = await fetchLiveMarketPrices();
-    setAssets((prev) =>
-      prev.map((item) => {
-        if (item.symbol === 'BTC' && live.btcUsd > 0) return { ...item, usdPrice: live.btcUsd };
-        if (item.symbol === 'SOL' && live.solUsd > 0) return { ...item, usdPrice: live.solUsd };
-        if (item.symbol === 'BNB' && live.bnbUsd > 0) return { ...item, usdPrice: live.bnbUsd };
-        return item;
-      })
-    );
-  }, []);
-
-  const syncOnChainBalances = useCallback(async (walletObj?: PasskeyWalletAccount | null) => {
-    const activeWallet = walletObj ?? (await getStoredPasskeyWallet());
-    if (!activeWallet?.addresses) return;
-    setSyncingChain(true);
     try {
-      const chain = await fetchOnChainBalances(activeWallet.addresses);
-      setChainLive(chain.isLive);
+      if (typeof MarketApi.fetchLiveMarketPrices !== 'function') return;
+      const live = await MarketApi.fetchLiveMarketPrices();
+      if (!live) return;
       setAssets((prev) =>
         prev.map((item) => {
-          if (item.symbol === 'USDC') return { ...item, balance: chain.usdc };
-          if (item.symbol === 'USDT') return { ...item, balance: chain.usdt };
-          if (item.symbol === 'BTC') return { ...item, balance: chain.btc };
-          if (item.symbol === 'SOL') return { ...item, balance: chain.sol };
-          if (item.symbol === 'BNB') return { ...item, balance: chain.bnb };
+          if (item.symbol === 'BTC' && live.btcUsd > 0) return { ...item, usdPrice: live.btcUsd };
+          if (item.symbol === 'SOL' && live.solUsd > 0) return { ...item, usdPrice: live.solUsd };
+          if (item.symbol === 'BNB' && live.bnbUsd > 0) return { ...item, usdPrice: live.bnbUsd };
           return item;
         })
       );
-    } finally {
-      setSyncingChain(false);
+    } catch {
+      // Keep fallback prices
     }
   }, []);
 
+  const syncOnChainBalances = useCallback(
+    async (walletObj?: PasskeyWallet.PasskeyWalletAccount | null) => {
+      try {
+        const getStored = PasskeyWallet.getStoredPasskeyWallet;
+        const activeWallet =
+          walletObj ?? (typeof getStored === 'function' ? await getStored() : null);
+        if (!activeWallet?.addresses) return;
+        if (typeof ChainBalances.fetchOnChainBalances !== 'function') return;
+
+        setSyncingChain(true);
+        const chain = await ChainBalances.fetchOnChainBalances(activeWallet.addresses);
+        if (!chain) return;
+        setChainLive(Boolean(chain.isLive));
+        setAssets((prev) =>
+          prev.map((item) => {
+            if (item.symbol === 'USDC' && typeof chain.usdc === 'number') return { ...item, balance: chain.usdc };
+            if (item.symbol === 'USDT' && typeof chain.usdt === 'number') return { ...item, balance: chain.usdt };
+            if (item.symbol === 'BTC' && typeof chain.btc === 'number') return { ...item, balance: chain.btc };
+            if (item.symbol === 'SOL' && typeof chain.sol === 'number') return { ...item, balance: chain.sol };
+            if (item.symbol === 'BNB' && typeof chain.bnb === 'number') return { ...item, balance: chain.bnb };
+            return item;
+          })
+        );
+      } catch {
+        // Keep current balances
+      } finally {
+        setSyncingChain(false);
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     loadMarketData();
-    getStoredPasskeyWallet().then((stored) => {
-      if (stored) {
-        setPasskeyWallet(stored);
-        syncOnChainBalances(stored);
-      }
-    });
+    if (typeof PasskeyWallet.getStoredPasskeyWallet === 'function') {
+      PasskeyWallet.getStoredPasskeyWallet()
+        .then((stored) => {
+          if (stored) {
+            setPasskeyWallet(stored);
+            syncOnChainBalances(stored);
+          }
+        })
+        .catch(() => {});
+    }
   }, [loadMarketData, syncOnChainBalances]);
 
   // Auto-hide the banner from screen after BANNER_DURATION_MS while keeping history intact
@@ -125,7 +137,9 @@ export default function WalletHomeScreen() {
     if (!activeBanner) return;
     const alertId = activeBanner.id;
     shownAlertIdsRef.current.add(alertId);
-    markAlertSeen(alertId);
+    if (typeof AlertsStorage.markAlertSeen === 'function') {
+      AlertsStorage.markAlertSeen(alertId).catch(() => {});
+    }
 
     const timer = setTimeout(() => {
       setActiveBanner((current) => (current?.id === alertId ? null : current));
@@ -136,23 +150,39 @@ export default function WalletHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      getVerifiedNinProfile().then((profile) => {
-        setIsKycVerified(Boolean(profile));
-      });
+      if (typeof KycStorage.getVerifiedNinProfile === 'function') {
+        KycStorage.getVerifiedNinProfile()
+          .then((profile) => setIsKycVerified(Boolean(profile)))
+          .catch(() => {});
+      }
 
-      getStatusAlerts().then((alerts) => {
-        const freshUnshown = alerts.find(
-          (a) => !a.seen && !shownAlertIdsRef.current.has(a.id)
-        );
-        if (freshUnshown) {
-          setActiveBanner(freshUnshown);
-        }
-      });
+      if (typeof AlertsStorage.getStatusAlerts === 'function') {
+        AlertsStorage.getStatusAlerts()
+          .then((alerts) => {
+            if (!Array.isArray(alerts)) return;
+            const freshUnshown = alerts.find(
+              (a) => a && !a.seen && !shownAlertIdsRef.current.has(a.id)
+            );
+            if (freshUnshown) {
+              setActiveBanner(freshUnshown);
+            }
+          })
+          .catch(() => {});
+      }
 
-      getStoredPasskeyWallet().then(async (wallet) => {
-        const list = await fetchTransactions(wallet?.addresses?.evm || null);
-        setRecentTx(list.slice(0, 3));
-      });
+      if (
+        typeof PasskeyWallet.getStoredPasskeyWallet === 'function' &&
+        typeof TransactionsApi.fetchTransactions === 'function'
+      ) {
+        PasskeyWallet.getStoredPasskeyWallet()
+          .then(async (wallet) => {
+            const list = await TransactionsApi.fetchTransactions(wallet?.addresses?.evm || null);
+            if (Array.isArray(list)) {
+              setRecentTx(list.slice(0, 3));
+            }
+          })
+          .catch(() => {});
+      }
     }, [])
   );
 
@@ -160,7 +190,11 @@ export default function WalletHomeScreen() {
 
   const handlePasskeyPress = async () => {
     try {
-      const wallet = await enrollOrUnlockPasskeyWallet(
+      if (typeof PasskeyWallet.enrollOrUnlockPasskeyWallet !== 'function') {
+        Alert.alert('Passkey Unavailable', 'Passkey wallet service is not ready yet.');
+        return;
+      }
+      const wallet = await PasskeyWallet.enrollOrUnlockPasskeyWallet(
         passkeyWallet
           ? 'Unlock Z-Crypt Passkey Wallet'
           : 'Create Z-Crypt Self-Custodial Passkey Wallet'
@@ -174,10 +208,6 @@ export default function WalletHomeScreen() {
     } catch (err: any) {
       Alert.alert('Passkey Cancelled', err?.message || 'Could not authenticate passkey.');
     }
-  };
-
-  const hideBannerNow = () => {
-    setActiveBanner(null);
   };
 
   return (
@@ -220,7 +250,7 @@ export default function WalletHomeScreen() {
             </TouchableOpacity>
             <TouchableOpacity
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              onPress={hideBannerNow}
+              onPress={() => setActiveBanner(null)}
             >
               <X size={16} color={Theme.textSecondary} />
             </TouchableOpacity>
