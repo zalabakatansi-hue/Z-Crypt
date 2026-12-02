@@ -101,7 +101,6 @@ export default function WalletHomeScreen() {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
       <ScrollView contentContainerStyle={styles.scroll}>
-        {/* Top Bar: Brand + Passkey Status */}
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
             <Sparkles size={20} color={Theme.neonGreen} />
@@ -119,7 +118,6 @@ export default function WalletHomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Portfolio Card */}
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>SELF-CUSTODIAL PORTFOLIO</Text>
           <Text style={styles.usdAmount}>
@@ -129,7 +127,6 @@ export default function WalletHomeScreen() {
             ≈ ₦{totalNgn.toLocaleString('en-NG')} NGN (@ ₦{ngnRate.toLocaleString('en-NG')}/$)
           </Text>
 
-          {/* 4-Button Quick Action Bar: Receive, Send, Swap, Cash Out */}
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/receive')}>
               <ArrowDownLeft size={16} color={Theme.darkTextOnNeon} />
@@ -153,7 +150,6 @@ export default function WalletHomeScreen() {
           </View>
         </View>
 
-        {/* NIN KYC Shortcut Card */}
         <TouchableOpacity style={styles.kycCard} onPress={() => router.push('/kyc')}>
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
@@ -167,7 +163,6 @@ export default function WalletHomeScreen() {
           </Text>
         </TouchableOpacity>
 
-        {/* Clickable Assets List */}
         <View style={styles.sectionHeader}>
           <Wallet size={15} color={Theme.textSecondary} />
           <Text style={styles.sectionTitle}>MULTI-CHAIN BALANCES (TAP AN ASSET)</Text>
@@ -201,7 +196,6 @@ export default function WalletHomeScreen() {
         })}
       </ScrollView>
 
-      {/* Asset Detail Modal */}
       <Modal
         visible={Boolean(selectedAsset)}
         transparent
@@ -344,4 +338,49 @@ const styles = StyleSheet.create({
   kycCard: {
     backgroundColor: '#071F29',
     borderRadius: 18,
-    padding: 
+    padding: 15,
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    marginBottom: 20,
+  },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
+  kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+  sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
+  assetCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Theme.card,
+    borderRadius: 16,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    marginBottom: 10,
+  },
+  assetSymbol: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  assetName: { color: Theme.textSecondary, fontSize: 13, fontWeight: '600' },
+  assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
+  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: Theme.card,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
+  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4 },
+  modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
+  modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
+  modalActions: { flexDirection: 'row', gap: 8, marginTop: 20, marginBottom: 10 },
+});
