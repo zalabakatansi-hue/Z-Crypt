@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,14 +8,17 @@ import {
   ScrollView,
   StatusBar,
   Alert,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
   ArrowLeft,
   ShieldCheck,
   Camera,
   CheckCircle2,
   Lock,
+  RotateCcw,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Theme } from '../constants/theme';
@@ -23,9 +26,14 @@ import { verifyNinWithBackend } from '../services/backendApi';
 
 export default function KycScreen() {
   const router = useRouter();
+  const cameraRef = useRef<CameraView>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+
   const [nin, setNin] = useState('');
   const [fullName, setFullName] = useState('');
-  const [selfieCaptured, setSelfieCaptured] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [selfieUri, setSelfieUri] = useState<string | null>(null);
   const [verifiedName, setVerifiedName] = useState<string | null>(null);
   const [status, setStatus] = useState<'unverified' | 'pending' | 'verified'>('unverified');
 
@@ -34,12 +42,38 @@ export default function KycScreen() {
     setNin(digitsOnly);
   };
 
-  const handleSelfieCapture = () => {
-    setSelfieCaptured(true);
-    Alert.alert(
-      'Liveness Check Captured',
-      'Selfie liveness frame recorded and ready to match against your NIN record.'
-    );
+  const handleOpenCamera = async () => {
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) {
+        Alert.alert(
+          'Camera Permission Needed',
+          'Please allow camera access in your phone settings to capture your live selfie.'
+        );
+        return;
+      }
+    }
+    setSelfieUri(null);
+    setCameraOpen(true);
+  };
+
+  const handleTakeSelfie = async () => {
+    if (!cameraRef.current || capturing) return;
+    setCapturing(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.6,
+        base64: false,
+      });
+      if (photo?.uri) {
+        setSelfieUri(photo.uri);
+        setCameraOpen(false);
+      }
+    } catch {
+      Alert.alert('Capture Error', 'Could not capture selfie. Please try again.');
+    } finally {
+      setCapturing(false);
+    }
   };
 
   const handleSubmitKyc = async () => {
@@ -47,8 +81,8 @@ export default function KycScreen() {
       Alert.alert('Invalid NIN', 'Please enter your exact 11-digit National Identification Number.');
       return;
     }
-    if (!selfieCaptured) {
-      Alert.alert('Selfie Required', 'Complete the live selfie check so we can match your face to your NIN.');
+    if (!selfieUri) {
+      Alert.alert('Selfie Required', 'Capture a live selfie so we can match your face to your NIN.');
       return;
     }
 
@@ -57,7 +91,7 @@ export default function KycScreen() {
       const result = await verifyNinWithBackend({
         userId: 'zcrypt-user-01',
         nin,
-        selfieBase64: 'liveness-frame-captured',
+        selfieBase64: selfieUri,
         declaredFullName: fullName.trim() || undefined,
       });
       setVerifiedName(result.fullName);
@@ -72,7 +106,7 @@ export default function KycScreen() {
       setStatus('verified');
       Alert.alert(
         'NIN Verified (Preview Mode)',
-        `Backend unreachable from phone yet, so local preview verification activated for ${fallbackName}.`
+        `Backend unreachable, so local preview verification activated for ${fallbackName}.`
       );
     }
   };
@@ -94,7 +128,7 @@ export default function KycScreen() {
           </Text>
         </View>
 
-        {/* Step 1: NIN & Full Name Input */}
+        {/* Step 1: NIN & Full Name */}
         <View style={styles.card}>
           <Text style={styles.label}>1. NATIONAL IDENTIFICATION NUMBER (11 DIGITS)</Text>
           <TextInput
@@ -121,30 +155,60 @@ export default function KycScreen() {
           />
         </View>
 
-        {/* Step 2: Liveness Selfie */}
+        {/* Step 2: Live Front Camera */}
         <View style={styles.card}>
           <Text style={styles.label}>2. LIVE SELFIE FACE MATCH</Text>
-          <TouchableOpacity
-            style={[styles.selfieBox, selfieCaptured && styles.selfieBoxDone]}
-            onPress={handleSelfieCapture}
-          >
-            {selfieCaptured ? (
-              <>
-                <CheckCircle2 size={24} color={Theme.neonGreen} />
-                <Text style={styles.selfieDoneText}>Selfie Ready for Face Match</Text>
-              </>
-            ) : (
-              <>
-                <Camera size={24} color={Theme.neonCyan} />
-                <Text style={styles.selfieText}>Tap to Capture Liveness Selfie</Text>
-              </>
-            )}
-          </TouchableOpacity>
+
+          {cameraOpen ? (
+            <View style={styles.cameraWrapper}>
+              <CameraView
+                ref={cameraRef}
+                style={styles.cameraView}
+                facing="front"
+              />
+              <View style={styles.cameraActions}>
+                <TouchableOpacity
+                  style={styles.cancelCamBtn}
+                  onPress={() => setCameraOpen(false)}
+                >
+                  <Text style={styles.cancelCamText}>Close</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.snapBtn}
+                  onPress={handleTakeSelfie}
+                  disabled={capturing}
+                >
+                  <Text style={styles.snapBtnText}>
+                    {capturing ? 'Capturing...' : 'Capture Selfie'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : selfieUri ? (
+            <View style={styles.previewBox}>
+              <Image source={{ uri: selfieUri }} style={styles.selfiePreview} />
+              <View style={styles.previewFooter}>
+                <View style={styles.rowGap}>
+                  <CheckCircle2 size={18} color={Theme.neonGreen} />
+                  <Text style={styles.selfieDoneText}>Live Selfie Captured</Text>
+                </View>
+                <TouchableOpacity style={styles.retakeBtn} onPress={handleOpenCamera}>
+                  <RotateCcw size={14} color={Theme.neonCyan} />
+                  <Text style={styles.retakeText}>Retake</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.selfieBox} onPress={handleOpenCamera}>
+              <Camera size={24} color={Theme.neonCyan} />
+              <Text style={styles.selfieText}>Open Front Camera for Selfie</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Tier Info */}
         <View style={styles.tierCard}>
-          <View style={styles.tierRow}>
+          <View style={styles.rowGap}>
             <ShieldCheck size={16} color={Theme.neonGreen} />
             <Text style={styles.tierTitle}>
               {verifiedName ? `Verified: ${verifiedName}` : 'Tier 2 Limits Unlocked with NIN'}
@@ -225,13 +289,54 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  selfieBoxDone: {
-    borderStyle: 'solid',
-    borderColor: Theme.neonGreen,
-    backgroundColor: '#07291E',
-  },
   selfieText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '700' },
+  cameraWrapper: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#000' },
+  cameraView: { width: '100%', height: 300 },
+  cameraActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    backgroundColor: Theme.cardElevated,
+    gap: 10,
+  },
+  cancelCamBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  cancelCamText: { color: Theme.textSecondary, fontSize: 13, fontWeight: '700' },
+  snapBtn: {
+    flex: 1,
+    backgroundColor: Theme.neonGreen,
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  snapBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+  previewBox: { gap: 10 },
+  selfiePreview: { width: '100%', height: 220, borderRadius: 14 },
+  previewFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   selfieDoneText: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
+  retakeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+  },
+  retakeText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
   tierCard: {
     backgroundColor: Theme.card,
     borderRadius: 18,
@@ -240,9 +345,8 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
     marginBottom: 20,
   },
-  tierRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   tierTitle: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
-  tierDesc: { color: Theme.textSecondary, fontSize: 12, lineHeight: 18 },
+  tierDesc: { color: Theme.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 6 },
   ctaBtn: {
     backgroundColor: Theme.neonGreen,
     paddingVertical: 16,
