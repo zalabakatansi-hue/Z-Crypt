@@ -32,8 +32,8 @@ function namesMatchStrict(ninFullName, bankAccountName) {
   const tokensB = b.split(' ').filter(Boolean);
   if (tokensA.length < 2 || tokensB.length < 2) return false;
 
-  // Every token in the shorter name must appear in the longer name
-  const [shorter, longer] = tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
+  const [shorter, longer] =
+    tokensA.length <= tokensB.length ? [tokensA, tokensB] : [tokensB, tokensA];
   return shorter.every((token) => longer.includes(token));
 }
 
@@ -55,7 +55,6 @@ async function resolveBankAccountWithProvider(bankCode, accountNumber) {
     return json.data.account_name;
   }
 
-  // Fallback when PAYSTACK_SECRET_KEY is not configured yet
   return 'CHINEDU ADEYEMI MUSA';
 }
 
@@ -209,7 +208,9 @@ app.post('/api/offramp/payout', async (req, res) => {
       return res.status(400).json({ error: 'Minimum sell payout is ₦1,000 NGN.' });
     }
     if (!cleanCode || cleanAcct.length !== 10) {
-      return res.status(400).json({ error: 'Valid bank code and 10-digit account number required.' });
+      return res.status(400).json({
+        error: 'Valid bank code and 10-digit account number required.',
+      });
     }
 
     const resolvedName = await resolveBankAccountWithProvider(cleanCode, cleanAcct);
@@ -247,7 +248,39 @@ app.post('/api/offramp/payout', async (req, res) => {
   }
 });
 
-// 5. Fetch Recent Transactions
+// 5. Record On-Chain Send / Swap / Activity Item
+app.post('/api/transactions/record', (req, res) => {
+  const {
+    type,
+    status,
+    coin,
+    cryptoAmount,
+    amountNgn,
+    usdValue,
+    counterparty,
+    txHash,
+    walletAddress,
+  } = req.body || {};
+
+  const tx = {
+    id: `ZCR-TX-${Date.now()}`,
+    type: String(type || 'ACTIVITY').toUpperCase(),
+    status: status || 'completed',
+    coin: String(coin || 'USDC').toUpperCase(),
+    cryptoAmount: cryptoAmount != null ? Number(cryptoAmount) : null,
+    amountNgn: amountNgn != null ? Number(amountNgn) : null,
+    usdValue: usdValue != null ? Number(usdValue) : null,
+    counterparty: counterparty || null,
+    txHash: txHash || null,
+    walletAddress: walletAddress || null,
+    createdAt: new Date().toISOString(),
+  };
+
+  transactions.unshift(tx);
+  return res.status(201).json({ transaction: tx });
+});
+
+// 6. Fetch Recent Transactions
 app.get('/api/transactions', (req, res) => {
   const wallet = String(req.query.walletAddress || '').trim();
   const list = wallet
