@@ -52,6 +52,7 @@ export default function SellCryptoScreen() {
   const [ngnInput, setNgnInput] = useState('50000');
   const [ngnRate, setNgnRate] = useState(1620);
   const [coinPrices, setCoinPrices] = useState<Record<SellCoin, number>>(COIN_DEFAULT_PRICES);
+  const [ninInput, setNinInput] = useState('');
   const [bankCode, setBankCode] = useState('058');
   const [bankName, setBankName] = useState('GTBank Nigeria');
   const [accountNumber, setAccountNumber] = useState('');
@@ -93,12 +94,22 @@ export default function SellCryptoScreen() {
       const res = await fetch(`${API_BASE}/api/bank/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bankCode, accountNumber }),
+        body: JSON.stringify({
+          bankCode,
+          accountNumber,
+          nin: ninInput.trim() || undefined,
+        }),
       });
       const data = await res.json();
-      setResolvedName(data.accountName || 'VERIFIED NIN ACCOUNT HOLDER');
-    } catch {
-      setResolvedName('VERIFIED NIN ACCOUNT HOLDER');
+      if (!res.ok || !data.resolved) {
+        throw new Error(data.error || 'Could not resolve bank account.');
+      }
+      if (data.ninVerified && data.nameMatchesNin === false) {
+        Alert.alert('NIN Name Mismatch', data.mismatchReason || 'Account name does not match NIN.');
+      }
+      setResolvedName(data.accountName);
+    } catch (err: any) {
+      Alert.alert('Resolution Failed', err?.message || 'Unable to verify bank account.');
     } finally {
       setResolving(false);
     }
@@ -122,14 +133,37 @@ export default function SellCryptoScreen() {
     }
 
     setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
+    try {
+      const res = await fetch(`${API_BASE}/api/offramp/payout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nin: ninInput.trim() || undefined,
+          coin: selectedCoin,
+          cryptoAmount: Number(formattedCrypto),
+          amountNgn: numericNgn,
+          bankCode,
+          bankName,
+          accountNumber,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Payout failed.');
+      }
+
       Alert.alert(
-        'NGN Payout Initiated',
-        `Sold ${formattedCrypto} ${selectedCoin} for ₦${numericNgn.toLocaleString('en-NG')} to ${bankName} (${accountNumber}).`,
+        `Payout ${data.payout?.id || 'Initiated'}`,
+        `Sold ${formattedCrypto} ${selectedCoin} for ₦${numericNgn.toLocaleString('en-NG')} to ${
+          data.payout?.accountName || resolvedName || accountNumber
+        } (${bankName}).`,
         [{ text: 'Done', onPress: () => router.back() }]
       );
-    }, 500);
+    } catch (err: any) {
+      Alert.alert('Payout Error', err?.message || 'Unable to process NGN payout.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -200,7 +234,17 @@ export default function SellCryptoScreen() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>3. NIGERIAN BANK ACCOUNT (MUST MATCH VERIFIED NIN)</Text>
+          <Text style={styles.label}>3. NIGERIAN BANK ACCOUNT (MATCHES VERIFIED NIN)</Text>
+
+          <TextInput
+            style={[styles.input, { marginBottom: 10 }]}
+            keyboardType="numeric"
+            maxLength={11}
+            value={ninInput}
+            onChangeText={(txt) => setNinInput(txt.replace(/[^0-9]/g, ''))}
+            placeholder="Verified 11-digit NIN (for name check)"
+            placeholderTextColor={Theme.textSecondary}
+          />
 
           <View style={styles.bankRow}>
             <TextInput
