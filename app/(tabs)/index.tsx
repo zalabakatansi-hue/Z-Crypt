@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
+import { CoinIcon } from '../../components/CoinIcon';
 import { fetchLiveMarketPrices } from '../../services/marketApi';
 import {
   getStoredPasskeyWallet,
@@ -274,17 +275,20 @@ export default function WalletHomeScreen() {
               style={styles.activityCard}
               onPress={() => router.push('/transactions')}
             >
-              <View>
-                <Text style={styles.activityTitle}>
-                  {tx.type === 'BUY_CRYPTO'
-                    ? `Buy ${tx.coin}`
-                    : tx.type === 'SELL_CRYPTO'
-                    ? `Sell ${tx.coin} → NGN`
-                    : `${tx.type} • ${tx.coin}`}
-                </Text>
-                <Text style={styles.activitySub}>
-                  {tx.status === 'pending_payment' ? 'Pending Payment' : 'Completed'}
-                </Text>
+              <View style={styles.assetLeftRow}>
+                <CoinIcon symbol={tx.coin} size={32} />
+                <View>
+                  <Text style={styles.activityTitle}>
+                    {tx.type === 'BUY_CRYPTO'
+                      ? `Buy ${tx.coin}`
+                      : tx.type === 'SELL_CRYPTO'
+                      ? `Sell ${tx.coin} → NGN`
+                      : `${tx.type} • ${tx.coin}`}
+                  </Text>
+                  <Text style={styles.activitySub}>
+                    {tx.status === 'pending_payment' ? 'Pending Payment' : 'Completed'}
+                  </Text>
+                </View>
               </View>
               <Text style={styles.activityAmount}>
                 {tx.amountNgn != null
@@ -311,11 +315,14 @@ export default function WalletHomeScreen() {
               activeOpacity={0.75}
               onPress={() => setSelectedAsset(item)}
             >
-              <View>
-                <Text style={styles.assetSymbol}>
-                  {item.symbol} • <Text style={styles.assetName}>{item.name}</Text>
-                </Text>
-                <Text style={styles.assetNet}>{item.network}</Text>
+              <View style={styles.assetLeftRow}>
+                <CoinIcon symbol={item.symbol} size={38} />
+                <View>
+                  <Text style={styles.assetSymbol}>
+                    {item.symbol} • <Text style={styles.assetName}>{item.name}</Text>
+                  </Text>
+                  <Text style={styles.assetNet}>{item.network}</Text>
+                </View>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.assetUsd}>
@@ -341,9 +348,12 @@ export default function WalletHomeScreen() {
             {selectedAsset && (
               <>
                 <View style={styles.rowBetween}>
-                  <Text style={styles.modalTitle}>
-                    {selectedAsset.name} ({selectedAsset.symbol})
-                  </Text>
+                  <View style={styles.assetLeftRow}>
+                    <CoinIcon symbol={selectedAsset.symbol} size={34} />
+                    <Text style={styles.modalTitle}>
+                      {selectedAsset.name} ({selectedAsset.symbol})
+                    </Text>
+                  </View>
                   <TouchableOpacity onPress={() => setSelectedAsset(null)}>
                     <X size={20} color={Theme.textSecondary} />
                   </TouchableOpacity>
@@ -518,6 +528,7 @@ const styles = StyleSheet.create({
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  assetLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
   kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
   sectionHeaderRow: {
@@ -581,7 +592,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4 },
+  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 8 },
   modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
   modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
   modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 20, marginBottom: 10 },
