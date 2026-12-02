@@ -98,7 +98,10 @@ export default function MarketsScreen() {
                 <Text style={styles.priceUsd}>
                   ${coin.priceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
-                <Text style={styles.priceNgn}>₦{ngnPrice.toLocaleString('en-NG')}</Text>
+                <View style={styles.ngnPriceRow}>
+                  <CoinIcon symbol="NGN" size={14} />
+                  <Text style={styles.priceNgn}>₦{ngnPrice.toLocaleString('en-NG')}</Text>
+                </View>
                 <Text style={[styles.changeText, { color: positive ? Theme.neonGreen : '#FF6B6B' }]}>
                   {positive ? '+' : ''}
                   {coin.change24h.toFixed(2)}%
@@ -133,6 +136,7 @@ const styles = StyleSheet.create({
   coinName: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
   coinSymbol: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 2 },
   priceUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  priceNgn: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  ngnPriceRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+  priceNgn: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
   changeText: { fontSize: 11, fontWeight: '800', marginTop: 2 },
 });
