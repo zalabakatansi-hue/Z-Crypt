@@ -22,6 +22,7 @@ import {
   Send,
   PlusCircle,
   X,
+  History,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
@@ -32,6 +33,7 @@ import {
   PasskeyWalletAccount,
 } from '../../services/passkeyWallet';
 import { getVerifiedNinProfile } from '../../services/kycStorage';
+import { fetchTransactions, ZCryptTransaction } from '../../services/transactionsApi';
 
 interface AssetItem {
   symbol: 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
@@ -46,6 +48,7 @@ export default function WalletHomeScreen() {
   const router = useRouter();
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletAccount | null>(null);
   const [isKycVerified, setIsKycVerified] = useState(false);
+  const [recentTx, setRecentTx] = useState<ZCryptTransaction[]>([]);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [ngnRate, setNgnRate] = useState(1620);
   const [assets, setAssets] = useState<AssetItem[]>([
@@ -80,6 +83,10 @@ export default function WalletHomeScreen() {
     useCallback(() => {
       getVerifiedNinProfile().then((profile) => {
         setIsKycVerified(Boolean(profile));
+      });
+      getStoredPasskeyWallet().then(async (wallet) => {
+        const list = await fetchTransactions(wallet?.addresses?.evm || null);
+        setRecentTx(list.slice(0, 3));
       });
     }, [])
   );
@@ -179,7 +186,45 @@ export default function WalletHomeScreen() {
           </TouchableOpacity>
         )}
 
-        <View style={styles.sectionHeader}>
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.rowGap}>
+            <History size={15} color={Theme.textSecondary} />
+            <Text style={styles.sectionTitle}>RECENT ACTIVITY</Text>
+          </View>
+          <TouchableOpacity onPress={() => router.push('/transactions')}>
+            <Text style={styles.seeAllText}>See All</Text>
+          </TouchableOpacity>
+        </View>
+
+        {recentTx.length === 0 ? (
+          <TouchableOpacity style={styles.emptyActivityCard} onPress={() => router.push('/transactions')}>
+            <Text style={styles.emptyActivityText}>
+              No recent orders yet. Buy or sell crypto to track live activity.
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          recentTx.map((tx) => (
+            <TouchableOpacity
+              key={tx.id}
+              style={styles.activityCard}
+              onPress={() => router.push('/transactions')}
+            >
+              <View>
+                <Text style={styles.activityTitle}>
+                  {tx.type === 'BUY_CRYPTO' ? `Buy ${tx.coin}` : `Sell ${tx.coin} → NGN`}
+                </Text>
+                <Text style={styles.activitySub}>
+                  {tx.status === 'pending_payment' ? 'Pending Payment' : 'Completed'}
+                </Text>
+              </View>
+              <Text style={styles.activityAmount}>
+                {tx.amountNgn != null ? `₦${Number(tx.amountNgn).toLocaleString('en-NG')}` : tx.coin}
+              </Text>
+            </TouchableOpacity>
+          ))
+        )}
+
+        <View style={[styles.sectionHeader, { marginTop: 18 }]}>
           <Wallet size={15} color={Theme.textSecondary} />
           <Text style={styles.sectionTitle}>MULTI-CHAIN BALANCES (TAP AN ASSET)</Text>
         </View>
@@ -383,14 +428,43 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     borderColor: Theme.neonCyan,
-    marginBottom: 20,
+    marginBottom: 18,
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
   kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
+  seeAllText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
+  emptyActivityCard: {
+    backgroundColor: Theme.card,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  emptyActivityText: { color: Theme.textSecondary, fontSize: 12 },
+  activityCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Theme.card,
+    borderRadius: 15,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    marginBottom: 8,
+  },
+  activityTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
+  activitySub: { color: Theme.neonCyan, fontSize: 11, marginTop: 2, fontWeight: '700' },
+  activityAmount: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
   assetCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
