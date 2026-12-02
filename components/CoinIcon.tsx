@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Path, Polygon, Text as SvgText } from 'react-native-svg';
 
 export type CoinSymbol = 'BTC' | 'ETH' | 'SOL' | 'TON' | 'BNB' | 'USDC' | 'USDT' | string;
 
@@ -18,6 +18,7 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
         return (
           <Svg width={size} height={size} viewBox="0 0 36 36">
             <Circle cx="18" cy="18" r="18" fill="#F7931A" />
+            <Circle cx="18" cy="18" r="15.5" stroke="rgba(255,255,255,0.22)" strokeWidth="1" fill="none" />
             <SvgText
               x="18"
               y="24"
@@ -34,19 +35,19 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
       case 'ETH':
         return (
           <Svg width={size} height={size} viewBox="0 0 36 36">
-            <Circle cx="18" cy="18" r="18" fill="#627EEA" />
-            <Path d="M18 7L11.5 18.2L18 22L24.5 18.2L18 7Z" fill="#FFFFFF" />
-            <Path d="M18 23.6L11.5 19.8L18 29L24.5 19.8L18 23.6Z" fill="#DCE4FF" />
+            <Circle cx="18" cy="18" r="18" fill="#4F67E8" />
+            <Polygon points="18,6.5 11.2,18 18,22 24.8,18" fill="#FFFFFF" />
+            <Polygon points="18,23.8 11.2,19.8 18,29.5 24.8,19.8" fill="#C7D2FE" />
           </Svg>
         );
 
       case 'SOL':
         return (
           <Svg width={size} height={size} viewBox="0 0 36 36">
-            <Circle cx="18" cy="18" r="18" fill="#141923" />
-            <Path d="M11 12.5H23.5L25.5 10.5H13L11 12.5Z" fill="#14F195" />
-            <Path d="M13 19H25.5L23.5 17H11L13 19Z" fill="#00C2FF" />
-            <Path d="M11 25.5H23.5L25.5 23.5H13L11 25.5Z" fill="#9945FF" />
+            <Circle cx="18" cy="18" r="18" fill="#0F141E" />
+            <Path d="M11 11.5H23L25 13.7H13L11 11.5Z" fill="#14F195" />
+            <Path d="M13 16.9H25L23 19.1H11L13 16.9Z" fill="#00D1FF" />
+            <Path d="M11 22.3H23L25 24.5H13L11 22.3Z" fill="#9945FF" />
           </Svg>
         );
 
@@ -55,31 +56,30 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
           <Svg width={size} height={size} viewBox="0 0 36 36">
             <Circle cx="18" cy="18" r="18" fill="#0098EA" />
             <Path
-              d="M11.5 12.5H24.5L18 25.5L11.5 12.5Z"
+              d="M10.8 12.2H25.2L18 25.6L10.8 12.2Z"
               stroke="#FFFFFF"
-              strokeWidth="2.3"
+              strokeWidth="2.4"
+              strokeLinejoin="round"
               fill="none"
             />
-            <Path d="M18 12.5V25" stroke="#FFFFFF" strokeWidth="2" />
+            <Path d="M18 12.2V25" stroke="#FFFFFF" strokeWidth="2" />
           </Svg>
         );
 
       case 'BNB':
         return (
           <Svg width={size} height={size} viewBox="0 0 36 36">
-            <Circle cx="18" cy="18" r="18" fill="#F3BA2F" />
-            <Path d="M18 9.5L21.2 12.7L18 15.9L14.8 12.7L18 9.5Z" fill="#181A20" />
-            <Path d="M18 20.1L21.2 23.3L18 26.5L14.8 23.3L18 20.1Z" fill="#181A20" />
-            <Path d="M12.7 14.8L15.9 18L12.7 21.2L9.5 18L12.7 14.8Z" fill="#181A20" />
-            <Path d="M23.3 14.8L26.5 18L23.3 21.2L20.1 18L23.3 14.8Z" fill="#181A20" />
-            <Rect
-              x="16.2"
-              y="16.2"
-              width="3.6"
-              height="3.6"
-              transform="rotate(45 18 18)"
-              fill="#181A20"
-            />
+            <Circle cx="18" cy="18" r="18" fill="#14171F" />
+            {/* Center diamond */}
+            <Polygon points="18,14.2 21.8,18 18,21.8 14.2,18" fill="#F0B90B" />
+            {/* Top diamond */}
+            <Polygon points="18,7.2 21.3,10.5 18,13.8 14.7,10.5" fill="#F0B90B" />
+            {/* Bottom diamond */}
+            <Polygon points="18,22.2 21.3,25.5 18,28.8 14.7,25.5" fill="#F0B90B" />
+            {/* Left diamond */}
+            <Polygon points="10.5,14.7 13.8,18 10.5,21.3 7.2,18" fill="#F0B90B" />
+            {/* Right diamond */}
+            <Polygon points="25.5,14.7 28.8,18 25.5,21.3 22.2,18" fill="#F0B90B" />
           </Svg>
         );
 
@@ -90,15 +90,15 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
             <Circle
               cx="18"
               cy="18"
-              r="12"
+              r="11.5"
               stroke="#FFFFFF"
-              strokeWidth="1.7"
-              strokeDasharray="14 6"
+              strokeWidth="1.8"
+              strokeDasharray="15 6"
               fill="none"
             />
             <SvgText
               x="18"
-              y="23"
+              y="23.2"
               fill="#FFFFFF"
               fontSize="16"
               fontWeight="900"
@@ -134,7 +134,7 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
               x="18"
               y="22.5"
               fill="#00FFA3"
-              fontSize="13"
+              fontSize="12"
               fontWeight="900"
               textAnchor="middle"
             >
