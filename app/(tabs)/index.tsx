@@ -8,6 +8,7 @@ import {
   StatusBar,
   Alert,
   Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -23,6 +24,8 @@ import {
   PlusCircle,
   X,
   History,
+  RefreshCw,
+  Bell,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
@@ -34,6 +37,8 @@ import {
 } from '../../services/passkeyWallet';
 import { getVerifiedNinProfile } from '../../services/kycStorage';
 import { fetchTransactions, ZCryptTransaction } from '../../services/transactionsApi';
+import { fetchOnChainBalances } from '../../services/chainBalances';
+import { getStatusAlerts, StatusAlertItem } from '../../services/alertsStorage';
 
 interface AssetItem {
   symbol: 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
@@ -49,8 +54,12 @@ export default function WalletHomeScreen() {
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletAccount | null>(null);
   const [isKycVerified, setIsKycVerified] = useState(false);
   const [recentTx, setRecentTx] = useState<ZCryptTransaction[]>([]);
+  const [latestAlert, setLatestAlert] = useState<StatusAlertItem | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [ngnRate, setNgnRate] = useState(1620);
+  const [syncingChain, setSyncingChain] = useState(false);
+  const [chainLive, setChainLive] = useState(false);
+
   const [assets, setAssets] = useState<AssetItem[]>([
     { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', balance: 420.0, usdPrice: 1.0, change24h: 0.01 },
     { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', balance: 250.0, usdPrice: 1.0, change24h: 0.0 },
@@ -72,17 +81,45 @@ export default function WalletHomeScreen() {
     );
   }, []);
 
+  const syncOnChainBalances = useCallback(async (walletObj?: PasskeyWalletAccount | null) => {
+    const activeWallet = walletObj ?? (await getStoredPasskeyWallet());
+    if (!activeWallet?.addresses) return;
+    setSyncingChain(true);
+    try {
+      const chain = await fetchOnChainBalances(activeWallet.addresses);
+      setChainLive(chain.isLive);
+      setAssets((prev) =>
+        prev.map((item) => {
+          if (item.symbol === 'USDC') return { ...item, balance: chain.usdc };
+          if (item.symbol === 'USDT') return { ...item, balance: chain.usdt };
+          if (item.symbol === 'BTC') return { ...item, balance: chain.btc };
+          if (item.symbol === 'SOL') return { ...item, balance: chain.sol };
+          if (item.symbol === 'BNB') return { ...item, balance: chain.bnb };
+          return item;
+        })
+      );
+    } finally {
+      setSyncingChain(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadMarketData();
     getStoredPasskeyWallet().then((stored) => {
-      if (stored) setPasskeyWallet(stored);
+      if (stored) {
+        setPasskeyWallet(stored);
+        syncOnChainBalances(stored);
+      }
     });
-  }, [loadMarketData]);
+  }, [loadMarketData, syncOnChainBalances]);
 
   useFocusEffect(
     useCallback(() => {
       getVerifiedNinProfile().then((profile) => {
         setIsKycVerified(Boolean(profile));
+      });
+      getStatusAlerts().then((alerts) => {
+        setLatestAlert(alerts[0] || null);
       });
       getStoredPasskeyWallet().then(async (wallet) => {
         const list = await fetchTransactions(wallet?.addresses?.evm || null);
@@ -102,6 +139,7 @@ export default function WalletHomeScreen() {
           : 'Create Z-Crypt Self-Custodial Passkey Wallet'
       );
       setPasskeyWallet(wallet);
+      syncOnChainBalances(wallet);
       Alert.alert(
         `${wallet.biometricType} Active`,
         `Key ID: ${wallet.credentialId}\n\nBTC: ${wallet.addresses.bitcoin}\n\nSOL: ${wallet.addresses.solana}\n\nBNB/EVM: ${wallet.addresses.evm}`
@@ -132,8 +170,35 @@ export default function WalletHomeScreen() {
           </TouchableOpacity>
         </View>
 
+        {latestAlert && (
+          <TouchableOpacity
+            style={styles.alertBanner}
+            onPress={() => router.push('/transactions')}
+          >
+            <Bell size={16} color={Theme.neonGreen} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.alertTitle}>{latestAlert.title}</Text>
+              <Text style={styles.alertMessage} numberOfLines={1}>
+                {latestAlert.message}
+              </Text>
+            </View>
+          </TouchableOpacity>
+        )}
+
         <View style={styles.balanceCard}>
-          <Text style={styles.balanceLabel}>SELF-CUSTODIAL PORTFOLIO</Text>
+          <View style={styles.rowBetween}>
+            <Text style={styles.balanceLabel}>
+              SELF-CUSTODIAL PORTFOLIO {chainLive ? '• ON-CHAIN SYNCED' : ''}
+            </Text>
+            <TouchableOpacity onPress={() => syncOnChainBalances()}>
+              {syncingChain ? (
+                <ActivityIndicator size="small" color={Theme.neonCyan} />
+              ) : (
+                <RefreshCw size={14} color={Theme.neonCyan} />
+              )}
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.usdAmount}>
             ${totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Text>
@@ -211,14 +276,22 @@ export default function WalletHomeScreen() {
             >
               <View>
                 <Text style={styles.activityTitle}>
-                  {tx.type === 'BUY_CRYPTO' ? `Buy ${tx.coin}` : `Sell ${tx.coin} → NGN`}
+                  {tx.type === 'BUY_CRYPTO'
+                    ? `Buy ${tx.coin}`
+                    : tx.type === 'SELL_CRYPTO'
+                    ? `Sell ${tx.coin} → NGN`
+                    : `${tx.type} • ${tx.coin}`}
                 </Text>
                 <Text style={styles.activitySub}>
                   {tx.status === 'pending_payment' ? 'Pending Payment' : 'Completed'}
                 </Text>
               </View>
               <Text style={styles.activityAmount}>
-                {tx.amountNgn != null ? `₦${Number(tx.amountNgn).toLocaleString('en-NG')}` : tx.coin}
+                {tx.amountNgn != null
+                  ? `₦${Number(tx.amountNgn).toLocaleString('en-NG')}`
+                  : tx.cryptoAmount != null
+                  ? `${tx.cryptoAmount} ${tx.coin}`
+                  : tx.coin}
               </Text>
             </TouchableOpacity>
           ))
@@ -351,7 +424,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 18,
+    marginBottom: 14,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   brandTitle: { color: Theme.textPrimary, fontSize: 20, fontWeight: '900', letterSpacing: 1 },
@@ -372,6 +445,19 @@ const styles = StyleSheet.create({
   },
   passkeyText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
   passkeyTextActive: { color: Theme.neonGreen },
+  alertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#07291E',
+    borderRadius: 15,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Theme.neonGreen,
+    marginBottom: 14,
+  },
+  alertTitle: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
+  alertMessage: { color: Theme.textPrimary, fontSize: 11, marginTop: 1 },
   balanceCard: {
     backgroundColor: Theme.card,
     borderRadius: 22,
