@@ -6,6 +6,8 @@ export interface LivePrices {
   bnbUsd: number;
   bnbChange: number;
   ngnPerUsd: number;
+  isLive: boolean;
+  source: string;
 }
 
 const FALLBACK_PRICES: LivePrices = {
@@ -16,34 +18,80 @@ const FALLBACK_PRICES: LivePrices = {
   bnbUsd: 645.0,
   bnbChange: 1.2,
   ngnPerUsd: 1620,
+  isLive: false,
+  source: 'Cached Baseline',
 };
+
+async function fetchFromCoinGecko(): Promise<LivePrices | null> {
+  const url =
+    'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,solana,binancecoin,tether&vs_currencies=usd,ngn&include_24hr_change=true';
+  const res = await fetch(url);
+  if (!res.ok) return null;
+
+  const data = await res.json();
+  if (!data?.bitcoin?.usd || !data?.solana?.usd || !data?.binancecoin?.usd) {
+    return null;
+  }
+
+  return {
+    btcUsd: Number(data.bitcoin.usd),
+    btcChange: Number((data.bitcoin.usd_24h_change ?? 0).toFixed(2)),
+    solUsd: Number(data.solana.usd),
+    solChange: Number((data.solana.usd_24h_change ?? 0).toFixed(2)),
+    bnbUsd: Number(data.binancecoin.usd),
+    bnbChange: Number((data.binancecoin.usd_24h_change ?? 0).toFixed(2)),
+    ngnPerUsd: Number(data.tether?.ngn ?? FALLBACK_PRICES.ngnPerUsd),
+    isLive: true,
+    source: 'CoinGecko Live',
+  };
+}
+
+async function fetchFromCryptoCompare(): Promise<LivePrices | null> {
+  const url =
+    'https://min-api.cryptocompare.com/data/pricemultifull?fsyms=BTC,SOL,BNB,USDT&tsyms=USD,NGN';
+  const res = await fetch(url);
+  if (!res.ok) return null;
+
+  const json = await res.json();
+  const raw = json?.RAW;
+  if (!raw?.BTC?.USD || !raw?.SOL?.USD || !raw?.BNB?.USD) {
+    return null;
+  }
+
+  return {
+    btcUsd: Number(raw.BTC.USD.PRICE),
+    btcChange: Number((raw.BTC.USD.CHANGEPCT24HOUR ?? 0).toFixed(2)),
+    solUsd: Number(raw.SOL.USD.PRICE),
+    solChange: Number((raw.SOL.USD.CHANGEPCT24HOUR ?? 0).toFixed(2)),
+    bnbUsd: Number(raw.BNB.USD.PRICE),
+    bnbChange: Number((raw.BNB.USD.CHANGEPCT24HOUR ?? 0).toFixed(2)),
+    ngnPerUsd: Number(raw.USDT?.NGN?.PRICE ?? FALLBACK_PRICES.ngnPerUsd),
+    isLive: true,
+    source: 'CryptoCompare Live',
+  };
+}
 
 export async function fetchLiveMarketPrices(): Promise<LivePrices> {
   try {
-    const url =
-      'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,solana,binancecoin,tether&vs_currencies=usd,ngn&include_24hr_change=true';
-    const res = await fetch(url);
-    if (!res.ok) return FALLBACK_PRICES;
-
-    const data = await res.json();
-    return {
-      btcUsd: data.bitcoin?.usd ?? FALLBACK_PRICES.btcUsd,
-      btcChange: Number((data.bitcoin?.usd_24h_change ?? 2.4).toFixed(2)),
-      solUsd: data.solana?.usd ?? FALLBACK_PRICES.solUsd,
-      solChange: Number((data.solana?.usd_24h_change ?? 4.8).toFixed(2)),
-      bnbUsd: data.binancecoin?.usd ?? FALLBACK_PRICES.bnbUsd,
-      bnbChange: Number((data.binancecoin?.usd_24h_change ?? 1.2).toFixed(2)),
-      ngnPerUsd: data.tether?.ngn ?? FALLBACK_PRICES.ngnPerUsd,
-    };
+    const cg = await fetchFromCoinGecko();
+    if (cg) return cg;
   } catch {
-    return FALLBACK_PRICES;
+    // Try secondary source next
   }
+
+  try {
+    const cc = await fetchFromCryptoCompare();
+    if (cc) return cc;
+  } catch {
+    // Fall back to baseline if offline or rate-limited
+  }
+
+  return FALLBACK_PRICES;
 }
 
-// LI.FI Chain IDs & Token Addresses for Live Quotes
 const CHAIN_MAP: Record<string, { chainId: string; token: string; decimals: number }> = {
   BNB: {
-    chainId: '56', // BNB Smart Chain
+    chainId: '56',
     token: '0x0000000000000000000000000000000000000000',
     decimals: 18,
   },
@@ -53,7 +101,7 @@ const CHAIN_MAP: Record<string, { chainId: string; token: string; decimals: numb
     decimals: 18,
   },
   SOL: {
-    chainId: '1151111081099710', // Solana in LI.FI
+    chainId: '1151111081099710',
     token: '11111111111111111111111111111111',
     decimals: 9,
   },
