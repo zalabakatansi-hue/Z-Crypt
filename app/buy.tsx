@@ -22,6 +22,7 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Theme } from '../constants/theme';
 import { fetchLiveMarketPrices } from '../services/marketApi';
+import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 
 type BuyCoin = 'USDC' | 'USDT' | 'BTC' | 'ETH' | 'SOL' | 'TON' | 'BNB';
 
@@ -48,6 +49,7 @@ const COIN_NETWORK_LABELS: Record<BuyCoin, string> = {
 };
 
 const PRESET_NGN = ['10000', '50000', '100000', '250000'];
+const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'https://z-crypt-server.onrender.com';
 
 export default function BuyCryptoScreen() {
   const router = useRouter();
@@ -89,27 +91,47 @@ export default function BuyCryptoScreen() {
   const estimatedCrypto = unitPriceUsd > 0 ? usdEquivalent / unitPriceUsd : 0;
 
   const formattedCrypto =
-    estimatedCrypto >= 1
-      ? estimatedCrypto.toFixed(4)
-      : estimatedCrypto.toFixed(6);
+    estimatedCrypto >= 1 ? estimatedCrypto.toFixed(4) : estimatedCrypto.toFixed(6);
 
-  const handleConfirmPurchase = () => {
+  const handleConfirmPurchase = async () => {
     if (numericNgn < 1000) {
       Alert.alert('Minimum Amount', 'Please enter at least ₦1,000 NGN to buy crypto.');
       return;
     }
 
     setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
+    try {
+      const wallet = await getStoredPasskeyWallet();
+      const res = await fetch(`${API_BASE}/api/onramp/create-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coin: selectedCoin,
+          amountNgn: numericNgn,
+          paymentMethod,
+          walletAddress: wallet?.addresses?.evm || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not create buy order.');
+      }
+
+      const va = data.order?.virtualAccount;
       Alert.alert(
-        'NGN Deposit Order Created',
+        `Order ${data.order?.id || 'Created'}`,
         paymentMethod === 'transfer'
-          ? `Transfer ₦${numericNgn.toLocaleString('en-NG')} to:\n\nBank: Z-Crypt Paystack-Titan\nAccount: 9940281745\n\nOnce received, ${formattedCrypto} ${selectedCoin} will be credited automatically to your self-custodial wallet.`
-          : `Card payment of ₦${numericNgn.toLocaleString('en-NG')} authorized! ${formattedCrypto} ${selectedCoin} is being credited to your wallet.`,
+          ? `Transfer ₦${numericNgn.toLocaleString('en-NG')} to:\n\nBank: ${
+              va?.bankName || 'Paystack-Titan Virtual Account'
+            }\nAccount: ${va?.accountNumber || '9940281745'}\n\nOnce settled, ${formattedCrypto} ${selectedCoin} will be credited to your wallet.`
+          : `Card order created for ₦${numericNgn.toLocaleString('en-NG')}. ${formattedCrypto} ${selectedCoin} will be credited upon confirmation.`,
         [{ text: 'Done', onPress: () => router.back() }]
       );
-    }, 500);
+    } catch (err: any) {
+      Alert.alert('Order Error', err?.message || 'Unable to reach Z-Crypt backend.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -121,7 +143,6 @@ export default function BuyCryptoScreen() {
           <Text style={styles.headerTitle}>Buy {selectedCoin} with NGN</Text>
         </TouchableOpacity>
 
-        {/* Coin Selector */}
         <Text style={styles.sectionLabel}>1. SELECT CRYPTO TO BUY</Text>
         <View style={styles.chipRow}>
           {COINS.map((coin) => {
@@ -140,7 +161,6 @@ export default function BuyCryptoScreen() {
           })}
         </View>
 
-        {/* Amount Input Card */}
         <View style={styles.card}>
           <Text style={styles.label}>2. YOU PAY (NIGERIAN NAIRA - NGN)</Text>
           <View style={styles.ngnInputRow}>
@@ -155,7 +175,6 @@ export default function BuyCryptoScreen() {
             />
           </View>
 
-          {/* Quick Naira Presets */}
           <View style={styles.presetRow}>
             {PRESET_NGN.map((amt) => {
               const active = ngnInput === amt;
@@ -185,7 +204,6 @@ export default function BuyCryptoScreen() {
           </View>
         </View>
 
-        {/* Payment Method Selector */}
         <View style={styles.card}>
           <Text style={styles.label}>3. PAYMENT METHOD</Text>
 
@@ -261,7 +279,7 @@ export default function BuyCryptoScreen() {
           <PlusCircle size={18} color={Theme.darkTextOnNeon} />
           <Text style={styles.ctaText}>
             {submitting
-              ? 'Preparing Order...'
+              ? 'Creating Order...'
               : `Buy ${formattedCrypto} ${selectedCoin} for ₦${numericNgn.toLocaleString('en-NG')}`}
           </Text>
         </TouchableOpacity>
