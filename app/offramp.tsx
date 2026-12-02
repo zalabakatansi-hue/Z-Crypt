@@ -141,7 +141,6 @@ export default function SellCryptoScreen() {
           <Text style={styles.headerTitle}>Sell {selectedCoin} for NGN</Text>
         </TouchableOpacity>
 
-        {/* Coin Selector */}
         <Text style={styles.sectionLabel}>1. SELECT CRYPTO TO SELL</Text>
         <View style={styles.chipRow}>
           {COINS.map((coin) => {
@@ -158,7 +157,6 @@ export default function SellCryptoScreen() {
           })}
         </View>
 
-        {/* NGN Payout Amount + Presets */}
         <View style={styles.card}>
           <Text style={styles.label}>2. YOU RECEIVE IN BANK (NIGERIAN NAIRA - NGN)</Text>
           <View style={styles.ngnInputRow}>
@@ -201,7 +199,6 @@ export default function SellCryptoScreen() {
           </View>
         </View>
 
-        {/* Bank Payout Account */}
         <View style={styles.card}>
           <Text style={styles.label}>3. NIGERIAN BANK ACCOUNT (MUST MATCH VERIFIED NIN)</Text>
 
@@ -307,4 +304,93 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   label: {
-    color:
+    color: Theme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginBottom: 10,
+  },
+  ngnInputRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  currencyPrefix: { color: Theme.neonCyan, fontSize: 28, fontWeight: '900' },
+  amountInput: { flex: 1, color: Theme.textPrimary, fontSize: 30, fontWeight: '900' },
+  presetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  presetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  presetChipActive: { backgroundColor: '#071F29', borderColor: Theme.neonCyan },
+  presetText: { color: Theme.textSecondary, fontSize: 11, fontWeight: '700' },
+  presetTextActive: { color: Theme.neonCyan, fontWeight: '800' },
+  sellSummary: {
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: Theme.border,
+  },
+  summaryLabel: {
+    color: Theme.textSecondary,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  summaryCrypto: { color: Theme.neonCyan, fontSize: 22, fontWeight: '900', marginTop: 4 },
+  summaryMeta: { color: Theme.textSecondary, fontSize: 12, marginTop: 4 },
+  bankRow: { flexDirection: 'row', gap: 8 },
+  input: {
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 12,
+    padding: 12,
+    color: Theme.textPrimary,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    fontSize: 14,
+  },
+  resolveBtn: {
+    marginTop: 10,
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  resolveBtnText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
+  resolvedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: '#07291E',
+    borderWidth: 1,
+    borderColor: Theme.neonGreen,
+  },
+  resolvedText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '800' },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 18,
+  },
+  infoText: { color: Theme.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
+  ctaBtn: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Theme.neonGreen,
+    paddingVertical: 16,
+    borderRadius: 16,
+  },
+  ctaText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+});
