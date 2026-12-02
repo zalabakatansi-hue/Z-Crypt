@@ -46,7 +46,10 @@ export default function SendCryptoScreen() {
         [{ text: 'Done', onPress: () => router.back() }]
       );
     } catch (err: any) {
-      Alert.alert('Transfer Cancelled', err?.message || 'Passkey verification is required to send crypto.');
+      Alert.alert(
+        'Transfer Cancelled',
+        err?.message || 'Passkey verification is required to send crypto.'
+      );
     } finally {
       setSending(false);
     }
