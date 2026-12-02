@@ -1,0 +1,39 @@
+name: Production Store Build (iOS & Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Target store platform (all, android, ios)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - android
+          - ios
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Expo / EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Run EAS Production Build
+        run: eas build --platform ${{ inputs.platform }} --profile production --non-interactive --no-wait
