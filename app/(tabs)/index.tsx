@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -39,7 +39,14 @@ import {
 import { getVerifiedNinProfile } from '../../services/kycStorage';
 import { fetchTransactions, ZCryptTransaction } from '../../services/transactionsApi';
 import { fetchOnChainBalances } from '../../services/chainBalances';
-import { getStatusAlerts, StatusAlertItem } from '../../services/alertsStorage';
+import {
+  getStatusAlerts,
+  markAlertSeen,
+  StatusAlertItem,
+} from '../../services/alertsStorage';
+
+// How long the banner stays visible on screen before disappearing (e.g. 15_000 = 15s, 120_000 = 2m)
+const BANNER_DURATION_MS = 15_000;
 
 interface AssetItem {
   symbol: 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
@@ -55,10 +62,11 @@ export default function WalletHomeScreen() {
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletAccount | null>(null);
   const [isKycVerified, setIsKycVerified] = useState(false);
   const [recentTx, setRecentTx] = useState<ZCryptTransaction[]>([]);
-  const [latestAlert, setLatestAlert] = useState<StatusAlertItem | null>(null);
+  const [activeBanner, setActiveBanner] = useState<StatusAlertItem | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [syncingChain, setSyncingChain] = useState(false);
   const [chainLive, setChainLive] = useState(false);
+  const shownAlertIdsRef = useRef<Set<string>>(new Set());
 
   const [assets, setAssets] = useState<AssetItem[]>([
     { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', balance: 420.0, usdPrice: 1.0, change24h: 0.01 },
@@ -112,14 +120,35 @@ export default function WalletHomeScreen() {
     });
   }, [loadMarketData, syncOnChainBalances]);
 
+  // Auto-hide the banner from screen after BANNER_DURATION_MS while keeping history intact
+  useEffect(() => {
+    if (!activeBanner) return;
+    const alertId = activeBanner.id;
+    shownAlertIdsRef.current.add(alertId);
+    markAlertSeen(alertId);
+
+    const timer = setTimeout(() => {
+      setActiveBanner((current) => (current?.id === alertId ? null : current));
+    }, BANNER_DURATION_MS);
+
+    return () => clearTimeout(timer);
+  }, [activeBanner]);
+
   useFocusEffect(
     useCallback(() => {
       getVerifiedNinProfile().then((profile) => {
         setIsKycVerified(Boolean(profile));
       });
+
       getStatusAlerts().then((alerts) => {
-        setLatestAlert(alerts[0] || null);
+        const freshUnshown = alerts.find(
+          (a) => !a.seen && !shownAlertIdsRef.current.has(a.id)
+        );
+        if (freshUnshown) {
+          setActiveBanner(freshUnshown);
+        }
       });
+
       getStoredPasskeyWallet().then(async (wallet) => {
         const list = await fetchTransactions(wallet?.addresses?.evm || null);
         setRecentTx(list.slice(0, 3));
@@ -147,6 +176,10 @@ export default function WalletHomeScreen() {
     }
   };
 
+  const hideBannerNow = () => {
+    setActiveBanner(null);
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
@@ -168,19 +201,30 @@ export default function WalletHomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {latestAlert && (
-          <TouchableOpacity
-            style={styles.alertBanner}
-            onPress={() => router.push('/transactions')}
-          >
-            <Bell size={16} color={Theme.neonGreen} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.alertTitle}>{latestAlert.title}</Text>
-              <Text style={styles.alertMessage} numberOfLines={1}>
-                {latestAlert.message}
-              </Text>
-            </View>
-          </TouchableOpacity>
+        {activeBanner && (
+          <View style={styles.alertBanner}>
+            <TouchableOpacity
+              style={styles.alertBody}
+              onPress={() => {
+                setActiveBanner(null);
+                router.push('/transactions');
+              }}
+            >
+              <Bell size={16} color={Theme.neonGreen} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.alertTitle}>{activeBanner.title}</Text>
+                <Text style={styles.alertMessage} numberOfLines={1}>
+                  {activeBanner.message}
+                </Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              onPress={hideBannerNow}
+            >
+              <X size={16} color={Theme.textSecondary} />
+            </TouchableOpacity>
+          </View>
         )}
 
         <View style={styles.balanceCard}>
@@ -224,7 +268,7 @@ export default function WalletHomeScreen() {
               <Text style={styles.secondaryBtnText}>Send</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/two')}>
+            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/(tabs)/two')}>
               <ArrowLeftRight size={14} color={Theme.neonCyan} />
               <Text style={styles.secondaryBtnText}>Swap</Text>
             </TouchableOpacity>
@@ -276,7 +320,7 @@ export default function WalletHomeScreen() {
                     {tx.type === 'BUY_CRYPTO'
                       ? `Buy ${tx.coin}`
                       : tx.type === 'SELL_CRYPTO'
-                      ? `Sell ${tx.coin} → NGN`
+                      ? `Sell ${tx.coin} -> NGN`
                       : `${tx.type} • ${tx.coin}`}
                   </Text>
                   <Text style={styles.activitySub}>
@@ -405,7 +449,7 @@ export default function WalletHomeScreen() {
                     style={styles.secondaryBtn}
                     onPress={() => {
                       setSelectedAsset(null);
-                      router.push('/two');
+                      router.push('/(tabs)/two');
                     }}
                   >
                     <Text style={styles.secondaryBtnText}>Swap</Text>
@@ -451,6 +495,7 @@ const styles = StyleSheet.create({
   alertBanner: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
     backgroundColor: '#07291E',
     borderRadius: 15,
@@ -458,6 +503,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Theme.neonGreen,
     marginBottom: 14,
+  },
+  alertBody: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   alertTitle: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
   alertMessage: { color: Theme.textPrimary, fontSize: 11, marginTop: 1 },
