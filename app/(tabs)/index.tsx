@@ -19,6 +19,7 @@ import {
   KeyRound,
   Wallet,
   Sparkles,
+  Send,
   X,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
@@ -128,25 +129,25 @@ export default function WalletHomeScreen() {
             ≈ ₦{totalNgn.toLocaleString('en-NG')} NGN (@ ₦{ngnRate.toLocaleString('en-NG')}/$)
           </Text>
 
+          {/* 4-Button Quick Action Bar: Receive, Send, Swap, Cash Out */}
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/receive')}>
-              <ArrowDownLeft size={18} color={Theme.darkTextOnNeon} />
+              <ArrowDownLeft size={16} color={Theme.darkTextOnNeon} />
               <Text style={styles.actionBtnText}>Receive</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.secondaryBtn}
-              onPress={() => router.push('/two')}
-            >
-              <ArrowLeftRight size={17} color={Theme.neonCyan} />
+            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/send')}>
+              <Send size={15} color={Theme.neonGreen} />
+              <Text style={styles.secondaryBtnText}>Send</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/two')}>
+              <ArrowLeftRight size={15} color={Theme.neonCyan} />
               <Text style={styles.secondaryBtnText}>Swap</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.secondaryBtn}
-              onPress={() => router.push('/offramp')}
-            >
-              <Landmark size={17} color={Theme.neonGreen} />
+            <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/offramp')}>
+              <Landmark size={15} color={Theme.neonGreen} />
               <Text style={styles.secondaryBtnText}>Cash Out</Text>
             </TouchableOpacity>
           </View>
@@ -243,6 +244,15 @@ export default function WalletHomeScreen() {
                     style={styles.secondaryBtn}
                     onPress={() => {
                       setSelectedAsset(null);
+                      router.push('/send');
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Send</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setSelectedAsset(null);
                       router.push('/two');
                     }}
                   >
@@ -306,77 +316,32 @@ const styles = StyleSheet.create({
   balanceLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
   usdAmount: { color: Theme.textPrimary, fontSize: 34, fontWeight: '900', marginTop: 8 },
   ngnAmount: { color: Theme.neonCyan, fontSize: 14, fontWeight: '700', marginTop: 4 },
-  actionRow: { flexDirection: 'row', gap: 10, marginTop: 20 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
   actionBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
     backgroundColor: Theme.neonGreen,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderRadius: 14,
   },
-  actionBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+  actionBtnText: { color: Theme.darkTextOnNeon, fontSize: 12, fontWeight: '900' },
   secondaryBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
     backgroundColor: Theme.cardElevated,
     borderWidth: 1,
     borderColor: Theme.border,
-    paddingVertical: 13,
+    paddingVertical: 12,
     borderRadius: 14,
   },
-  secondaryBtnText: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
+  secondaryBtnText: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
   kycCard: {
     backgroundColor: '#071F29',
     borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    marginBottom: 20,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-  sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  assetCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 10,
-  },
-  assetSymbol: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetName: { color: Theme.textSecondary, fontSize: 13, fontWeight: '600' },
-  assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
-  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4 },
-  modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
-  modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 20, marginBottom: 10 },
-});
+    padding: 
