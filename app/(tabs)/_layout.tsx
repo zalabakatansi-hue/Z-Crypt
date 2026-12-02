@@ -18,7 +18,8 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: Theme.card,
           borderTopColor: Theme.border,
-          height: 62,
+          borderTopWidth: 1,
+          height: 64,
           paddingBottom: 8,
           paddingTop: 6,
         },
@@ -50,12 +51,17 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="profile"
+        name="account"
         options={{
           title: 'Account',
           tabBarIcon: ({ color, size }) => <UserCheck size={size} color={color} />,
         }}
       />
+
+      {/* Hide any leftover template/duplicate route files in app/(tabs)/ */}
+      <Tabs.Screen name="profile" options={{ href: null }} />
+      <Tabs.Screen name="explore" options={{ href: null }} />
+      <Tabs.Screen name="settings" options={{ href: null }} />
     </Tabs>
   );
 }
