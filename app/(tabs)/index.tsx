@@ -23,7 +23,7 @@ import {
   PlusCircle,
   X,
 } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import { fetchLiveMarketPrices } from '../../services/marketApi';
 import {
@@ -31,6 +31,7 @@ import {
   enrollOrUnlockPasskeyWallet,
   PasskeyWalletAccount,
 } from '../../services/passkeyWallet';
+import { getVerifiedNinProfile } from '../../services/kycStorage';
 
 interface AssetItem {
   symbol: 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
@@ -44,6 +45,7 @@ interface AssetItem {
 export default function WalletHomeScreen() {
   const router = useRouter();
   const [passkeyWallet, setPasskeyWallet] = useState<PasskeyWalletAccount | null>(null);
+  const [isKycVerified, setIsKycVerified] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [ngnRate, setNgnRate] = useState(1620);
   const [assets, setAssets] = useState<AssetItem[]>([
@@ -74,6 +76,14 @@ export default function WalletHomeScreen() {
     });
   }, [loadMarketData]);
 
+  useFocusEffect(
+    useCallback(() => {
+      getVerifiedNinProfile().then((profile) => {
+        setIsKycVerified(Boolean(profile));
+      });
+    }, [])
+  );
+
   const totalUsd = assets.reduce((sum, item) => sum + item.balance * item.usdPrice, 0);
   const totalNgn = Math.round(totalUsd * ngnRate);
 
@@ -87,11 +97,7 @@ export default function WalletHomeScreen() {
       setPasskeyWallet(wallet);
       Alert.alert(
         `${wallet.biometricType} Active`,
-        `Key ID: ${wallet.credentialId}\n\nBTC: ${wallet.addresses.bitcoin}\n\nSOL: ${wallet.addresses.solana}\n\nBNB/EVM: ${wallet.addresses.evm}`,
-        [
-          { text: 'Open NIN KYC', onPress: () => router.push('/kyc') },
-          { text: 'Done', style: 'cancel' },
-        ]
+        `Key ID: ${wallet.credentialId}\n\nBTC: ${wallet.addresses.bitcoin}\n\nSOL: ${wallet.addresses.solana}\n\nBNB/EVM: ${wallet.addresses.evm}`
       );
     } catch (err: any) {
       Alert.alert('Passkey Cancelled', err?.message || 'Could not authenticate passkey.');
@@ -158,18 +164,20 @@ export default function WalletHomeScreen() {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.kycCard} onPress={() => router.push('/kyc')}>
-          <View style={styles.rowBetween}>
-            <View style={styles.rowGap}>
-              <ShieldCheck size={18} color={Theme.neonGreen} />
-              <Text style={styles.kycTitle}>NIN Identity Verification</Text>
+        {!isKycVerified && (
+          <TouchableOpacity style={styles.kycCard} onPress={() => router.push('/kyc')}>
+            <View style={styles.rowBetween}>
+              <View style={styles.rowGap}>
+                <ShieldCheck size={18} color={Theme.neonGreen} />
+                <Text style={styles.kycTitle}>One-Time NIN Verification</Text>
+              </View>
+              <ArrowUpRight size={18} color={Theme.textSecondary} />
             </View>
-            <ArrowUpRight size={18} color={Theme.textSecondary} />
-          </View>
-          <Text style={styles.kycSub}>
-            Verify your 11-digit NIN + live selfie for NGN bank payouts with strict name matching.
-          </Text>
-        </TouchableOpacity>
+            <Text style={styles.kycSub}>
+              Verify your 11-digit NIN + live selfie once to unlock full access and NGN bank payouts.
+            </Text>
+          </TouchableOpacity>
+        )}
 
         <View style={styles.sectionHeader}>
           <Wallet size={15} color={Theme.textSecondary} />
