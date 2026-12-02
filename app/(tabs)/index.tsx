@@ -33,10 +33,16 @@ export default function HomeScreen() {
     bnbUsd: 645.0,
     bnbChange: 1.2,
     ngnPerUsd: 1620,
+    isLive: false,
+    source: 'Cached Baseline',
   });
 
-  useEffect(() => {
+  const loadPrices = () => {
     fetchLiveMarketPrices().then(setPrices);
+  };
+
+  useEffect(() => {
+    loadPrices();
   }, []);
 
   const usdcBalance = 965.5;
@@ -124,6 +130,17 @@ export default function HomeScreen() {
               ? '••••••••'
               : `≈ ₦${Math.round(totalNgn).toLocaleString('en-NG')} NGN`}
           </Text>
+
+          <TouchableOpacity onPress={loadPrices} style={styles.feedRow}>
+            <Text
+              style={[
+                styles.feedText,
+                { color: prices.isLive ? Theme.neonGreen : Theme.neonCyan },
+              ]}
+            >
+              {prices.source} • Tap to Refresh
+            </Text>
+          </TouchableOpacity>
 
           {/* Quick Actions */}
           <View style={styles.actionsRow}>
@@ -272,6 +289,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 4,
   },
+  feedRow: {
+    marginTop: 6,
+  },
+  feedText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
   actionsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -321,5 +345,4 @@ const styles = StyleSheet.create({
   assetSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
   assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
   chainTag: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  changeText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
-});
+  changeText: { color:
