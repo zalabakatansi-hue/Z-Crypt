@@ -57,119 +57,6 @@ async function resolveBankAccountWithProvider(bankCode, accountNumber) {
   return 'CHINEDU ADEYEMI MUSA';
 }
 
-async function executeNgnPayout({
-  nin,
-  coin,
-  cryptoAmount,
-  amountNgn,
-  bankCode,
-  bankName,
-  accountNumber,
-  walletAddress,
-}) {
-  const cleanNin = String(nin || '').replace(/\D/g, '');
-  const cleanAcct = String(accountNumber || '').replace(/\D/g, '');
-  const cleanCode = String(bankCode || '').trim();
-  const ngn = Number(amountNgn || 0);
-  const symbol = String(coin || 'USDC').toUpperCase();
-
-  if (!ngn || ngn < 1000) {
-    const err = new Error('Minimum NGN transfer amount is ₦1,000 NGN.');
-    err.statusCode = 400;
-    throw err;
-  }
-  if (!cleanCode || cleanAcct.length !== 10) {
-    const err = new Error('Valid bank code and 10-digit account number required.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const resolvedName = await resolveBankAccountWithProvider(cleanCode, cleanAcct);
-  const profile = cleanNin ? ninProfiles.get(cleanNin) : null;
-
-  if (profile && !namesMatchStrict(profile.fullName, resolvedName)) {
-    const err = new Error(
-      `Name mismatch: Bank account "${resolvedName}" does not match verified NIN name "${profile.fullName}".`
-    );
-    err.statusCode = 403;
-    throw err;
-  }
-
-  const payoutId = `ZCR-NGN-${Date.now()}`;
-  let transferReference = payoutId;
-  let transferStatus = 'completed';
-  let transferMode = 'sandbox_payout';
-
-  if (PAYSTACK_SECRET_KEY) {
-    const recipRes = await fetch('https://api.paystack.co/transferrecipient', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        type: 'nuban',
-        name: resolvedName,
-        account_number: cleanAcct,
-        bank_code: cleanCode,
-        currency: 'NGN',
-      }),
-    });
-    const recipJson = await recipRes.json();
-    if (!recipRes.ok || !recipJson.status || !recipJson.data?.recipient_code) {
-      const err = new Error(recipJson.message || 'Could not create Paystack transfer recipient.');
-      err.statusCode = 502;
-      throw err;
-    }
-
-    const transferRes = await fetch('https://api.paystack.co/transfer', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        source: 'balance',
-        amount: Math.round(ngn * 100),
-        recipient: recipJson.data.recipient_code,
-        reason: `Z-Crypt ${symbol} NGN Settlement`,
-        reference: payoutId,
-      }),
-    });
-    const transferJson = await transferRes.json();
-    if (!transferRes.ok || !transferJson.status) {
-      const err = new Error(transferJson.message || 'Paystack NGN transfer failed.');
-      err.statusCode = 502;
-      throw err;
-    }
-
-    transferReference = transferJson.data?.reference || payoutId;
-    transferStatus = transferJson.data?.status || 'processing';
-    transferMode = 'paystack_live';
-  }
-
-  const tx = {
-    id: transferReference,
-    reference: transferReference,
-    type: 'SELL_CRYPTO',
-    status: transferStatus,
-    transferMode,
-    coin: symbol,
-    cryptoAmount: Number(cryptoAmount || 0),
-    amountNgn: ngn,
-    bankCode: cleanCode,
-    bankName: bankName || 'Nigerian Bank',
-    accountNumber: cleanAcct,
-    accountName: resolvedName,
-    ninVerified: Boolean(profile),
-    walletAddress: walletAddress || null,
-    createdAt: new Date().toISOString(),
-  };
-
-  transactions.unshift(tx);
-  return tx;
-}
-
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
@@ -261,10 +148,10 @@ app.post('/api/bank/resolve', async (req, res) => {
   }
 });
 
-// 3. Create Live Paystack NGN Checkout Order
+// 3. Create Live Paystack NGN On-Ramp (Buy Crypto) Order
 app.post('/api/onramp/create-order', async (req, res) => {
   try {
-    const { coin, amountNgn, paymentMethod, walletAddress, email, callbackUrl } = req.body || {};
+    const { coin, amountNgn, paymentMethod, walletAddress, email } = req.body || {};
     const ngn = Number(amountNgn || 0);
     const symbol = String(coin || 'USDC').toUpperCase();
     const customerEmail = String(email || 'user@zcrypt.app').trim();
@@ -278,7 +165,6 @@ app.post('/api/onramp/create-order', async (req, res) => {
     const reference = `ZCR-BUY-${Date.now()}`;
     const usdValue = Number((ngn / NGN_PER_USD).toFixed(2));
     let authorizationUrl = null;
-    let accessCode = null;
     let gatewayMode = 'sandbox_virtual_account';
 
     if (PAYSTACK_SECRET_KEY) {
@@ -289,36 +175,30 @@ app.post('/api/onramp/create-order', async (req, res) => {
           ? ['ussd']
           : ['bank_transfer', 'bank'];
 
-      const payload = {
-        email: customerEmail,
-        amount: Math.round(ngn * 100),
-        currency: 'NGN',
-        reference,
-        channels,
-        metadata: {
-          coin: symbol,
-          usdValue,
-          walletAddress: walletAddress || '',
-        },
-      };
-      if (callbackUrl) {
-        payload.callback_url = String(callbackUrl);
-      }
-
       const psRes = await fetch('https://api.paystack.co/transaction/initialize', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          email: customerEmail,
+          amount: Math.round(ngn * 100), // Paystack expects kobo
+          currency: 'NGN',
+          reference,
+          channels,
+          metadata: {
+            coin: symbol,
+            usdValue,
+            walletAddress: walletAddress || '',
+          },
+        }),
       });
       const psJson = await psRes.json();
       if (!psRes.ok || !psJson.status || !psJson.data?.authorization_url) {
         throw new Error(psJson.message || 'Paystack checkout initialization failed.');
       }
       authorizationUrl = psJson.data.authorization_url;
-      accessCode = psJson.data.access_code || null;
       gatewayMode = 'paystack_live';
     }
 
@@ -329,7 +209,6 @@ app.post('/api/onramp/create-order', async (req, res) => {
       status: 'pending_payment',
       gatewayMode,
       authorizationUrl,
-      accessCode,
       coin: symbol,
       amountNgn: ngn,
       usdValue,
@@ -353,7 +232,7 @@ app.post('/api/onramp/create-order', async (req, res) => {
   }
 });
 
-// 3b. Verify Paystack NGN Checkout Payment Status
+// 3b. Verify Paystack NGN On-Ramp Payment Status
 app.get('/api/onramp/verify/:reference', async (req, res) => {
   try {
     const ref = String(req.params.reference || '').trim();
@@ -385,6 +264,7 @@ app.get('/api/onramp/verify/:reference', async (req, res) => {
       });
     }
 
+    // In sandbox mode without PAYSTACK_SECRET_KEY, mark confirmed when user verifies transfer
     tx.status = 'completed';
     tx.paidAt = new Date().toISOString();
     return res.json({
@@ -399,25 +279,109 @@ app.get('/api/onramp/verify/:reference', async (req, res) => {
   }
 });
 
-// 4. Execute Live NGN Bank Transfer / Off-Ramp Payout
+// 4. Execute NGN Off-Ramp (Sell Crypto for NGN Bank Payout)
 app.post('/api/offramp/payout', async (req, res) => {
   try {
-    const payout = await executeNgnPayout(req.body || {});
-    return res.status(201).json({ payout });
-  } catch (err) {
-    return res.status(err.statusCode || 502).json({
-      error: err.message || 'Could not process NGN payout.',
-    });
-  }
-});
+    const {
+      nin,
+      coin,
+      cryptoAmount,
+      amountNgn,
+      bankCode,
+      bankName,
+      accountNumber,
+      walletAddress,
+    } = req.body || {};
 
-app.post('/api/transfer', async (req, res) => {
-  try {
-    const payout = await executeNgnPayout(req.body || {});
-    return res.status(201).json({ transfer: payout, payout });
+    const cleanNin = String(nin || '').replace(/\D/g, '');
+    const cleanAcct = String(accountNumber || '').replace(/\D/g, '');
+    const cleanCode = String(bankCode || '').trim();
+    const ngn = Number(amountNgn || 0);
+    const symbol = String(coin || 'USDC').toUpperCase();
+
+    if (!ngn || ngn < 1000) {
+      return res.status(400).json({ error: 'Minimum sell payout is ₦1,000 NGN.' });
+    }
+    if (!cleanCode || cleanAcct.length !== 10) {
+      return res.status(400).json({
+        error: 'Valid bank code and 10-digit account number required.',
+      });
+    }
+
+    const resolvedName = await resolveBankAccountWithProvider(cleanCode, cleanAcct);
+    const profile = cleanNin ? ninProfiles.get(cleanNin) : null;
+
+    if (profile && !namesMatchStrict(profile.fullName, resolvedName)) {
+      return res.status(403).json({
+        error: `Name mismatch: Bank account "${resolvedName}" does not match verified NIN name "${profile.fullName}".`,
+      });
+    }
+
+    const payoutId = `ZCR-SELL-${Date.now()}`;
+    let transferReference = payoutId;
+
+    if (PAYSTACK_SECRET_KEY) {
+      const recipRes = await fetch('https://api.paystack.co/transferrecipient', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          type: 'nuban',
+          name: resolvedName,
+          account_number: cleanAcct,
+          bank_code: cleanCode,
+          currency: 'NGN',
+        }),
+      });
+      const recipJson = await recipRes.json();
+      if (!recipRes.ok || !recipJson.status || !recipJson.data?.recipient_code) {
+        throw new Error(recipJson.message || 'Could not register bank transfer recipient.');
+      }
+
+      const transferRes = await fetch('https://api.paystack.co/transfer', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          source: 'balance',
+          amount: Math.round(ngn * 100),
+          recipient: recipJson.data.recipient_code,
+          reason: `Z-Crypt ${symbol} Off-Ramp Payout`,
+          reference: payoutId,
+        }),
+      });
+      const transferJson = await transferRes.json();
+      if (!transferRes.ok || !transferJson.status) {
+        throw new Error(transferJson.message || 'Paystack NGN transfer failed.');
+      }
+      transferReference = transferJson.data?.reference || payoutId;
+    }
+
+    const tx = {
+      id: transferReference,
+      type: 'SELL_CRYPTO',
+      status: 'completed',
+      coin: symbol,
+      cryptoAmount: Number(cryptoAmount || 0),
+      amountNgn: ngn,
+      bankCode: cleanCode,
+      bankName: bankName || 'Nigerian Bank',
+      accountNumber: cleanAcct,
+      accountName: resolvedName,
+      ninVerified: Boolean(profile),
+      walletAddress: walletAddress || null,
+      createdAt: new Date().toISOString(),
+    };
+
+    transactions.unshift(tx);
+    return res.status(201).json({ payout: tx });
   } catch (err) {
-    return res.status(err.statusCode || 502).json({
-      error: err.message || 'Could not process NGN transfer.',
+    return res.status(502).json({
+      error: err.message || 'Could not process NGN payout.',
     });
   }
 });
