@@ -5,210 +5,176 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  StatusBar,
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
 import {
   KeyRound,
   ShieldCheck,
-  Landmark,
-  FileText,
-  Shield,
-  Scale,
-  Trash2,
-  ChevronRight,
+  Copy,
   History,
+  ChevronRight,
+  Lock,
 } from 'lucide-react-native';
-import * as SecureStore from 'expo-secure-store';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
+import { CoinIcon } from '../../components/CoinIcon';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
   PasskeyWalletAccount,
 } from '../../services/passkeyWallet';
-import { getVerifiedNinProfile, VerifiedNinProfile } from '../../services/kycStorage';
-import { getSavedPayoutAccounts } from '../../services/payoutAccountsStorage';
+import { getVerifiedNinProfile } from '../../services/kycStorage';
 
 export default function AccountSecurityScreen() {
   const router = useRouter();
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
-  const [ninProfile, setNinProfile] = useState<VerifiedNinProfile | null>(null);
-  const [savedBanksCount, setSavedBanksCount] = useState(0);
-
-  const loadAccountState = useCallback(async () => {
-    const [w, kyc, banks] = await Promise.all([
-      getStoredPasskeyWallet(),
-      getVerifiedNinProfile(),
-      getSavedPayoutAccounts(),
-    ]);
-    setWallet(w);
-    setNinProfile(kyc);
-    setSavedBanksCount(banks.length);
-  }, []);
+  const [kycVerified, setKycVerified] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      loadAccountState();
-    }, [loadAccountState])
+      getStoredPasskeyWallet().then(setWallet).catch(() => {});
+      getVerifiedNinProfile()
+        .then((p) => setKycVerified(Boolean(p)))
+        .catch(() => {});
+    }, [])
   );
 
-  const handleManagePasskey = async () => {
+  const handleActivatePasskey = async () => {
     try {
       const updated = await enrollOrUnlockPasskeyWallet(
-        wallet ? 'Verify Z-Crypt Passkey' : 'Enroll Z-Crypt Self-Custodial Passkey'
+        wallet ? 'Verify Passkey Biometrics' : 'Activate Z-Crypt Passkey Wallet'
       );
       setWallet(updated);
-      Alert.alert(
-        'Passkey Verified',
-        `Biometric Type: ${updated.biometricType}\nEVM Address: ${updated.addresses.evm}`
-      );
+      Alert.alert('Passkey Verified', `${updated.biometricType} security is active.`);
     } catch (err: any) {
-      Alert.alert('Authentication Cancelled', err?.message || 'Passkey check cancelled.');
+      Alert.alert('Cancelled', err?.message || 'Biometric verification was cancelled.');
     }
   };
 
-  const handleResetLocalData = () => {
-    Alert.alert(
-      'Reset Local App Data?',
-      'This will permanently remove your local passkey session, cached NIN verification status, saved NGN bank accounts, and in-app alerts from this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Device Data',
-          style: 'destructive',
-          onPress: async () => {
-            await Promise.all([
-              SecureStore.deleteItemAsync('zcrypt_passkey_wallet_v1').catch(() => {}),
-              SecureStore.deleteItemAsync('zcrypt_verified_nin_profile').catch(() => {}),
-              SecureStore.deleteItemAsync('zcrypt_saved_ngn_payout_accounts').catch(() => {}),
-              SecureStore.deleteItemAsync('zcrypt_in_app_status_alerts').catch(() => {}),
-            ]);
-            setWallet(null);
-            setNinProfile(null);
-            setSavedBanksCount(0);
-            Alert.alert('Device Data Cleared', 'All local Z-Crypt profile data has been wiped.');
-          },
-        },
-      ]
-    );
+  const copyAddress = async (label: string, address?: string) => {
+    if (!address) return;
+    await Clipboard.setStringAsync(address);
+    Alert.alert('Copied', `${label} address copied to clipboard.`);
   };
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.headerTitle}>Account & Security</Text>
-        <Text style={styles.headerSub}>Self-custody keys, identity status, and store compliance</Text>
+        <Text style={styles.pageTitle}>Account & Security</Text>
 
         <View style={styles.card}>
-          <Text style={styles.sectionLabel}>WALLET & IDENTITY</Text>
-
-          <TouchableOpacity style={styles.rowItem} onPress={handleManagePasskey}>
-            <View style={styles.rowLeft}>
-              <KeyRound size={18} color={Theme.neonGreen} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>MPC Passkey Enclave</Text>
-                <Text style={styles.rowSub}>
+          <View style={styles.rowBetween}>
+            <View style={styles.rowGap}>
+              <KeyRound size={20} color={Theme.neonGreen} />
+              <View>
+                <Text style={styles.cardTitle}>MPC Passkey Vault</Text>
+                <Text style={styles.cardSub}>
                   {wallet
-                    ? `${wallet.biometricType} • ${wallet.addresses.evm.slice(0, 10)}...`
-                    : 'Not enrolled yet — tap to activate'}
+                    ? `${wallet.biometricType} • Hardware-Backed`
+                    : 'Not activated yet'}
                 </Text>
               </View>
             </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.rowItem} onPress={() => router.push('/kyc')}>
-            <View style={styles.rowLeft}>
-              <ShieldCheck size={18} color={ninProfile ? Theme.neonGreen : Theme.neonCyan} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>11-Digit NIN + Selfie KYC</Text>
-                <Text style={styles.rowSub}>
-                  {ninProfile
-                    ? `Verified (${ninProfile.fullName})`
-                    : 'Pending — required for NGN payouts'}
-                </Text>
-              </View>
-            </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.rowItem} onPress={() => router.push('/offramp')}>
-            <View style={styles.rowLeft}>
-              <Landmark size={18} color={Theme.neonCyan} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>Saved NGN Payout Accounts</Text>
-                <Text style={styles.rowSub}>
-                  {savedBanksCount > 0
-                    ? `${savedBanksCount} verified Nigerian bank account(s) saved`
-                    : 'No saved payout accounts yet'}
-                </Text>
-              </View>
-            </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.rowItem, { borderBottomWidth: 0, paddingBottom: 0 }]}
-            onPress={() => router.push('/transactions')}
-          >
-            <View style={styles.rowLeft}>
-              <History size={18} color={Theme.neonGreen} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.rowTitle}>Live Transaction History</Text>
-                <Text style={styles.rowSub}>View all Buy, Sell, Send & Swap receipts</Text>
-              </View>
-            </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.pillBtn} onPress={handleActivatePasskey}>
+              <Text style={styles.pillBtnText}>{wallet ? 'Verify' : 'Activate'}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>LEGAL & COMPLIANCE</Text>
-
-          <TouchableOpacity
-            style={styles.rowItem}
-            onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}
-          >
-            <View style={styles.rowLeft}>
-              <Shield size={18} color={Theme.neonCyan} />
-              <Text style={styles.rowTitle}>Privacy Policy (NDPR & Self-Custody)</Text>
+        <TouchableOpacity style={styles.card} onPress={() => router.push('/kyc')}>
+          <View style={styles.rowBetween}>
+            <View style={styles.rowGap}>
+              <ShieldCheck
+                size={20}
+                color={kycVerified ? Theme.neonGreen : Theme.neonCyan}
+              />
+              <View>
+                <Text style={styles.cardTitle}>NIN & Liveness Compliance</Text>
+                <Text style={styles.cardSub}>
+                  {kycVerified
+                    ? 'Verified • Full NGN Limits Unlocked'
+                    : 'Pending • Tap to complete verification'}
+                </Text>
+              </View>
             </View>
             <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.rowItem}
-            onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}
-          >
-            <View style={styles.rowLeft}>
-              <FileText size={18} color={Theme.neonCyan} />
-              <Text style={styles.rowTitle}>Terms of Service</Text>
+        <TouchableOpacity style={styles.card} onPress={() => router.push('/transactions')}>
+          <View style={styles.rowBetween}>
+            <View style={styles.rowGap}>
+              <History size={20} color={Theme.neonCyan} />
+              <View>
+                <Text style={styles.cardTitle}>Transaction & Alert History</Text>
+                <Text style={styles.cardSub}>View all NGN orders, swaps & notifications</Text>
+              </View>
             </View>
             <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.rowItem, { borderBottomWidth: 0, paddingBottom: 0 }]}
-            onPress={() => router.push({ pathname: '/legal', params: { tab: 'risk' } })}
-          >
-            <View style={styles.rowLeft}>
-              <Scale size={18} color={Theme.neonCyan} />
-              <Text style={styles.rowTitle}>Digital Asset & Rate Disclosures</Text>
-            </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
-          </TouchableOpacity>
-        </View>
+        {wallet && (
+          <>
+            <Text style={styles.sectionLabel}>SELF-CUSTODIAL PUBLIC ADDRESSES</Text>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>DEVICE DATA & ACCOUNT CONTROLS</Text>
-          <TouchableOpacity style={styles.dangerBtn} onPress={handleResetLocalData}>
-            <Trash2 size={17} color="#FF6B6B" />
-            <Text style={styles.dangerBtnText}>Reset Local App Data & Wallet Session</Text>
-          </TouchableOpacity>
-          <Text style={styles.versionFoot}>Z-Crypt v1.0.0 • Production Build Ready</Text>
+            <TouchableOpacity
+              style={styles.addrCard}
+              onPress={() => copyAddress('BNB / EVM', wallet.addresses.evm)}
+            >
+              <View style={styles.rowGap}>
+                <CoinIcon symbol="BNB" size={28} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.addrTitle}>BNB / Ethereum / USDC / USDT</Text>
+                  <Text style={styles.addrValue} numberOfLines={1}>
+                    {wallet.addresses.evm}
+                  </Text>
+                </View>
+              </View>
+              <Copy size={16} color={Theme.neonCyan} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.addrCard}
+              onPress={() => copyAddress('Solana', wallet.addresses.solana)}
+            >
+              <View style={styles.rowGap}>
+                <CoinIcon symbol="SOL" size={28} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.addrTitle}>Solana Mainnet</Text>
+                  <Text style={styles.addrValue} numberOfLines={1}>
+                    {wallet.addresses.solana}
+                  </Text>
+                </View>
+              </View>
+              <Copy size={16} color={Theme.neonCyan} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.addrCard}
+              onPress={() => copyAddress('Bitcoin', wallet.addresses.bitcoin)}
+            >
+              <View style={styles.rowGap}>
+                <CoinIcon symbol="BTC" size={28} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.addrTitle}>Bitcoin Native</Text>
+                  <Text style={styles.addrValue} numberOfLines={1}>
+                    {wallet.addresses.bitcoin}
+                  </Text>
+                </View>
+              </View>
+              <Copy size={16} color={Theme.neonCyan} />
+            </TouchableOpacity>
+          </>
+        )}
+
+        <View style={styles.footerRow}>
+          <Lock size={14} color={Theme.textSecondary} />
+          <Text style={styles.footerText}>
+            Z-Crypt never stores your private keys on any server.
+          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -218,50 +184,61 @@ export default function AccountSecurityScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.bg },
   scroll: { padding: 16, paddingBottom: 40 },
-  headerTitle: { color: Theme.textPrimary, fontSize: 22, fontWeight: '900' },
-  headerSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 3, marginBottom: 18 },
+  pageTitle: {
+    color: Theme.textPrimary,
+    fontSize: 22,
+    fontWeight: '900',
+    marginBottom: 16,
+  },
   card: {
     backgroundColor: Theme.card,
-    borderRadius: 20,
+    borderRadius: 18,
     padding: 16,
     borderWidth: 1,
     borderColor: Theme.border,
-    marginBottom: 16,
+    marginBottom: 12,
   },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  cardTitle: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
+  cardSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  pillBtn: {
+    backgroundColor: '#07291E',
+    borderWidth: 1,
+    borderColor: Theme.neonGreen,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  pillBtnText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
   sectionLabel: {
     color: Theme.textSecondary,
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 12,
+    letterSpacing: 0.8,
+    marginTop: 10,
+    marginBottom: 10,
   },
-  rowItem: {
+  addrCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
+    gap: 10,
+    backgroundColor: Theme.card,
+    borderRadius: 15,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    marginBottom: 10,
   },
-  rowLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, paddingRight: 8 },
-  rowTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  rowSub: { color: Theme.textSecondary, fontSize: 11, marginTop: 2 },
-  dangerBtn: {
+  addrTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
+  addrValue: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#2B0D0D',
-    borderWidth: 1,
-    borderColor: '#FF6B6B',
-    paddingVertical: 13,
-    borderRadius: 14,
+    gap: 6,
+    marginTop: 18,
   },
-  dangerBtnText: { color: '#FF6B6B', fontSize: 13, fontWeight: '800' },
-  versionFoot: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 14,
-  },
+  footerText: { color: Theme.textSecondary, fontSize: 12 },
 });
