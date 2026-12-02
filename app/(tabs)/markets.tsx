@@ -19,6 +19,7 @@ import {
   ArrowDownLeft,
   Send,
   Landmark,
+  PlusCircle,
   X,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
@@ -272,7 +273,7 @@ export default function MarketsScreen() {
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.usdPrice}>
                   ${coin.usdPrice.toLocaleString('en-US', {
-                    minimumFractionDigits: coin.usdPrice < 10 ? 2 : 2,
+                    minimumFractionDigits: 2,
                     maximumFractionDigits: coin.usdPrice < 10 ? 4 : 2,
                   })}
                 </Text>
@@ -286,7 +287,6 @@ export default function MarketsScreen() {
         })}
       </ScrollView>
 
-      {/* Live Chart + Quick Actions Modal */}
       <Modal
         visible={Boolean(activeCoin)}
         transparent
@@ -328,7 +328,6 @@ export default function MarketsScreen() {
                   onSelectIndex={setSelectedPointIdx}
                 />
 
-                {/* Timeframe Switcher */}
                 <View style={styles.tfRow}>
                   {(['1H', '24H', '7D', '1M'] as TimeframeKey[]).map((tf) => {
                     const selected = tf === timeframe;
@@ -349,18 +348,29 @@ export default function MarketsScreen() {
                   })}
                 </View>
 
-                {/* 4 Action Buttons: Swap, Receive, Send, Cash Out */}
                 <View style={styles.gridActions}>
                   <TouchableOpacity
                     style={styles.primaryAction}
                     onPress={() => {
                       const symbol = activeCoin.symbol;
                       setActiveCoin(null);
+                      router.push({ pathname: '/buy', params: { coin: symbol } });
+                    }}
+                  >
+                    <PlusCircle size={15} color={Theme.darkTextOnNeon} />
+                    <Text style={styles.primaryActionText}>Buy</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.secondaryAction}
+                    onPress={() => {
+                      const symbol = activeCoin.symbol;
+                      setActiveCoin(null);
                       router.push({ pathname: '/two', params: { coin: symbol } });
                     }}
                   >
-                    <ArrowLeftRight size={16} color={Theme.darkTextOnNeon} />
-                    <Text style={styles.primaryActionText}>Swap</Text>
+                    <ArrowLeftRight size={15} color={Theme.neonGreen} />
+                    <Text style={styles.secondaryActionText}>Swap</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -371,7 +381,7 @@ export default function MarketsScreen() {
                       router.push({ pathname: '/receive', params: { coin: symbol } });
                     }}
                   >
-                    <ArrowDownLeft size={16} color={Theme.neonCyan} />
+                    <ArrowDownLeft size={15} color={Theme.neonCyan} />
                     <Text style={styles.secondaryActionText}>Receive</Text>
                   </TouchableOpacity>
 
@@ -382,7 +392,7 @@ export default function MarketsScreen() {
                       router.push('/send');
                     }}
                   >
-                    <Send size={15} color={Theme.neonGreen} />
+                    <Send size={14} color={Theme.neonGreen} />
                     <Text style={styles.secondaryActionText}>Send</Text>
                   </TouchableOpacity>
 
@@ -393,7 +403,7 @@ export default function MarketsScreen() {
                       router.push('/offramp');
                     }}
                   >
-                    <Landmark size={15} color={Theme.neonCyan} />
+                    <Landmark size={14} color={Theme.neonCyan} />
                     <Text style={styles.secondaryActionText}>Cash Out</Text>
                   </TouchableOpacity>
                 </View>
@@ -506,7 +516,7 @@ const styles = StyleSheet.create({
   },
   primaryAction: {
     flex: 1,
-    minWidth: '22%',
+    minWidth: '28%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -518,7 +528,7 @@ const styles = StyleSheet.create({
   primaryActionText: { color: Theme.darkTextOnNeon, fontSize: 12, fontWeight: '900' },
   secondaryAction: {
     flex: 1,
-    minWidth: '22%',
+    minWidth: '28%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
