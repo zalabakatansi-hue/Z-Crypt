@@ -29,15 +29,15 @@
     "expo-web-browser": "*",
     "lucide-react-native": "^0.468.0",
     "query-string": "^9.1.0",
-    "react": "*",
-    "react-native": "*",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
     "react-native-safe-area-context": "*",
     "react-native-screens": "*",
     "react-native-svg": "*"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
-    "@types/react": "*",
+    "@types/react": "~19.3.0",
     "typescript": "~5.3.3"
   },
   "private": true
