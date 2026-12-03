@@ -18,8 +18,9 @@
       "bundleIdentifier": "com.zcrypt.wallet",
       "buildNumber": "1",
       "infoPlist": {
-        "NSCameraUsageDescription": "Z-Crypt uses your camera for one-time NIN identity selfie verification and scanning recipient wallet QR codes.",
+        "NSCameraUsageDescription": "Z-Crypt uses your camera to capture your NIN document, complete your live head-movement biometric selfie, and scan recipient wallet QR codes.",
         "NSFaceIDUsageDescription": "Z-Crypt uses Face ID to authorize your self-custodial passkey wallet, crypto transfers, and NGN payouts.",
+        "NSPhotoLibraryUsageDescription": "Z-Crypt accesses your photo library so you can select an existing NIN image for identity verification.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -46,7 +47,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Z-Crypt to access your camera for one-time NIN selfie verification and QR code scanning."
+          "cameraPermission": "Allow Z-Crypt to access your camera for NIN capture, live biometric verification, and QR code scanning."
         }
       ],
       [
@@ -55,7 +56,14 @@
           "faceIDPermission": "Allow Z-Crypt to use Face ID to secure and sign wallet transactions."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Z-Crypt to select your NIN photo from your gallery."
+        }
+      ],
+      "expo-document-picker"
     ],
     "experiments": {
       "typedRoutes": true
