@@ -1,244 +1,336 @@
-import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  StatusBar,
+  Alert,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Landmark, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Theme } from '../constants/theme';
+import { CoinIcon } from '../components/CoinIcon';
+import * as MarketApi from '../services/marketApi';
+import * as TransactionsApi from '../services/transactionsApi';
+import * as AlertsStorage from '../services/alertsStorage';
 
-const WALLET_STORAGE_KEY = 'zcrypt_passkey_wallet_v1';
+const SELL_COINS = [
+  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0 },
+  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 1.0 },
+  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 92400 },
+  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 185 },
+  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 640 },
+] as const;
 
-export interface PasskeyWalletAccount {
-  credentialId: string;
-  createdAt: string;
-  biometricType: string;
-  addresses: {
-    bitcoin: string;
-    solana: string;
-    evm: string; // BNB Smart Chain, Polygon, Base, Ethereum
-  };
-}
+const DEFAULT_NGN_PER_USD = 1620;
 
-export interface PasskeyCapability {
-  biometricsReady: boolean;
-  shortLabel: 'Face ID' | 'Fingerprint' | 'Biometrics' | 'Phone Passcode';
-  biometricType: string;
-}
+export default function OfframpSellScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ coin?: string }>();
 
-function generateHexEntropy(length = 64): string {
-  const chars = '0123456789abcdef';
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return out;
-}
+  const initialCoin =
+    SELL_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
+    'USDT';
 
-function simpleHash(input: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charCodeAt(i);
-    h1 ^= ch;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= ch + i;
-    h2 = Math.imul(h2, 0x85ebca6b);
-  }
-  return (
-    (h1 >>> 0).toString(16).padStart(8, '0') +
-    (h2 >>> 0).toString(16).padStart(8, '0')
-  );
-}
+  const [selectedSymbol, setSelectedSymbol] = useState<string>(initialCoin);
+  const [amount, setAmount] = useState<string>('0');
+  const [bankName, setBankName] = useState<string>('GTBank');
+  const [accountNumber, setAccountNumber] = useState<string>('');
+  const [accountName, setAccountName] = useState<string>('');
+  const [prices, setPrices] = useState<Record<string, number>>({
+    USDT: 1.0,
+    USDC: 1.0,
+    BTC: 92400,
+    SOL: 185,
+    BNB: 640,
+  });
+  const [submitting, setSubmitting] = useState(false);
 
-function deriveAddressesFromSeed(seedHex: string): PasskeyWalletAccount['addresses'] {
-  const base58Alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-  const evmHex = (
-    simpleHash(seedHex + ':evm') +
-    simpleHash(seedHex + ':evm2') +
-    simpleHash(seedHex + ':evm3')
-  ).slice(0, 40);
-  const btcBody = (simpleHash(seedHex + ':btc') + simpleHash(seedHex + ':btc2')).slice(0, 38);
-
-  let solAddr = '';
-  const solSeed =
-    simpleHash(seedHex + ':sol') +
-    simpleHash(seedHex + ':sol2') +
-    simpleHash(seedHex + ':sol3');
-  for (let i = 0; i < 44; i++) {
-    const idx = parseInt(
-      solSeed.slice((i * 2) % solSeed.length, ((i * 2) % solSeed.length) + 2) || '10',
-      16
-    );
-    solAddr += base58Alphabet[idx % base58Alphabet.length];
-  }
-
-  return {
-    bitcoin: `bc1q${btcBody}`,
-    solana: solAddr,
-    evm: `0x${evmHex}`,
-  };
-}
-
-export async function getPasskeyCapability(): Promise<PasskeyCapability> {
-  const [hasHardware, isEnrolled, types] = await Promise.all([
-    LocalAuthentication.hasHardwareAsync(),
-    LocalAuthentication.isEnrolledAsync(),
-    LocalAuthentication.supportedAuthenticationTypesAsync(),
-  ]);
-
-  const biometricsReady = hasHardware && isEnrolled;
-  const hasFace = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
-  const hasFingerprint = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
-
-  if (!biometricsReady) {
-    return {
-      biometricsReady: false,
-      shortLabel: 'Phone Passcode',
-      biometricType: 'Device Passkey',
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
+          const live = await MarketApi.fetchLiveMarketPrices();
+          if (mounted && live) {
+            setPrices((prev) => ({
+              ...prev,
+              BTC: Number(live.btcUsd) > 0 ? Number(live.btcUsd) : prev.BTC,
+              SOL: Number(live.solUsd) > 0 ? Number(live.solUsd) : prev.SOL,
+              BNB: Number(live.bnbUsd) > 0 ? Number(live.bnbUsd) : prev.BNB,
+            }));
+          }
+        }
+      } catch {
+        // Keep fallback prices
+      }
+    })();
+    return () => {
+      mounted = false;
     };
-  }
+  }, []);
 
-  if (hasFace && hasFingerprint) {
-    return {
-      biometricsReady: true,
-      shortLabel: 'Biometrics',
-      biometricType: 'Face ID / Fingerprint Passkey',
-    };
-  }
+  const activeCoin =
+    SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0];
+  const unitUsd = Number(prices[activeCoin.symbol] ?? activeCoin.usdPrice ?? 0);
+  const numericAmount = Math.max(0, parseFloat(amount) || 0);
+  const estimatedUsd = numericAmount * unitUsd;
+  const estimatedNgn = estimatedUsd * DEFAULT_NGN_PER_USD;
 
-  if (hasFace) {
-    return {
-      biometricsReady: true,
-      shortLabel: 'Face ID',
-      biometricType: 'Face ID Passkey',
-    };
-  }
-
-  if (hasFingerprint) {
-    return {
-      biometricsReady: true,
-      shortLabel: 'Fingerprint',
-      biometricType: 'Fingerprint Passkey',
-    };
-  }
-
-  return {
-    biometricsReady: true,
-    shortLabel: 'Biometrics',
-    biometricType: 'Biometric Passkey',
-  };
-}
-
-export async function getStoredPasskeyWallet(): Promise<PasskeyWalletAccount | null> {
-  try {
-    const raw = await SecureStore.getItemAsync(WALLET_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed?.seedHex || !parsed?.credentialId) return null;
-
-    const capability = await getPasskeyCapability();
-
-    return {
-      credentialId: parsed.credentialId,
-      createdAt: parsed.createdAt,
-      biometricType: parsed.biometricType || capability.biometricType,
-      addresses: deriveAddressesFromSeed(parsed.seedHex),
-    };
-  } catch {
-    return null;
-  }
-}
-
-export async function enrollOrUnlockPasskeyWallet(
-  promptMessage = 'Unlock Z-Crypt with Face ID or Fingerprint'
-): Promise<PasskeyWalletAccount> {
-  const capability = await getPasskeyCapability();
-
-  if (capability.biometricsReady) {
-    let auth = await LocalAuthentication.authenticateAsync({
-      promptMessage,
-      promptSubtitle: `Use ${capability.shortLabel} for instant access`,
-      promptDescription: 'Verify your Face ID or Fingerprint to unlock Z-Crypt',
-      fallbackLabel: 'Use Phone Passcode',
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: true,
-      biometricsSecurityLevel: 'weak',
-    });
-
-    const userCancelled =
-      auth.error === 'user_cancel' ||
-      auth.error === 'system_cancel' ||
-      auth.error === 'app_cancel';
-
-    if (!auth.success && !userCancelled) {
-      auth = await LocalAuthentication.authenticateAsync({
-        promptMessage,
-        promptSubtitle: 'Verify with biometrics or phone passcode',
-        promptDescription: 'Complete verification with biometrics or device passcode',
-        fallbackLabel: 'Use Phone Passcode',
-        cancelLabel: 'Cancel',
-        disableDeviceFallback: false,
-        biometricsSecurityLevel: 'weak',
-      });
+  const handleSubmitSell = async () => {
+    if (numericAmount <= 0) {
+      Alert.alert('Enter Amount', `Enter a ${activeCoin.symbol} amount greater than 0 to sell.`);
+      return;
+    }
+    if (accountNumber.trim().length < 10) {
+      Alert.alert('Account Number', 'Enter a valid 10-digit Nigerian bank account number.');
+      return;
     }
 
-    if (!auth.success) {
-      const stillCancelled =
-        auth.error === 'user_cancel' ||
-        auth.error === 'system_cancel' ||
-        auth.error === 'app_cancel';
-      throw new Error(
-        stillCancelled
-          ? 'Passkey authentication was cancelled.'
-          : 'Biometric verification failed. Please try again.'
+    try {
+      setSubmitting(true);
+      if (typeof TransactionsApi.recordTransaction === 'function') {
+        await TransactionsApi.recordTransaction({
+          type: 'SELL_CRYPTO',
+          status: 'pending_payment',
+          coin: activeCoin.symbol,
+          cryptoAmount: numericAmount,
+          amountNgn: Math.round(estimatedNgn),
+        });
+      }
+      if (typeof AlertsStorage.pushStatusAlert === 'function') {
+        await AlertsStorage.pushStatusAlert(
+          `Sell ${activeCoin.symbol} Order Created`,
+          `Estimated payout: ₦${Math.round(estimatedNgn).toLocaleString('en-NG')} to ${bankName}`
+        );
+      }
+
+      Alert.alert(
+        'Sell Order Created',
+        `Selling ${numericAmount} ${activeCoin.symbol} (~₦${Math.round(
+          estimatedNgn
+        ).toLocaleString('en-NG')}) to ${bankName} (${accountNumber.trim()}).`,
+        [{ text: 'Done', onPress: () => router.back() }]
       );
+    } catch (err: any) {
+      Alert.alert('Could Not Create Order', err?.message || 'Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-  } else {
-    const fallbackAuth = await LocalAuthentication.authenticateAsync({
-      promptMessage,
-      promptDescription: 'Enter your device passcode to unlock Z-Crypt',
-      cancelLabel: 'Cancel',
-      disableDeviceFallback: false,
-    });
-    if (!fallbackAuth.success) {
-      throw new Error('Device passcode authentication was cancelled or failed.');
-    }
-  }
-
-  const biometricType = capability.biometricType;
-  const existingRaw = await SecureStore.getItemAsync(WALLET_STORAGE_KEY);
-
-  if (existingRaw) {
-    const existing = JSON.parse(existingRaw);
-    await SecureStore.setItemAsync(
-      WALLET_STORAGE_KEY,
-      JSON.stringify({ ...existing, biometricType })
-    );
-    return {
-      credentialId: existing.credentialId,
-      createdAt: existing.createdAt,
-      biometricType,
-      addresses: deriveAddressesFromSeed(existing.seedHex),
-    };
-  }
-
-  const seedHex = generateHexEntropy(64);
-  const credentialId = `pk_zcrypt_${simpleHash(seedHex).slice(0, 12)}`;
-  const createdAt = new Date().toISOString();
-
-  await SecureStore.setItemAsync(
-    WALLET_STORAGE_KEY,
-    JSON.stringify({ seedHex, credentialId, createdAt, biometricType })
-  );
-
-  return {
-    credentialId,
-    createdAt,
-    biometricType,
-    addresses: deriveAddressesFromSeed(seedHex),
   };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View style={styles.headerRow}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => router.back()}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ArrowLeft size={20} color={Theme.textPrimary} />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.headerTitle}>Sell Crypto for NGN</Text>
+            <Text style={styles.subTitle}>Instant Naira bank payout quote</Text>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.label}>SELECT ASSET TO SELL</Text>
+          <View style={styles.chipRow}>
+            {SELL_COINS.map((coin) => {
+              const active = coin.symbol === activeCoin.symbol;
+              return (
+                <TouchableOpacity
+                  key={coin.symbol}
+                  style={[styles.chip, active && styles.chipActive]}
+                  onPress={() => setSelectedSymbol(coin.symbol)}
+                >
+                  <CoinIcon symbol={coin.symbol} size={20} />
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {coin.symbol}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT ({activeCoin.symbol})</Text>
+          <TextInput
+            style={styles.input}
+            value={amount}
+            onChangeText={setAmount}
+            keyboardType="decimal-pad"
+            placeholder="0.00"
+            placeholderTextColor={Theme.textSecondary}
+          />
+
+          <View style={styles.quoteBox}>
+            <Text style={styles.quoteSub}>
+              Rate: ~₦{DEFAULT_NGN_PER_USD.toLocaleString('en-NG')}/USD • 1 {activeCoin.symbol} ≈ $
+              {unitUsd.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </Text>
+            <Text style={styles.ngnOutput}>
+              ₦
+              {estimatedNgn.toLocaleString('en-NG', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </Text>
+            <Text style={styles.quoteSub}>
+              Estimated value: $
+              {estimatedUsd.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.label}>NGN PAYOUT BANK DETAILS</Text>
+
+          <Text style={styles.fieldLabel}>Bank Name</Text>
+          <TextInput
+            style={styles.smallInput}
+            value={bankName}
+            onChangeText={setBankName}
+            placeholder="e.g. GTBank, Access Bank, OPay"
+            placeholderTextColor={Theme.textSecondary}
+          />
+
+          <Text style={styles.fieldLabel}>10-Digit Account Number</Text>
+          <TextInput
+            style={styles.smallInput}
+            value={accountNumber}
+            onChangeText={setAccountNumber}
+            keyboardType="number-pad"
+            maxLength={10}
+            placeholder="0123456789"
+            placeholderTextColor={Theme.textSecondary}
+          />
+
+          <Text style={styles.fieldLabel}>Account Name</Text>
+          <TextInput
+            style={styles.smallInput}
+            value={accountName}
+            onChangeText={setAccountName}
+            placeholder="Account holder name"
+            placeholderTextColor={Theme.textSecondary}
+          />
+        </View>
+
+        <TouchableOpacity
+          style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
+          onPress={handleSubmitSell}
+          disabled={submitting}
+        >
+          {submitting ? (
+            <CheckCircle2 size={18} color={Theme.darkTextOnNeon} />
+          ) : (
+            <Landmark size={18} color={Theme.darkTextOnNeon} />
+          )}
+          <Text style={styles.submitBtnText}>
+            {submitting ? 'Creating Order...' : `Sell ${activeCoin.symbol} for NGN`}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
+  );
 }
 
-export async function signWithPasskey(actionSummary: string): Promise<{
-  wallet: PasskeyWalletAccount;
-  signature: string;
-}> {
-  const wallet = await enrollOrUnlockPasskeyWallet(`Authorize: ${actionSummary}`);
-  const signature = `0xpk_${simpleHash(`${wallet.credentialId}:${actionSummary}:${Date.now()}`)}`;
-  return { wallet, signature };
-}
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Theme.bg },
+  scroll: { padding: 16, paddingBottom: 28 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  backBtn: {
+    backgroundColor: Theme.card,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    padding: 9,
+    borderRadius: 12,
+  },
+  headerTitle: { color: Theme.textPrimary, fontSize: 21, fontWeight: '900' },
+  subTitle: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  card: {
+    backgroundColor: Theme.card,
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    marginBottom: 14,
+  },
+  label: {
+    color: Theme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginBottom: 8,
+  },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
+  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
+  chipTextActive: { color: Theme.neonGreen },
+  input: {
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    color: Theme.textPrimary,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  quoteBox: {
+    marginTop: 14,
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  quoteSub: { color: Theme.textSecondary, fontSize: 12 },
+  ngnOutput: { color: Theme.neonGreen, fontSize: 24, fontWeight: '900', marginVertical: 4 },
+  fieldLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
+  smallInput: {
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    color: Theme.textPrimary,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 14,
+  },
+  submitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Theme.neonGreen,
+    paddingVertical: 15,
+    borderRadius: 16,
+  },
+  submitBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+});
