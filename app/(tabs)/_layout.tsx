@@ -1,9 +1,13 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Wallet, TrendingUp, ArrowLeftRight, User } from 'lucide-react-native';
 import { Theme } from '../../constants/theme';
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 6);
+
   return (
     <Tabs
       screenOptions={{
@@ -14,9 +18,9 @@ export default function TabLayout() {
           backgroundColor: Theme.card,
           borderTopColor: Theme.border,
           borderTopWidth: 1,
-          height: 62,
-          paddingBottom: 8,
-          paddingTop: 6,
+          height: 54 + bottomPad,
+          paddingBottom: bottomPad,
+          paddingTop: 5,
         },
         tabBarLabelStyle: {
           fontSize: 11,
