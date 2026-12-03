@@ -14,6 +14,12 @@ export interface PasskeyWalletAccount {
   };
 }
 
+export interface PasskeyCapability {
+  biometricsReady: boolean;
+  shortLabel: 'Face ID' | 'Fingerprint' | 'Biometrics' | 'Phone Passcode';
+  biometricType: string;
+}
+
 function generateHexEntropy(length = 64): string {
   const chars = '0123456789abcdef';
   let out = '';
@@ -41,13 +47,23 @@ function simpleHash(input: string): string {
 
 function deriveAddressesFromSeed(seedHex: string): PasskeyWalletAccount['addresses'] {
   const base58Alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-  const evmHex = (simpleHash(seedHex + ':evm') + simpleHash(seedHex + ':evm2') + simpleHash(seedHex + ':evm3')).slice(0, 40);
+  const evmHex = (
+    simpleHash(seedHex + ':evm') +
+    simpleHash(seedHex + ':evm2') +
+    simpleHash(seedHex + ':evm3')
+  ).slice(0, 40);
   const btcBody = (simpleHash(seedHex + ':btc') + simpleHash(seedHex + ':btc2')).slice(0, 38);
 
   let solAddr = '';
-  const solSeed = simpleHash(seedHex + ':sol') + simpleHash(seedHex + ':sol2') + simpleHash(seedHex + ':sol3');
+  const solSeed =
+    simpleHash(seedHex + ':sol') +
+    simpleHash(seedHex + ':sol2') +
+    simpleHash(seedHex + ':sol3');
   for (let i = 0; i < 44; i++) {
-    const idx = parseInt(solSeed.slice((i * 2) % solSeed.length, ((i * 2) % solSeed.length) + 2) || '10', 16);
+    const idx = parseInt(
+      solSeed.slice((i * 2) % solSeed.length, ((i * 2) % solSeed.length) + 2) || '10',
+      16
+    );
     solAddr += base58Alphabet[idx % base58Alphabet.length];
   }
 
@@ -58,15 +74,54 @@ function deriveAddressesFromSeed(seedHex: string): PasskeyWalletAccount['address
   };
 }
 
-async function getBiometricLabel(): Promise<string> {
-  const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
-  if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) {
-    return 'Face ID / Biometric Passkey';
+export async function getPasskeyCapability(): Promise<PasskeyCapability> {
+  const [hasHardware, isEnrolled, types] = await Promise.all([
+    LocalAuthentication.hasHardwareAsync(),
+    LocalAuthentication.isEnrolledAsync(),
+    LocalAuthentication.supportedAuthenticationTypesAsync(),
+  ]);
+
+  const biometricsReady = hasHardware && isEnrolled;
+  const hasFace = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
+  const hasFingerprint = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
+
+  if (!biometricsReady) {
+    return {
+      biometricsReady: false,
+      shortLabel: 'Phone Passcode',
+      biometricType: 'Device Passkey',
+    };
   }
-  if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) {
-    return 'Fingerprint / Biometric Passkey';
+
+  if (hasFace && hasFingerprint) {
+    return {
+      biometricsReady: true,
+      shortLabel: 'Biometrics',
+      biometricType: 'Face ID / Fingerprint Passkey',
+    };
   }
-  return 'Device Passkey';
+
+  if (hasFace) {
+    return {
+      biometricsReady: true,
+      shortLabel: 'Face ID',
+      biometricType: 'Face ID Passkey',
+    };
+  }
+
+  if (hasFingerprint) {
+    return {
+      biometricsReady: true,
+      shortLabel: 'Fingerprint',
+      biometricType: 'Fingerprint Passkey',
+    };
+  }
+
+  return {
+    biometricsReady: true,
+    shortLabel: 'Biometrics',
+    biometricType: 'Biometric Passkey',
+  };
 }
 
 export async function getStoredPasskeyWallet(): Promise<PasskeyWalletAccount | null> {
@@ -76,10 +131,12 @@ export async function getStoredPasskeyWallet(): Promise<PasskeyWalletAccount | n
     const parsed = JSON.parse(raw);
     if (!parsed?.seedHex || !parsed?.credentialId) return null;
 
+    const capability = await getPasskeyCapability();
+
     return {
       credentialId: parsed.credentialId,
       createdAt: parsed.createdAt,
-      biometricType: parsed.biometricType || 'Device Passkey',
+      biometricType: parsed.biometricType || capability.biometricType,
       addresses: deriveAddressesFromSeed(parsed.seedHex),
     };
   } catch {
@@ -88,27 +145,63 @@ export async function getStoredPasskeyWallet(): Promise<PasskeyWalletAccount | n
 }
 
 export async function enrollOrUnlockPasskeyWallet(
-  promptMessage = 'Authenticate with your Passkey to access Z-Crypt'
+  promptMessage = 'Unlock Z-Crypt with Face ID or Fingerprint'
 ): Promise<PasskeyWalletAccount> {
-  const hasHardware = await LocalAuthentication.hasHardwareAsync();
-  const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+  const capability = await getPasskeyCapability();
 
-  if (hasHardware && isEnrolled) {
-    const auth = await LocalAuthentication.authenticateAsync({
+  if (capability.biometricsReady) {
+    // 1. Prioritize instant Face ID / Fingerprint without extra confirmation dialogs
+    let auth = await LocalAuthentication.authenticateAsync({
+      promptMessage,
+      promptSubtitle: `Use ${capability.shortLabel} for instant access`,
+      promptDescription: 'Verify your identity to access your Z-Crypt wallet',
+      fallbackLabel: 'Use Phone Passcode',
+      cancelLabel: 'Cancel',
+      disableDeviceFallback: true,
+      requireConfirmation: false,
+      biometricsSecurityLevel: 'weak',
+    });
+
+    // 2. If user cancelled or hardware declined, offer device PIN/password fallback
+    if (!auth.success && auth.error !== 'user_cancel' && auth.error !== 'system_cancel') {
+      auth = await LocalAuthentication.authenticateAsync({
+        promptMessage,
+        promptSubtitle: 'Verify with biometrics or phone passcode',
+        fallbackLabel: 'Use Phone Passcode',
+        cancelLabel: 'Cancel',
+        disableDeviceFallback: false,
+        requireConfirmation: false,
+      });
+    }
+
+    if (!auth.success) {
+      throw new Error(
+        auth.error === 'user_cancel' || auth.error === 'system_cancel'
+          ? 'Passkey authentication was cancelled.'
+          : 'Biometric verification failed. Please try again.'
+      );
+    }
+  } else {
+    // Device has no Face ID / Fingerprint enrolled — fall back to phone PIN/password
+    const fallbackAuth = await LocalAuthentication.authenticateAsync({
       promptMessage,
       cancelLabel: 'Cancel',
       disableDeviceFallback: false,
     });
-    if (!auth.success) {
-      throw new Error('Passkey authentication was cancelled or failed.');
+    if (!fallbackAuth.success) {
+      throw new Error('Device passcode authentication was cancelled or failed.');
     }
   }
 
-  const biometricType = await getBiometricLabel();
+  const biometricType = capability.biometricType;
   const existingRaw = await SecureStore.getItemAsync(WALLET_STORAGE_KEY);
 
   if (existingRaw) {
     const existing = JSON.parse(existingRaw);
+    await SecureStore.setItemAsync(
+      WALLET_STORAGE_KEY,
+      JSON.stringify({ ...existing, biometricType })
+    );
     return {
       credentialId: existing.credentialId,
       createdAt: existing.createdAt,
@@ -138,7 +231,7 @@ export async function signWithPasskey(actionSummary: string): Promise<{
   wallet: PasskeyWalletAccount;
   signature: string;
 }> {
-  const wallet = await enrollOrUnlockPasskeyWallet(`Sign with Passkey: ${actionSummary}`);
+  const wallet = await enrollOrUnlockPasskeyWallet(`Authorize: ${actionSummary}`);
   const signature = `0xpk_${simpleHash(`${wallet.credentialId}:${actionSummary}:${Date.now()}`)}`;
   return { wallet, signature };
 }
