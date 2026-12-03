@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -29,6 +29,7 @@ import { CoinIcon } from '../components/CoinIcon';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
+  getPasskeyCapability,
 } from '../services/passkeyWallet';
 import { recordTransaction } from '../services/transactionsApi';
 import { pushStatusAlert } from '../services/alertsStorage';
@@ -56,10 +57,19 @@ export default function SendCryptoScreen() {
   const [amount, setAmount] = useState('');
   const [sending, setSending] = useState(false);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
+  const [biometricLabel, setBiometricLabel] = useState<string>('Face ID / Fingerprint');
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedOnce, setScannedOnce] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
+
+  useEffect(() => {
+    getPasskeyCapability()
+      .then((cap) => {
+        setBiometricLabel(cap.shortLabel);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleOpenScanner = async () => {
     setScannedOnce(false);
@@ -100,7 +110,7 @@ export default function SendCryptoScreen() {
     setSending(true);
     try {
       const wallet = await enrollOrUnlockPasskeyWallet(
-        `Authorize sending ${numericAmount} ${selectedAsset.symbol}`
+        `Authorize sending ${numericAmount} ${selectedAsset.symbol} with ${biometricLabel}`
       );
       const stored = wallet || (await getStoredPasskeyWallet());
 
@@ -127,7 +137,7 @@ export default function SendCryptoScreen() {
       setLastTxHash(txHash);
       Alert.alert(
         'Transfer Broadcasted',
-        `${numericAmount} ${selectedAsset.symbol} signed via Passkey MPC and broadcasted on ${selectedAsset.network}.`
+        `${numericAmount} ${selectedAsset.symbol} signed via ${biometricLabel} Passkey and broadcasted on ${selectedAsset.network}.`
       );
     } catch (err: any) {
       Alert.alert('Send Cancelled', err?.message || 'Passkey authorization was cancelled.');
@@ -196,7 +206,7 @@ export default function SendCryptoScreen() {
           <View style={styles.securityBox}>
             <ShieldCheck size={16} color={Theme.neonGreen} />
             <Text style={styles.securityText}>
-              Zero seed phrases. Signed locally by your hardware Passkey MPC enclave.
+              Zero seed phrases. Approved via {biometricLabel} Passkey MPC enclave.
             </Text>
           </View>
         </View>
@@ -211,7 +221,9 @@ export default function SendCryptoScreen() {
           ) : (
             <>
               <Send size={17} color={Theme.darkTextOnNeon} />
-              <Text style={styles.sendBtnText}>Sign & Send {selectedAsset.symbol}</Text>
+              <Text style={styles.sendBtnText}>
+                {biometricLabel} & Send {selectedAsset.symbol}
+              </Text>
             </>
           )}
         </TouchableOpacity>
