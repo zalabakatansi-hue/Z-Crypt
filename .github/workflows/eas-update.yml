@@ -37,8 +37,7 @@ jobs:
 
       - name: Install and align Expo SDK dependencies
         run: |
-          rm -f package-lock.json yarn.lock
-          npm install
+          npm install --legacy-peer-deps
           npx expo install --fix
 
       - name: Build Android Preview APK
