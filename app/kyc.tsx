@@ -77,7 +77,6 @@ export default function NinKycScreen() {
   const cameraRef = useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
-  // Existing verified state if already completed
   const [existingVerifiedName, setExistingVerifiedName] = useState<string | null>(null);
 
   // Step 1: 11-digit NIN + Legal Name + NIN Photo (Camera / Gallery / Files)
