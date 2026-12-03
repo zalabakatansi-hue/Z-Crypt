@@ -1,14 +1,23 @@
-name: EAS Preview Update
+name: EAS Preview Build & Update
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run full native APK build or JS-only OTA update'
+        required: true
+        default: 'build-android-preview'
+        type: choice
+        options:
+          - build-android-preview
+          - update-preview-only
 
 jobs:
-  update:
-    name: Publish EAS Update
+  eas-preview:
+    name: EAS Preview (${{ github.event.inputs.mode || 'update-preview-only' }})
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -23,13 +32,19 @@ jobs:
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
+          packager: npm
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install and align Expo SDK dependencies
         run: |
-          rm -f package-lock.json
+          rm -f package-lock.json yarn.lock
           npm install
           npx expo install --fix
 
-      - name: Publish preview update
+      - name: Build Android Preview APK
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'build-android-preview'
+        run: eas build --platform android --profile preview --non-interactive
+
+      - name: Publish Preview OTA Update
+        if: github.event_name == 'push' || github.event.inputs.mode == 'update-preview-only'
         run: eas update --branch preview --message "Update Z-Crypt" --non-interactive
