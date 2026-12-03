@@ -26,7 +26,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Setup Expo and EAS
         uses: expo/expo-github-action@v8
@@ -38,7 +38,7 @@ jobs:
       - name: Install and align Expo SDK dependencies
         run: |
           npm install --legacy-peer-deps
-          npx expo install --fix
+          npx expo install --fix -- --legacy-peer-deps
 
       - name: Build Android Preview APK
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'build-android-preview'
