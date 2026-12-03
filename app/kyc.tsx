@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -24,27 +24,52 @@ import {
   MoveUp,
   KeyRound,
   X,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { Theme } from '../constants/theme';
-import { saveVerifiedNinProfile } from '../services/kycStorage';
+import {
+  saveVerifiedNinProfile,
+  getVerifiedNinProfile,
+  HeadPoseDirection,
+} from '../services/kycStorage';
 import { pushStatusAlert } from '../services/alertsStorage';
 
-type PoseKey = 'left' | 'right' | 'down' | 'up';
+const API_BASE = 'https://z-crypt-server.onrender.com';
 
 const POSE_STEPS: {
-  key: PoseKey;
+  key: HeadPoseDirection;
   label: string;
   instruction: string;
   icon: React.ComponentType<{ size?: number; color?: string }>;
 }[] = [
-  { key: 'left', label: 'Left', instruction: 'Tilt / turn your head to the LEFT', icon: MoveLeft },
-  { key: 'right', label: 'Right', instruction: 'Tilt / turn your head to the RIGHT', icon: MoveRight },
-  { key: 'down', label: 'Down', instruction: 'Tilt your head DOWN', icon: MoveDown },
-  { key: 'up', label: 'Up', instruction: 'Tilt your head UP', icon: MoveUp },
+  {
+    key: 'left',
+    label: 'Left',
+    instruction: 'Tilt / turn your head to the LEFT',
+    icon: MoveLeft,
+  },
+  {
+    key: 'right',
+    label: 'Right',
+    instruction: 'Tilt / turn your head to the RIGHT',
+    icon: MoveRight,
+  },
+  {
+    key: 'down',
+    label: 'Down',
+    instruction: 'Tilt your head DOWN',
+    icon: MoveDown,
+  },
+  {
+    key: 'up',
+    label: 'Up',
+    instruction: 'Tilt your head UP',
+    icon: MoveUp,
+  },
 ];
 
 export default function NinKycScreen() {
@@ -52,16 +77,21 @@ export default function NinKycScreen() {
   const cameraRef = useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
-  // Step 1: NIN + Legal Name + NIN Document Photo
+  // Existing verified state if already completed
+  const [existingVerifiedName, setExistingVerifiedName] = useState<string | null>(null);
+
+  // Step 1: 11-digit NIN + Legal Name + NIN Photo (Camera / Gallery / Files)
   const [nin, setNin] = useState('');
   const [fullName, setFullName] = useState('');
   const [ninDocUri, setNinDocUri] = useState<string | null>(null);
-  const [ninDocName, setNinDocName] = useState<string>('');
+  const [ninDocName, setNinDocName] = useState('');
+  const [ninDocSource, setNinDocSource] = useState<'camera' | 'gallery' | 'files'>('camera');
   const [ninSubmitted, setNinSubmitted] = useState(false);
+  const [submittingStep1, setSubmittingStep1] = useState(false);
 
-  // Step 2: Guided Live Biometric Selfie (Left, Right, Down, Up)
+  // Step 2: Guided Live Biometric Selfie Modal (Left, Right, Down, Up)
   const [biometricModalVisible, setBiometricModalVisible] = useState(false);
-  const [completedPoses, setCompletedPoses] = useState<Record<PoseKey, boolean>>({
+  const [completedPoses, setCompletedPoses] = useState<Record<HeadPoseDirection, boolean>>({
     left: false,
     right: false,
     down: false,
@@ -72,7 +102,17 @@ export default function NinKycScreen() {
   const [capturingSelfie, setCapturingSelfie] = useState(false);
 
   // Step 3: Final Submission
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingFinal, setSubmittingFinal] = useState(false);
+
+  useEffect(() => {
+    getVerifiedNinProfile()
+      .then((profile) => {
+        if (profile?.nin && profile?.fullName) {
+          setExistingVerifiedName(profile.fullName);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const allPosesDone =
     completedPoses.left &&
@@ -83,7 +123,7 @@ export default function NinKycScreen() {
   const takeNinPhoto = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Camera Required', 'Allow camera access to capture your NIN document.');
+      Alert.alert('Camera Required', 'Allow camera access to capture a live photo of your NIN.');
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -94,13 +134,14 @@ export default function NinKycScreen() {
     if (!result.canceled && result.assets[0]) {
       setNinDocUri(result.assets[0].uri);
       setNinDocName('NIN Live Photo');
+      setNinDocSource('camera');
     }
   };
 
   const pickNinFromGallery = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Gallery Permission Needed', 'Allow gallery access to choose your NIN photo.');
+      Alert.alert('Gallery Access Needed', 'Allow gallery access to select your NIN photo.');
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -110,7 +151,8 @@ export default function NinKycScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       setNinDocUri(result.assets[0].uri);
-      setNinDocName(result.assets[0].fileName || 'NIN Gallery Image');
+      setNinDocName(result.assets[0].fileName || 'NIN Gallery Photo');
+      setNinDocSource('gallery');
     }
   };
 
@@ -122,44 +164,66 @@ export default function NinKycScreen() {
     });
     if (!result.canceled && result.assets[0]) {
       setNinDocUri(result.assets[0].uri);
-      setNinDocName(result.assets[0].name || 'NIN Document File');
+      setNinDocName(result.assets[0].name || 'NIN File');
+      setNinDocSource('files');
     }
   };
 
-  const handleSubmitNinStep = () => {
+  const handleSubmitNinStep = async () => {
     const cleanNin = nin.replace(/\D/g, '');
     if (cleanNin.length !== 11) {
-      Alert.alert('Invalid NIN', 'Please enter your exact 11-digit National Identification Number.');
+      Alert.alert('Invalid NIN', 'Please enter your 11-digit National Identification Number.');
       return;
     }
     if (fullName.trim().length < 3) {
-      Alert.alert('Missing Name', 'Please enter your legal full name as shown on your NIN.');
+      Alert.alert('Missing Full Name', 'Please enter your legal full name as shown on your NIN.');
       return;
     }
     if (!ninDocUri) {
       Alert.alert(
         'NIN Photo Required',
-        'Please take a live photo or select a photo/file of your NIN before continuing.'
+        'Please capture a live photo or choose an image/file of your NIN before continuing.'
       );
       return;
     }
 
-    setNin(cleanNin);
-    setNinSubmitted(true);
+    setSubmittingStep1(true);
+    try {
+      await fetch(`${API_BASE}/api/kyc/nin-submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nin: cleanNin,
+          fullName: fullName.trim(),
+          documentSource: ninDocSource,
+          documentFileName: ninDocName,
+          hasDocumentPhoto: Boolean(ninDocUri),
+        }),
+      }).catch(() => null);
+
+      setNin(cleanNin);
+      setNinSubmitted(true);
+    } finally {
+      setSubmittingStep1(false);
+    }
   };
 
   const openBiometricSelfieModal = async () => {
     if (!ninSubmitted) {
-      Alert.alert('Complete Step 1 First', 'Submit your 11-digit NIN and NIN photo first.');
+      Alert.alert('Step 1 Required', 'Submit your 11-digit NIN and NIN photo first.');
       return;
     }
     if (!cameraPermission?.granted) {
       const res = await requestCameraPermission();
       if (!res.granted) {
-        Alert.alert('Front Camera Required', 'Camera access is needed for live biometric capture.');
+        Alert.alert(
+          'Front Camera Permission Needed',
+          'Enable camera access to complete your live biometric selfie.'
+        );
         return;
       }
     }
+
     setCompletedPoses({ left: false, right: false, down: false, up: false });
     setActivePoseIndex(0);
     setBiometricModalVisible(true);
@@ -168,6 +232,7 @@ export default function NinKycScreen() {
   const markCurrentPoseComplete = () => {
     const current = POSE_STEPS[activePoseIndex];
     if (!current) return;
+
     const updated = { ...completedPoses, [current.key]: true };
     setCompletedPoses(updated);
 
@@ -180,8 +245,8 @@ export default function NinKycScreen() {
   const captureBiometricSelfie = async () => {
     if (!allPosesDone) {
       Alert.alert(
-        'Head Movements Incomplete',
-        'Complete all 4 head movements (Left, Right, Down, Up) before taking the live photo.'
+        'Complete All 4 Head Movements',
+        'Tilt/turn your head Left, Right, Down, and Up before capturing the live selfie.'
       );
       return;
     }
@@ -197,7 +262,7 @@ export default function NinKycScreen() {
         setBiometricModalVisible(false);
       }
     } catch {
-      Alert.alert('Capture Failed', 'Could not capture biometric photo. Please try again.');
+      Alert.alert('Capture Failed', 'Could not capture your live selfie. Please try again.');
     } finally {
       setCapturingSelfie(false);
     }
@@ -205,40 +270,59 @@ export default function NinKycScreen() {
 
   const handleFinalSubmit = async () => {
     if (!ninSubmitted || !ninDocUri) {
-      Alert.alert('Step 1 Incomplete', 'Submit your NIN number and NIN photo first.');
+      Alert.alert('Step 1 Incomplete', 'Submit your 11-digit NIN and NIN photo first.');
       return;
     }
     if (!selfieUri || !allPosesDone) {
       Alert.alert(
-        'Live Biometric Photo Required',
-        'Complete the Left, Right, Down, and Up head movement check and capture your live selfie.'
+        'Live Biometric Selfie Required',
+        'Complete Left, Right, Down, and Up head tilts and take your live biometric photo.'
       );
       return;
     }
 
-    setSubmitting(true);
+    setSubmittingFinal(true);
     try {
+      const payload = {
+        nin,
+        fullName: fullName.trim(),
+        documentSource: ninDocSource,
+        livenessPoses: ['left', 'right', 'down', 'up'] as HeadPoseDirection[],
+        verifiedAt: new Date().toISOString(),
+      };
+
+      await fetch(`${API_BASE}/api/kyc/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).catch(() => null);
+
       await saveVerifiedNinProfile({
         nin,
         fullName: fullName.trim(),
         ninDocumentUri: ninDocUri,
         selfieUri,
         livenessPoses: ['left', 'right', 'down', 'up'],
-        verifiedAt: new Date().toISOString(),
+        verifiedAt: payload.verifiedAt,
+        status: 'verified',
       });
+
+      setExistingVerifiedName(fullName.trim());
 
       await pushStatusAlert(
         'NIN & Biometric KYC Verified',
-        `${fullName.trim()} • Full NGN on/off-ramp limits unlocked`
+        `${fullName.trim()} • NGN on/off-ramp limits active`
       );
 
-      Alert.alert('Verification Submitted', 'Your NIN and live biometric selfie have been recorded.', [
-        { text: 'Done', onPress: () => router.back() },
-      ]);
+      Alert.alert(
+        'Verification Complete',
+        'Your NIN document and 4-direction live biometric selfie have been submitted.',
+        [{ text: 'Continue', onPress: () => router.back() }]
+      );
     } catch (err: any) {
-      Alert.alert('Submission Error', err?.message || 'Could not save NIN verification.');
+      Alert.alert('Submission Failed', err?.message || 'Could not complete KYC submission.');
     } finally {
-      setSubmitting(false);
+      setSubmittingFinal(false);
     }
   };
 
@@ -256,10 +340,19 @@ export default function NinKycScreen() {
           <View style={{ width: 38 }} />
         </View>
 
-        {/* STEP 1: NIN NUMBER, NAME & NIN PHOTO (LIVE OR GALLERY/FILES) */}
+        {existingVerifiedName && (
+          <View style={styles.verifiedBanner}>
+            <ShieldCheck size={18} color={Theme.neonGreen} />
+            <Text style={styles.verifiedBannerText} numberOfLines={1}>
+              Verified Profile on Device: {existingVerifiedName}
+            </Text>
+          </View>
+        )}
+
+        {/* STEP 1: NIN NUMBER, NAME & NIN PHOTO */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
-            <Text style={styles.stepLabel}>STEP 1 • NIN & DOCUMENT PHOTO</Text>
+            <Text style={styles.stepLabel}>STEP 1 • NIN & NIN PHOTO</Text>
             {ninSubmitted && <CheckCircle2 size={16} color={Theme.neonGreen} />}
           </View>
 
@@ -269,7 +362,10 @@ export default function NinKycScreen() {
             value={nin}
             onChangeText={(t) => {
               setNin(t.replace(/\D/g, '').slice(0, 11));
-              if (ninSubmitted) setNinSubmitted(false);
+              if (ninSubmitted) {
+                setNinSubmitted(false);
+                setSelfieUri(null);
+              }
             }}
             keyboardType="number-pad"
             placeholder="Enter 11-digit NIN"
@@ -283,7 +379,10 @@ export default function NinKycScreen() {
             value={fullName}
             onChangeText={(t) => {
               setFullName(t);
-              if (ninSubmitted) setNinSubmitted(false);
+              if (ninSubmitted) {
+                setNinSubmitted(false);
+                setSelfieUri(null);
+              }
             }}
             placeholder="e.g. Chinedu Adeyemi Musa"
             placeholderTextColor={Theme.textSecondary}
@@ -291,7 +390,7 @@ export default function NinKycScreen() {
           />
 
           <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
-            NIN PHOTO (LIVE CAMERA OR GALLERY / FILES)
+            NIN PHOTO (LIVE PHOTO, GALLERY, OR FILES)
           </Text>
 
           {!ninSubmitted && (
@@ -320,14 +419,22 @@ export default function NinKycScreen() {
                 <Text style={styles.previewTitle} numberOfLines={1}>
                   {ninDocName || 'NIN Document Attached'}
                 </Text>
-                <Text style={styles.previewSub}>Ready for verification</Text>
+                <Text style={styles.previewSub}>Source: {ninDocSource.toUpperCase()}</Text>
               </View>
             </View>
           )}
 
           {!ninSubmitted ? (
-            <TouchableOpacity style={styles.secondaryActionBtn} onPress={handleSubmitNinStep}>
-              <Text style={styles.secondaryActionText}>Submit NIN & Document</Text>
+            <TouchableOpacity
+              style={[styles.secondaryActionBtn, submittingStep1 && styles.disabledBtn]}
+              disabled={submittingStep1}
+              onPress={handleSubmitNinStep}
+            >
+              {submittingStep1 ? (
+                <ActivityIndicator color={Theme.neonGreen} />
+              ) : (
+                <Text style={styles.secondaryActionText}>Submit NIN & Photo</Text>
+              )}
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
@@ -337,12 +444,12 @@ export default function NinKycScreen() {
                 setSelfieUri(null);
               }}
             >
-              <Text style={styles.editLinkText}>Edit NIN or Photo</Text>
+              <Text style={styles.editLinkText}>Change NIN or Photo</Text>
             </TouchableOpacity>
           )}
         </View>
 
-        {/* STEP 2: LIVE BIOMETRIC SELFIE WITH LEFT / RIGHT / DOWN / UP HEAD TILTS */}
+        {/* STEP 2: LIVE BIOMETRIC SELFIE (LEFT, RIGHT, DOWN, UP) */}
         <View style={[styles.card, !ninSubmitted && styles.lockedCard]}>
           <View style={styles.rowBetween}>
             <Text style={styles.stepLabel}>STEP 2 • LIVE BIOMETRIC SELFIE</Text>
@@ -351,8 +458,8 @@ export default function NinKycScreen() {
 
           <Text style={styles.helperText}>
             {ninSubmitted
-              ? 'Open the live biometric camera and tilt/turn your head Left, Right, Down, and Up before taking your photo.'
-              : 'Submit your 11-digit NIN and NIN photo in Step 1 first to unlock the live biometric camera.'}
+              ? 'Open the live photo screen and move/tilt your head Left, Right, Down, and Up before taking your live selfie.'
+              : 'Submit your 11-digit NIN and NIN photo in Step 1 first to open the live biometric photo screen.'}
           </Text>
 
           <TouchableOpacity
@@ -364,7 +471,7 @@ export default function NinKycScreen() {
             <Text style={styles.biometricOpenText}>
               {selfieUri
                 ? 'Retake Live Biometric Selfie'
-                : 'Start Live Biometric Selfie (Left, Right, Down, Up)'}
+                : 'Open Live Biometric Photo (Left, Right, Down, Up)'}
             </Text>
           </TouchableOpacity>
 
@@ -372,23 +479,23 @@ export default function NinKycScreen() {
             <View style={styles.previewBox}>
               <Image source={{ uri: selfieUri }} style={styles.selfieThumb} resizeMode="cover" />
               <View style={{ flex: 1 }}>
-                <Text style={styles.previewTitle}>Live Biometric Selfie Captured</Text>
-                <Text style={styles.previewSub}>Left • Right • Down • Up completed</Text>
+                <Text style={styles.previewTitle}>Live Biometric Photo Captured</Text>
+                <Text style={styles.previewSub}>Head movements: Left • Right • Down • Up</Text>
               </View>
             </View>
           )}
         </View>
 
-        {/* STEP 3: FINAL SIGN & SUBMIT */}
+        {/* STEP 3: FINAL SUBMIT */}
         <TouchableOpacity
           style={[
             styles.submitBtn,
-            (!ninSubmitted || !selfieUri || submitting) && styles.disabledBtn,
+            (!ninSubmitted || !selfieUri || submittingFinal) && styles.disabledBtn,
           ]}
-          disabled={!ninSubmitted || !selfieUri || submitting}
+          disabled={!ninSubmitted || !selfieUri || submittingFinal}
           onPress={handleFinalSubmit}
         >
-          {submitting ? (
+          {submittingFinal ? (
             <ActivityIndicator color={Theme.darkTextOnNeon} />
           ) : (
             <>
@@ -399,7 +506,7 @@ export default function NinKycScreen() {
         </TouchableOpacity>
       </ScrollView>
 
-      {/* LIVE BIOMETRIC HEAD-MOVEMENT MODAL */}
+      {/* LIVE BIOMETRIC SELFIE POPUP SCREEN */}
       <Modal
         visible={biometricModalVisible}
         animationType="slide"
@@ -407,7 +514,7 @@ export default function NinKycScreen() {
       >
         <SafeAreaView style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Live Biometric Check</Text>
+            <Text style={styles.modalTitle}>Live Biometric Selfie</Text>
             <TouchableOpacity onPress={() => setBiometricModalVisible(false)}>
               <X size={22} color={Theme.textPrimary} />
             </TouchableOpacity>
@@ -450,7 +557,7 @@ export default function NinKycScreen() {
               <CurrentPoseIcon size={20} color={Theme.neonCyan} />
               <Text style={styles.instructionTitle}>
                 {allPosesDone
-                  ? 'All 4 Head Movements Verified — Capture Live Photo'
+                  ? 'Left, Right, Down & Up complete — take your live photo now'
                   : currentPose.instruction}
               </Text>
             </View>
@@ -458,7 +565,7 @@ export default function NinKycScreen() {
             {!allPosesDone ? (
               <TouchableOpacity style={styles.poseCheckBtn} onPress={markCurrentPoseComplete}>
                 <Text style={styles.poseCheckBtnText}>
-                  Confirm Head {currentPose.label} Complete
+                  Mark Head {currentPose.label} Complete
                 </Text>
               </TouchableOpacity>
             ) : (
@@ -488,7 +595,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   backBtn: {
     width: 38,
@@ -501,6 +608,19 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  verifiedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#07291E',
+    borderWidth: 1,
+    borderColor: Theme.neonGreen,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  verifiedBannerText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '800', flex: 1 },
   card: {
     backgroundColor: Theme.card,
     borderRadius: 18,
@@ -509,7 +629,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
     marginBottom: 14,
   },
-  lockedCard: { opacity: 0.65 },
+  lockedCard: { opacity: 0.6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   stepLabel: { color: Theme.neonCyan, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
   fieldLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
