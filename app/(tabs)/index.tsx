@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   Image,
   Alert,
+  PanResponder,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -44,12 +46,15 @@ import * as KycStorage from '../../services/kycStorage';
 import * as TransactionsApi from '../../services/transactionsApi';
 import * as ChainBalances from '../../services/chainBalances';
 import * as AlertsStorage from '../../services/alertsStorage';
+import * as SupportApi from '../../services/supportApi';
 import { marketSync, MarketSymbol } from '../../services/marketSync';
 
 const BANNER_DURATION_MS = 8_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const AVATAR_STORAGE_KEY = 'zcrypt_user_avatar_uri_v1';
 const BALANCES_OVERRIDE_KEY = 'zcrypt_wallet_balances_v1';
+const READ_ALERTS_STORAGE_KEY = 'zcrypt_read_alert_ids_v1';
+const READ_SUPPORT_MSGS_STORAGE_KEY = 'zcrypt_read_support_msg_ids_v1';
 const CHAIN_SYNC_TIMEOUT_MS = 6_000;
 const PROFILE_ACCOUNT_ROUTE = '/(tabs)/account';
 const DEFAULT_APP_ICON = require('../../assets/images/icon.png');
@@ -156,6 +161,31 @@ async function loadSavedAvatar(): Promise<string> {
   return '';
 }
 
+async function loadIdSet(storageKey: string): Promise<string[]> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      const raw = await SecureStore.getItemAsync(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map(String);
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return [];
+}
+
+async function saveIdSet(storageKey: string, ids: string[]): Promise<void> {
+  try {
+    if (typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(storageKey, JSON.stringify(ids.slice(0, 300)));
+    }
+  } catch {
+    // Ignore storage write error
+  }
+}
+
 async function getStoredUsdcCredit(): Promise<number> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
@@ -174,6 +204,94 @@ async function getStoredUsdcCredit(): Promise<number> {
   return 0;
 }
 
+interface SwipeableNotificationRowProps {
+  item: AlertsStorage.StatusAlertItem;
+  isExpanded: boolean;
+  isUnread: boolean;
+  onPress: () => void;
+  onSwipeDelete: (id: string) => void;
+}
+
+function SwipeableNotificationRow({
+  item,
+  isExpanded,
+  isUnread,
+  onPress,
+  onSwipeDelete,
+}: SwipeableNotificationRowProps) {
+  const translateX = useRef(new Animated.Value(0)).current;
+  const deletedRef = useRef(false);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gestureState) =>
+        gestureState.dx > 10 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.4,
+      onPanResponderMove: (_, gestureState) => {
+        if (gestureState.dx > 0) {
+          translateX.setValue(gestureState.dx);
+        }
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.dx > 90 && !deletedRef.current) {
+          deletedRef.current = true;
+          Animated.timing(translateX, {
+            toValue: 320,
+            duration: 160,
+            useNativeDriver: true,
+          }).start(() => {
+            onSwipeDelete(item.id);
+          });
+        } else {
+          Animated.spring(translateX, {
+            toValue: 0,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+    })
+  ).current;
+
+  return (
+    <View style={styles.swipeContainer}>
+      <View style={styles.swipeDeleteBackdrop}>
+        <Text style={styles.swipeDeleteLabel}>Delete</Text>
+      </View>
+      <Animated.View
+        style={{ transform: [{ translateX }] }}
+        {...panResponder.panHandlers}
+      >
+        <TouchableOpacity
+          style={[
+            styles.sidebarNotifCard,
+            isUnread && styles.sidebarNotifCardUnread,
+            isExpanded && styles.sidebarNotifCardExpanded,
+          ]}
+          activeOpacity={0.78}
+          onPress={onPress}
+        >
+          <View style={styles.sidebarNotifTop}>
+            <Text
+              style={styles.sidebarNotifTitle}
+              numberOfLines={isExpanded ? undefined : 1}
+            >
+              {item.title}
+            </Text>
+            <Text style={styles.sidebarNotifTime}>
+              {formatShortAlertTime(item.createdAt)}
+            </Text>
+          </View>
+          <Text
+            style={[styles.sidebarNotifMsg, isExpanded && styles.sidebarNotifMsgExpanded]}
+            numberOfLines={isExpanded ? undefined : 2}
+          >
+            {item.message}
+          </Text>
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+}
+
 export default function WalletHomeScreen() {
   const router = useRouter();
   const [ninDisplayName, setNinDisplayName] = useState<string>('');
@@ -183,7 +301,10 @@ export default function WalletHomeScreen() {
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [selectedTx, setSelectedTx] = useState<TransactionsApi.ZCryptTransaction | null>(null);
   const [statusAlerts, setStatusAlerts] = useState<AlertsStorage.StatusAlertItem[]>([]);
-  const [sidebarNotificationsOpen, setSidebarNotificationsOpen] = useState(true);
+  const [readAlertIds, setReadAlertIds] = useState<Set<string>>(() => new Set());
+  const [readSupportMsgIds, setReadSupportMsgIds] = useState<Set<string>>(() => new Set());
+  const [unreadSupportMsgCount, setUnreadSupportMsgCount] = useState<number>(0);
+  const [sidebarNotificationsOpen, setSidebarNotificationsOpen] = useState(false);
   const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
   const [activeBanner, setActiveBanner] = useState<AlertsStorage.StatusAlertItem | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
@@ -221,6 +342,16 @@ export default function WalletHomeScreen() {
 
   useEffect(() => {
     isMountedRef.current = true;
+
+    Promise.all([
+      loadIdSet(READ_ALERTS_STORAGE_KEY),
+      loadIdSet(READ_SUPPORT_MSGS_STORAGE_KEY),
+    ]).then(([alertIds, supportIds]) => {
+      if (!isMountedRef.current) return;
+      setReadAlertIds(new Set(alertIds));
+      setReadSupportMsgIds(new Set(supportIds));
+    });
+
     const unsubscribe = marketSync.subscribe((snap) => {
       if (!isMountedRef.current) return;
       setMarketPrices((prev) => {
@@ -244,6 +375,69 @@ export default function WalletHomeScreen() {
       isMountedRef.current = false;
       unsubscribe();
     };
+  }, []);
+
+  const markAlertsAsRead = useCallback((idsToMark: string[]) => {
+    if (!idsToMark.length) return;
+    setReadAlertIds((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      idsToMark.forEach((id) => {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      });
+      if (changed) {
+        saveIdSet(READ_ALERTS_STORAGE_KEY, Array.from(next)).catch(() => {});
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const unreadSystemAlertCount = statusAlerts.filter((a) => {
+    const rec = a as unknown as Record<string, unknown>;
+    return !Boolean(rec?.read) && !readAlertIds.has(a.id);
+  }).length;
+
+  const totalUnreadNotifications = unreadSystemAlertCount + unreadSupportMsgCount;
+
+  const handleNotificationCardPress = useCallback(
+    (alertId: string) => {
+      markAlertsAsRead([alertId]);
+      setExpandedAlertId((curr) => (curr === alertId ? null : alertId));
+    },
+    [markAlertsAsRead]
+  );
+
+  const handleBannerExpandAndRead = useCallback(
+    (bannerItem: AlertsStorage.StatusAlertItem) => {
+      markAlertsAsRead([bannerItem.id]);
+      setActiveBanner(null);
+      setSidebarNotificationsOpen(true);
+      setExpandedAlertId(bannerItem.id);
+      setDrawerVisible(true);
+    },
+    [markAlertsAsRead]
+  );
+
+  const handleDeleteNotification = useCallback((alertId: string) => {
+    setStatusAlerts((prev) => prev.filter((item) => item.id !== alertId));
+    setExpandedAlertId((curr) => (curr === alertId ? null : curr));
+    setReadAlertIds((prev) => {
+      if (!prev.has(alertId)) return prev;
+      const next = new Set(prev);
+      next.delete(alertId);
+      saveIdSet(READ_ALERTS_STORAGE_KEY, Array.from(next)).catch(() => {});
+      return next;
+    });
+
+    const storageAny = AlertsStorage as Record<string, unknown>;
+    if (typeof storageAny.deleteStatusAlert === 'function') {
+      (storageAny.deleteStatusAlert as (id: string) => Promise<void>)(alertId).catch(() => {});
+    } else if (typeof storageAny.removeStatusAlert === 'function') {
+      (storageAny.removeStatusAlert as (id: string) => Promise<void>)(alertId).catch(() => {});
+    }
   }, []);
 
   const applyUsdcOnlyBalance = useCallback(() => {
@@ -414,6 +608,36 @@ export default function WalletHomeScreen() {
           .catch(() => {});
       }
 
+      const supportApiAny = SupportApi as Record<string, unknown>;
+      const loadTicketsFn =
+        typeof supportApiAny.getStoredTickets === 'function'
+          ? (supportApiAny.getStoredTickets as () => Promise<any[]>)
+          : typeof supportApiAny.fetchTickets === 'function'
+          ? (supportApiAny.fetchTickets as () => Promise<any[]>)
+          : null;
+
+      if (loadTicketsFn) {
+        loadTicketsFn()
+          .then((tickets) => {
+            if (!Array.isArray(tickets) || !isMountedRef.current) return;
+            let unreadSupport = 0;
+            tickets.forEach((ticket) => {
+              const msgs = Array.isArray(ticket?.messages) ? ticket.messages : [];
+              msgs.forEach((m: any, idx: number) => {
+                const sender = String(m?.sender || '').toLowerCase();
+                if (sender && sender !== 'user') {
+                  const msgId = String(m?.id || `${ticket?.ticketId || 'tkt'}-msg-${idx}`);
+                  if (!Boolean(m?.read) && !readSupportMsgIds.has(msgId)) {
+                    unreadSupport += 1;
+                  }
+                }
+              });
+            });
+            setUnreadSupportMsgCount(unreadSupport);
+          })
+          .catch(() => {});
+      }
+
       if (
         typeof PasskeyWallet.getStoredPasskeyWallet === 'function' &&
         typeof TransactionsApi.fetchTransactions === 'function'
@@ -427,24 +651,25 @@ export default function WalletHomeScreen() {
           })
           .catch(() => {});
       }
-    }, [applyUsdcOnlyBalance])
+    }, [applyUsdcOnlyBalance, readSupportMsgIds])
   );
 
   const totalUsd = assets.reduce((sum, item) => sum + item.balance * item.usdPrice, 0);
 
-  const handleDrawerNavigate = (route: string) => {
+  const closeDrawer = useCallback(() => {
     setDrawerVisible(false);
+    setSidebarNotificationsOpen(false);
+    setExpandedAlertId(null);
+  }, []);
+
+  const handleDrawerNavigate = (route: string) => {
+    closeDrawer();
     router.push(route as any);
   };
 
   const handleDrawerInfo = (title: string, message: string) => {
-    setDrawerVisible(false);
+    closeDrawer();
     Alert.alert(title, message);
-  };
-
-  const openSystemNotificationsInDrawer = () => {
-    setSidebarNotificationsOpen(true);
-    setDrawerVisible(true);
   };
 
   return (
@@ -463,10 +688,21 @@ export default function WalletHomeScreen() {
 
           <TouchableOpacity
             style={styles.menuBtn}
-            onPress={() => setDrawerVisible(true)}
+            onPress={() => {
+              setSidebarNotificationsOpen(false);
+              setExpandedAlertId(null);
+              setDrawerVisible(true);
+            }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Menu size={20} color={Theme.textPrimary} />
+            {totalUnreadNotifications > 0 && (
+              <View style={styles.topUnreadBadge}>
+                <Text style={styles.topUnreadBadgeText}>
+                  {totalUnreadNotifications > 99 ? '99+' : totalUnreadNotifications}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
         </View>
 
@@ -474,17 +710,12 @@ export default function WalletHomeScreen() {
           <View style={styles.alertBanner}>
             <TouchableOpacity
               style={styles.alertBody}
-              onPress={() => {
-                const targetId = activeBanner.id;
-                setActiveBanner(null);
-                setExpandedAlertId(targetId);
-                openSystemNotificationsInDrawer();
-              }}
+              onPress={() => handleBannerExpandAndRead(activeBanner)}
             >
               <Bell size={16} color={Theme.neonGreen} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.alertTitle}>{activeBanner.title}</Text>
-                <Text style={styles.alertMessage} numberOfLines={1}>
+                <Text style={styles.alertMessage} numberOfLines={2}>
                   {activeBanner.message}
                 </Text>
               </View>
@@ -748,7 +979,7 @@ export default function WalletHomeScreen() {
         visible={drawerVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setDrawerVisible(false)}
+        onRequestClose={closeDrawer}
       >
         <View style={styles.drawerBackdrop}>
           <View style={styles.drawerPanel}>
@@ -772,7 +1003,7 @@ export default function WalletHomeScreen() {
                     </Text>
                   </View>
                 </View>
-                <TouchableOpacity onPress={() => setDrawerVisible(false)}>
+                <TouchableOpacity onPress={closeDrawer}>
                   <X size={20} color={Theme.textSecondary} />
                 </TouchableOpacity>
               </View>
@@ -799,7 +1030,7 @@ export default function WalletHomeScreen() {
               <TouchableOpacity
                 style={styles.drawerItem}
                 onPress={() => {
-                  setDrawerVisible(false);
+                  closeDrawer();
                   setAssetsModalVisible(true);
                 }}
               >
@@ -839,12 +1070,20 @@ export default function WalletHomeScreen() {
 
               <TouchableOpacity
                 style={styles.drawerItem}
-                onPress={() => setSidebarNotificationsOpen((prev) => !prev)}
+                onPress={() => {
+                  setSidebarNotificationsOpen((prev) => {
+                    const next = !prev;
+                    if (!next) setExpandedAlertId(null);
+                    return next;
+                  });
+                }}
               >
                 <View style={styles.rowGap}>
                   <Bell size={18} color={Theme.neonGreen} />
                   <Text style={styles.drawerItemText}>
-                    System Notifications ({statusAlerts.length})
+                    {unreadSystemAlertCount > 0
+                      ? `System Notifications (${unreadSystemAlertCount})`
+                      : 'System Notifications'}
                   </Text>
                 </View>
                 {sidebarNotificationsOpen ? (
@@ -858,41 +1097,22 @@ export default function WalletHomeScreen() {
                 <View style={styles.sidebarNotifList}>
                   {statusAlerts.length === 0 ? (
                     <Text style={styles.sidebarNotifEmpty}>
-                      No system notifications yet. Pop-up alerts appear here automatically.
+                      No system notifications yet. Swipe any item right to delete.
                     </Text>
                   ) : (
                     statusAlerts.map((item) => {
+                      const rec = item as unknown as Record<string, unknown>;
+                      const isUnread = !Boolean(rec?.read) && !readAlertIds.has(item.id);
                       const isExpanded = expandedAlertId === item.id;
                       return (
-                        <TouchableOpacity
+                        <SwipeableNotificationRow
                           key={item.id}
-                          style={[
-                            styles.sidebarNotifCard,
-                            isExpanded && styles.sidebarNotifCardExpanded,
-                          ]}
-                          activeOpacity={0.78}
-                          onPress={() =>
-                            setExpandedAlertId((curr) => (curr === item.id ? null : item.id))
-                          }
-                        >
-                          <View style={styles.sidebarNotifTop}>
-                            <Text
-                              style={styles.sidebarNotifTitle}
-                              numberOfLines={isExpanded ? undefined : 1}
-                            >
-                              {item.title}
-                            </Text>
-                            <Text style={styles.sidebarNotifTime}>
-                              {formatShortAlertTime(item.createdAt)}
-                            </Text>
-                          </View>
-                          <Text
-                            style={styles.sidebarNotifMsg}
-                            numberOfLines={isExpanded ? undefined : 2}
-                          >
-                            {item.message}
-                          </Text>
-                        </TouchableOpacity>
+                          item={item}
+                          isExpanded={isExpanded}
+                          isUnread={isUnread}
+                          onPress={() => handleNotificationCardPress(item.id)}
+                          onSwipeDelete={handleDeleteNotification}
+                        />
                       );
                     })
                   )}
@@ -927,7 +1147,7 @@ export default function WalletHomeScreen() {
               </TouchableOpacity>
             </ScrollView>
           </View>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => setDrawerVisible(false)} />
+          <TouchableOpacity style={{ flex: 1 }} onPress={closeDrawer} />
         </View>
       </Modal>
 
@@ -1080,11 +1300,29 @@ const styles = StyleSheet.create({
   brandLogo: { width: 26, height: 26, borderRadius: 6 },
   brandTitle: { color: Theme.textPrimary, fontSize: 19, fontWeight: '900', letterSpacing: 1 },
   menuBtn: {
+    position: 'relative',
     backgroundColor: Theme.card,
     borderWidth: 1,
     borderColor: Theme.border,
     padding: 8,
     borderRadius: 10,
+  },
+  topUnreadBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: Theme.neonGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topUnreadBadgeText: {
+    color: Theme.darkTextOnNeon,
+    fontSize: 10,
+    fontWeight: '900',
   },
   alertBanner: {
     flexDirection: 'row',
@@ -1305,12 +1543,31 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     paddingVertical: 4,
   },
+  swipeContainer: {
+    position: 'relative',
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#3B0D17',
+  },
+  swipeDeleteBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    paddingLeft: 14,
+  },
+  swipeDeleteLabel: {
+    color: '#FF5C7A',
+    fontSize: 12,
+    fontWeight: '900',
+  },
   sidebarNotifCard: {
     backgroundColor: Theme.cardElevated,
     borderRadius: 12,
     padding: 10,
     borderWidth: 1,
     borderColor: Theme.border,
+  },
+  sidebarNotifCardUnread: {
+    borderColor: Theme.neonCyan,
   },
   sidebarNotifCardExpanded: {
     borderColor: Theme.neonGreen,
@@ -1337,6 +1594,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     marginTop: 4,
+  },
+  sidebarNotifMsgExpanded: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 18,
   },
   emptyFundedText: {
     color: Theme.textSecondary,
