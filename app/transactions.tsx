@@ -9,15 +9,12 @@ import {
   Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Bell, History, CheckCircle2, Clock, X } from 'lucide-react-native';
+import { ArrowLeft, History, CheckCircle2, Clock, X } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../constants/theme';
 import { CoinIcon } from '../components/CoinIcon';
 import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 import { fetchTransactions, ZCryptTransaction } from '../services/transactionsApi';
-import { getStatusAlerts, StatusAlertItem } from '../services/alertsStorage';
-
-type FilterTab = 'ALL' | 'ORDERS' | 'ALERTS';
 
 function formatTxTitle(tx: ZCryptTransaction): string {
   if (tx.type === 'BUY_CRYPTO') return `Buy ${tx.coin} with NGN`;
@@ -32,7 +29,7 @@ function formatTxStatus(status?: string): string {
 }
 
 function formatDate(timestamp?: number | string | null): string {
-  if (!timestamp) return 'Just now';
+  if (!timestamp) return '—';
   const d = new Date(timestamp);
   if (Number.isNaN(d.getTime())) return String(timestamp);
   return d.toLocaleString('en-NG', {
@@ -65,22 +62,18 @@ function getTxExtraMeta(tx: ZCryptTransaction): {
 
 export default function TransactionsHistoryScreen() {
   const router = useRouter();
-  const [filter, setFilter] = useState<FilterTab>('ALL');
   const [transactions, setTransactions] = useState<ZCryptTransaction[]>([]);
   const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
-  const [alerts, setAlerts] = useState<StatusAlertItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadAll = useCallback(async () => {
+  const loadOrders = useCallback(async () => {
     setRefreshing(true);
     try {
       const wallet = await getStoredPasskeyWallet().catch(() => null);
-      const [txList, alertList] = await Promise.all([
-        fetchTransactions(wallet?.addresses?.evm || null).catch(() => []),
-        getStatusAlerts().catch(() => []),
-      ]);
+      const txList = await fetchTransactions(wallet?.addresses?.evm || null).catch(
+        () => []
+      );
       setTransactions(Array.isArray(txList) ? txList : []);
-      setAlerts(Array.isArray(alertList) ? alertList : []);
     } finally {
       setRefreshing(false);
     }
@@ -88,8 +81,8 @@ export default function TransactionsHistoryScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadAll();
-    }, [loadAll])
+      loadOrders();
+    }, [loadOrders])
   );
 
   const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
@@ -101,7 +94,7 @@ export default function TransactionsHistoryScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={loadAll}
+            onRefresh={loadOrders}
             tintColor={Theme.neonGreen}
           />
         }
@@ -114,114 +107,67 @@ export default function TransactionsHistoryScreen() {
           <View style={{ width: 38 }} />
         </View>
 
-        <View style={styles.filterRow}>
-          {(['ALL', 'ORDERS', 'ALERTS'] as FilterTab[]).map((tab) => {
-            const active = filter === tab;
-            return (
-              <TouchableOpacity
-                key={tab}
-                style={[styles.filterPill, active && styles.filterPillActive]}
-                onPress={() => setFilter(tab)}
-              >
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>
-                  {tab === 'ALL'
-                    ? `All (${transactions.length + alerts.length})`
-                    : tab === 'ORDERS'
-                    ? `Orders (${transactions.length})`
-                    : `Notifications (${alerts.length})`}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {(filter === 'ALL' || filter === 'ALERTS') && alerts.length > 0 && (
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeader}>
-              <Bell size={14} color={Theme.neonGreen} />
-              <Text style={styles.sectionTitle}>ACTIVITY NOTIFICATIONS</Text>
-            </View>
-
-            {alerts.map((item) => (
-              <View key={item.id} style={styles.alertCard}>
-                <View style={styles.alertIconWrap}>
-                  <Bell size={16} color={Theme.neonGreen} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.alertTitle}>{item.title}</Text>
-                    <Text style={styles.timeText}>{formatDate(item.createdAt)}</Text>
-                  </View>
-                  <Text style={styles.alertMsg}>{item.message}</Text>
-                </View>
-              </View>
-            ))}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <History size={14} color={Theme.neonCyan} />
+            <Text style={styles.sectionTitle}>ON-RAMP, OFF-RAMP & ON-CHAIN ORDERS</Text>
           </View>
-        )}
 
-        {(filter === 'ALL' || filter === 'ORDERS') && (
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeader}>
-              <History size={14} color={Theme.neonCyan} />
-              <Text style={styles.sectionTitle}>ON-RAMP, OFF-RAMP & ON-CHAIN ORDERS</Text>
+          {transactions.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>
+                No orders recorded yet. Your buys, sells, swaps, and sends will appear here.
+              </Text>
             </View>
-
-            {transactions.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyText}>
-                  No orders recorded yet. Your buys, sells, swaps, and sends will appear here.
-                </Text>
-              </View>
-            ) : (
-              transactions.map((tx) => {
-                const isPending = tx.status === 'pending_payment';
-                return (
-                  <TouchableOpacity
-                    key={tx.id}
-                    style={styles.txCard}
-                    activeOpacity={0.78}
-                    onPress={() => setSelectedTx(tx)}
-                  >
-                    <View style={styles.leftRow}>
-                      <CoinIcon symbol={tx.coin} size={36} />
-                      <View>
-                        <Text style={styles.txTitle}>{formatTxTitle(tx)}</Text>
-                        <View style={styles.statusRow}>
-                          {isPending ? (
-                            <Clock size={12} color={Theme.neonCyan} />
-                          ) : (
-                            <CheckCircle2 size={12} color={Theme.neonGreen} />
-                          )}
-                          <Text
-                            style={[
-                              styles.statusText,
-                              { color: isPending ? Theme.neonCyan : Theme.neonGreen },
-                            ]}
-                          >
-                            {formatTxStatus(tx.status)}
-                          </Text>
-                        </View>
+          ) : (
+            transactions.map((tx) => {
+              const isPending = tx.status === 'pending_payment';
+              return (
+                <TouchableOpacity
+                  key={tx.id}
+                  style={styles.txCard}
+                  activeOpacity={0.78}
+                  onPress={() => setSelectedTx(tx)}
+                >
+                  <View style={styles.leftRow}>
+                    <CoinIcon symbol={tx.coin} size={36} />
+                    <View>
+                      <Text style={styles.txTitle}>{formatTxTitle(tx)}</Text>
+                      <View style={styles.statusRow}>
+                        {isPending ? (
+                          <Clock size={12} color={Theme.neonCyan} />
+                        ) : (
+                          <CheckCircle2 size={12} color={Theme.neonGreen} />
+                        )}
+                        <Text
+                          style={[
+                            styles.statusText,
+                            { color: isPending ? Theme.neonCyan : Theme.neonGreen },
+                          ]}
+                        >
+                          {formatTxStatus(tx.status)}
+                        </Text>
                       </View>
                     </View>
+                  </View>
 
-                    <View style={{ alignItems: 'flex-end' }}>
-                      {tx.amountNgn != null && (
-                        <Text style={styles.ngnVal}>
-                          ₦{Number(tx.amountNgn).toLocaleString('en-NG')}
-                        </Text>
-                      )}
-                      {tx.cryptoAmount != null && (
-                        <Text style={styles.cryptoVal}>
-                          {tx.cryptoAmount} {tx.coin}
-                        </Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-          </View>
-        )}
+                  <View style={{ alignItems: 'flex-end' }}>
+                    {tx.amountNgn != null && (
+                      <Text style={styles.ngnVal}>
+                        ₦{Number(tx.amountNgn).toLocaleString('en-NG')}
+                      </Text>
+                    )}
+                    {tx.cryptoAmount != null && (
+                      <Text style={styles.cryptoVal}>
+                        {tx.cryptoAmount} {tx.coin}
+                      </Text>
+                    )}
+                  </View>
+                </TouchableOpacity>
+              );
+            })
+          )}
+        </View>
       </ScrollView>
 
       <Modal
@@ -338,48 +284,10 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  filterRow: { flexDirection: 'row', gap: 8, marginBottom: 18 },
-  filterPill: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  filterPillActive: {
-    backgroundColor: '#07291E',
-    borderColor: Theme.neonGreen,
-  },
-  filterText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
-  filterTextActive: { color: Theme.neonGreen },
   sectionBlock: { marginBottom: 18 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
-  alertCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    backgroundColor: Theme.card,
-    borderRadius: 15,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 8,
-  },
-  alertIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: '#07291E',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  alertTitle: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800' },
-  alertMsg: { color: Theme.textPrimary, fontSize: 12, marginTop: 3, lineHeight: 17 },
-  timeText: { color: Theme.textSecondary, fontSize: 10 },
   emptyCard: {
     backgroundColor: Theme.card,
     borderRadius: 16,
