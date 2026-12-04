@@ -47,8 +47,11 @@ import * as AlertsStorage from '../../services/alertsStorage';
 
 const BANNER_DURATION_MS = 15_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
+const AVATAR_STORAGE_KEY = 'zcrypt_user_avatar_uri_v1';
 const BALANCES_OVERRIDE_KEY = 'zcrypt_wallet_balances_v1';
 const CHAIN_SYNC_TIMEOUT_MS = 6_000;
+const PROFILE_ACCOUNT_ROUTE = '/(tabs)/account';
+const DEFAULT_APP_ICON = require('../../assets/images/icon.png');
 
 interface AssetItem {
   symbol: 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
@@ -81,6 +84,18 @@ async function loadSavedNickname(): Promise<string> {
   return '';
 }
 
+async function loadSavedAvatar(): Promise<string> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      const uri = await SecureStore.getItemAsync(AVATAR_STORAGE_KEY);
+      return uri ? uri.trim() : '';
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return '';
+}
+
 async function getStoredBalanceCredits(): Promise<Record<string, number>> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
@@ -100,6 +115,7 @@ export default function WalletHomeScreen() {
   const router = useRouter();
   const [ninDisplayName, setNinDisplayName] = useState<string>('');
   const [cryptoNickname, setCryptoNickname] = useState<string>('');
+  const [avatarUri, setAvatarUri] = useState<string>('');
   const [isKycVerified, setIsKycVerified] = useState(false);
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [activeBanner, setActiveBanner] = useState<AlertsStorage.StatusAlertItem | null>(null);
@@ -151,6 +167,7 @@ export default function WalletHomeScreen() {
   const fundedAssets = assets.filter((item) => Number(item.balance ?? 0) > 0);
   const activeDisplayName = cryptoNickname || ninDisplayName || '';
   const portfolioHeading = formatPortfolioTitle(activeDisplayName, chainLive);
+  const drawerAvatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
 
   const loadMarketData = useCallback(async () => {
     try {
@@ -267,6 +284,12 @@ export default function WalletHomeScreen() {
         }
       });
 
+      loadSavedAvatar().then((savedUri) => {
+        if (isMountedRef.current) {
+          setAvatarUri(savedUri);
+        }
+      });
+
       getStoredBalanceCredits().then((credits) => {
         if (!isMountedRef.current) return;
         creditsRef.current = credits || {};
@@ -338,7 +361,7 @@ export default function WalletHomeScreen() {
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
             <Image
-              source={require('../../assets/images/icon.png')}
+              source={DEFAULT_APP_ICON}
               style={styles.brandLogo}
               resizeMode="contain"
             />
@@ -542,9 +565,9 @@ export default function WalletHomeScreen() {
             <View style={styles.drawerHeader}>
               <View style={styles.brandRow}>
                 <Image
-                  source={require('../../assets/images/icon.png')}
+                  source={drawerAvatarSource}
                   style={styles.drawerLogo}
-                  resizeMode="contain"
+                  resizeMode="cover"
                 />
                 <View style={{ maxWidth: 185 }}>
                   <Text style={styles.drawerTitle} numberOfLines={1}>
@@ -560,7 +583,10 @@ export default function WalletHomeScreen() {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.drawerItem} onPress={() => handleDrawerNavigate('/profile')}>
+            <TouchableOpacity
+              style={styles.drawerItem}
+              onPress={() => handleDrawerNavigate(PROFILE_ACCOUNT_ROUTE)}
+            >
               <View style={styles.rowGap}>
                 <User size={18} color={Theme.neonCyan} />
                 <Text style={styles.drawerItemText}>Profile</Text>
