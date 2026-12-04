@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -9,9 +10,11 @@ import {
   Alert,
   Share,
   Switch,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
+import * as ImagePicker from 'expo-image-picker';
 import {
   KeyRound,
   ShieldCheck,
@@ -21,20 +24,84 @@ import {
   UserCheck,
   Lock,
   PlusCircle,
-  Sparkles,
   CheckCircle2,
   Globe,
+  AtSign,
+  Camera,
+  Trash2,
 } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
   PasskeyWalletAccount,
 } from '../../services/passkeyWallet';
+import * as KycStorage from '../../services/kycStorage';
 
 const APP_LOCK_PREF_KEY = 'zcrypt_app_lock_enabled';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
+const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
+const AVATAR_STORAGE_KEY = 'zcrypt_user_avatar_uri_v1';
+const DEFAULT_APP_ICON = require('../../assets/images/icon.png');
+
+async function loadSavedNickname(): Promise<string> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      const value = await SecureStore.getItemAsync(NICKNAME_STORAGE_KEY);
+      return value ? value.trim() : '';
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return '';
+}
+
+async function persistNickname(value: string): Promise<void> {
+  try {
+    const clean = value.replace(/\s+/g, ' ').trim();
+    if (!clean) {
+      if (typeof SecureStore.deleteItemAsync === 'function') {
+        await SecureStore.deleteItemAsync(NICKNAME_STORAGE_KEY);
+      }
+      return;
+    }
+    if (typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(NICKNAME_STORAGE_KEY, clean);
+    }
+  } catch {
+    // Ignore storage write error
+  }
+}
+
+async function loadSavedAvatar(): Promise<string> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      const uri = await SecureStore.getItemAsync(AVATAR_STORAGE_KEY);
+      return uri ? uri.trim() : '';
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return '';
+}
+
+async function persistAvatar(uri: string): Promise<void> {
+  try {
+    const clean = uri.trim();
+    if (!clean) {
+      if (typeof SecureStore.deleteItemAsync === 'function') {
+        await SecureStore.deleteItemAsync(AVATAR_STORAGE_KEY);
+      }
+      return;
+    }
+    if (typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(AVATAR_STORAGE_KEY, clean);
+    }
+  } catch {
+    // Ignore storage write error
+  }
+}
 
 export default function ProfileTabScreen() {
   const router = useRouter();
@@ -42,6 +109,16 @@ export default function ProfileTabScreen() {
   const [appLockEnabled, setAppLockEnabled] = useState(true);
   const [primaryCurrency, setPrimaryCurrency] = useState<'NGN' | 'USD'>('NGN');
   const [copiedChain, setCopiedChain] = useState<string | null>(null);
+  const [nickname, setNickname] = useState('');
+  const [nicknameDraft, setNicknameDraft] = useState('');
+  const [ninDisplayName, setNinDisplayName] = useState('');
+  const [avatarUri, setAvatarUri] = useState('');
+  const [statusMessage, setStatusMessage] = useState('');
+
+  const showBriefStatus = (msg: string) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(''), 2200);
+  };
 
   useEffect(() => {
     getStoredPasskeyWallet().then((stored) => {
@@ -54,6 +131,86 @@ export default function ProfileTabScreen() {
       if (val === 'USD' || val === 'NGN') setPrimaryCurrency(val);
     });
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadSavedNickname().then((saved) => {
+        setNickname(saved);
+        setNicknameDraft(saved);
+      });
+
+      loadSavedAvatar().then((savedUri) => {
+        setAvatarUri(savedUri);
+      });
+
+      if (typeof KycStorage.getVerifiedNinProfile === 'function') {
+        KycStorage.getVerifiedNinProfile()
+          .then((profile: any) => {
+            const derived =
+              profile?.fullName ||
+              profile?.name ||
+              [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') ||
+              profile?.firstName ||
+              '';
+            setNinDisplayName(String(derived).trim());
+          })
+          .catch(() => {});
+      }
+    }, [])
+  );
+
+  const handlePickAvatar = async () => {
+    try {
+      if (typeof ImagePicker?.requestMediaLibraryPermissionsAsync === 'function') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (perm && perm.granted === false) {
+          Alert.alert('Permission Needed', 'Allow photo library access to choose or change your avatar.');
+          return;
+        }
+      }
+
+      if (typeof ImagePicker?.launchImageLibraryAsync !== 'function') {
+        Alert.alert('Photo Picker Unavailable', 'Image picker is not available on this build.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
+
+      if (result.canceled || !result.assets?.[0]?.uri) return;
+      const chosenUri = result.assets[0].uri;
+      await persistAvatar(chosenUri);
+      setAvatarUri(chosenUri);
+      showBriefStatus('Profile picture updated');
+    } catch (err: any) {
+      Alert.alert('Could Not Load Photo', err?.message || 'Unable to select image.');
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    await persistAvatar('');
+    setAvatarUri('');
+    showBriefStatus('Reverted to default app icon');
+  };
+
+  const handleSaveNickname = async () => {
+    const cleaned = nicknameDraft.replace(/\s+/g, ' ').trim();
+    await persistNickname(cleaned);
+    setNickname(cleaned);
+    setNicknameDraft(cleaned);
+    showBriefStatus('Display name saved');
+  };
+
+  const handleClearNickname = async () => {
+    await persistNickname('');
+    setNickname('');
+    setNicknameDraft('');
+    showBriefStatus('Display name cleared');
+  };
 
   const handlePasskeySetup = async () => {
     try {
@@ -90,22 +247,31 @@ export default function ProfileTabScreen() {
     setTimeout(() => setCopiedChain(null), 2000);
   };
 
+  const resolvedMemberName = nickname || ninDisplayName || 'Z-Crypt Member';
+  const avatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headerRow}>
           <UserCheck size={22} color={Theme.neonCyan} />
-          <Text style={styles.headerTitle}>Account & Security</Text>
+          <Text style={styles.headerTitle}>Profile & Account</Text>
         </View>
 
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
-            <View style={styles.avatarCircle}>
-              <Sparkles size={22} color={Theme.darkTextOnNeon} />
-            </View>
+            <TouchableOpacity
+              style={styles.avatarCircle}
+              onPress={handlePickAvatar}
+              activeOpacity={0.8}
+            >
+              <Image source={avatarSource} style={styles.avatarImg} resizeMode="cover" />
+            </TouchableOpacity>
             <View style={{ flex: 1 }}>
-              <Text style={styles.heroName}>Z-Crypt Member</Text>
+              <Text style={styles.heroName} numberOfLines={1}>
+                {resolvedMemberName}
+              </Text>
               <Text style={styles.heroSub}>
                 Non-Custodial MPC Passkey • Nigeria (NGN)
               </Text>
@@ -137,6 +303,61 @@ export default function ProfileTabScreen() {
               </Text>
             </View>
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.rowGap}>
+            <AtSign size={18} color={Theme.neonCyan} />
+            <Text style={styles.cardTitle}>Profile & Portfolio Name</Text>
+          </View>
+          <Text style={styles.subText}>
+            {ninDisplayName
+              ? `Your app icon is used as the default avatar until you choose a photo. Display name appears before “Portfolio” (e.g., “Emma’s Portfolio”), or falls back to ${ninDisplayName}.`
+              : 'Your app icon is used as the default avatar until you choose a photo. Display name appears before “Portfolio” on your home screen (e.g., “Emma’s Portfolio”).'}
+          </Text>
+
+          <View style={styles.avatarActionRow}>
+            <TouchableOpacity style={styles.photoBtn} onPress={handlePickAvatar}>
+              <Camera size={15} color={Theme.neonCyan} />
+              <Text style={styles.photoBtnText}>
+                {avatarUri ? 'Change Photo' : 'Choose Photo'}
+              </Text>
+            </TouchableOpacity>
+
+            {Boolean(avatarUri) && (
+              <TouchableOpacity style={styles.removePhotoBtn} onPress={handleRemoveAvatar}>
+                <Trash2 size={14} color={Theme.textSecondary} />
+                <Text style={styles.removePhotoText}>Use App Icon</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <TextInput
+            style={styles.nameInput}
+            value={nicknameDraft}
+            onChangeText={setNicknameDraft}
+            placeholder="e.g. Emma or Big CEO"
+            placeholderTextColor={Theme.textSecondary}
+            maxLength={24}
+          />
+
+          <View style={styles.nameBtnRow}>
+            {Boolean(nickname) && (
+              <TouchableOpacity style={styles.clearNameBtn} onPress={handleClearNickname}>
+                <Text style={styles.clearNameBtnText}>Clear</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.saveNameBtn} onPress={handleSaveNickname}>
+              <Text style={styles.saveNameBtnText}>Save Display Name</Text>
+            </TouchableOpacity>
+          </View>
+
+          {Boolean(statusMessage) && (
+            <View style={styles.savedRow}>
+              <CheckCircle2 size={14} color={Theme.neonGreen} />
+              <Text style={styles.savedText}>{statusMessage}</Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.card}>
@@ -283,13 +504,17 @@ const styles = StyleSheet.create({
   },
   heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Theme.neonGreen,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  avatarImg: { width: 48, height: 48, borderRadius: 24 },
   heroName: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
   heroSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
   tierPill: {
@@ -333,6 +558,64 @@ const styles = StyleSheet.create({
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cardTitle: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
   subText: { color: Theme.textSecondary, fontSize: 12, marginTop: 8, lineHeight: 18 },
+  avatarActionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  photoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 11,
+  },
+  photoBtnText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
+  removePhotoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 11,
+  },
+  removePhotoText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
+  nameInput: {
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    color: Theme.textPrimary,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 12,
+  },
+  nameBtnRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  saveNameBtn: {
+    flex: 1,
+    backgroundColor: Theme.neonGreen,
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  saveNameBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+  clearNameBtn: {
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 12,
+    justifyContent: 'center',
+  },
+  clearNameBtnText: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  savedText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '800' },
   pillBtn: {
     backgroundColor: '#07291E',
     borderWidth: 1,
