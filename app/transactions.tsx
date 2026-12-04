@@ -6,9 +6,10 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Bell, History, CheckCircle2, Clock } from 'lucide-react-native';
+import { ArrowLeft, Bell, History, CheckCircle2, Clock, X } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../constants/theme';
 import { CoinIcon } from '../components/CoinIcon';
@@ -18,10 +19,55 @@ import { getStatusAlerts, StatusAlertItem } from '../services/alertsStorage';
 
 type FilterTab = 'ALL' | 'ORDERS' | 'ALERTS';
 
+function formatTxTitle(tx: ZCryptTransaction): string {
+  if (tx.type === 'BUY_CRYPTO') return `Buy ${tx.coin} with NGN`;
+  if (tx.type === 'SELL_CRYPTO') return `Sell ${tx.coin} -> NGN`;
+  return `${tx.type} • ${tx.coin}`;
+}
+
+function formatTxStatus(status?: string): string {
+  if (!status) return 'Completed';
+  if (status === 'pending_payment') return 'Pending Settlement';
+  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatDate(timestamp?: number | string | null): string {
+  if (!timestamp) return 'Just now';
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return String(timestamp);
+  return d.toLocaleString('en-NG', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getTxExtraMeta(tx: ZCryptTransaction): {
+  txHash: string;
+  network: string;
+  createdAt: string;
+} {
+  const record = tx as Record<string, unknown>;
+  const rawHash = record.txHash ?? record.tx_hash ?? record.hash;
+  const rawNetwork = record.network ?? record.chain;
+  const rawCreatedAt =
+    record.createdAt ?? record.created_at ?? record.timestamp;
+
+  return {
+    txHash: rawHash ? String(rawHash) : '—',
+    network: rawNetwork ? String(rawNetwork) : '—',
+    createdAt: rawCreatedAt
+      ? formatDate(rawCreatedAt as number | string)
+      : '—',
+  };
+}
+
 export default function TransactionsHistoryScreen() {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterTab>('ALL');
   const [transactions, setTransactions] = useState<ZCryptTransaction[]>([]);
+  const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
   const [alerts, setAlerts] = useState<StatusAlertItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -46,17 +92,7 @@ export default function TransactionsHistoryScreen() {
     }, [loadAll])
   );
 
-  const formatDate = (timestamp?: number | string) => {
-    if (!timestamp) return 'Just now';
-    const d = new Date(timestamp);
-    if (Number.isNaN(d.getTime())) return 'Recent';
-    return d.toLocaleString('en-NG', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
+  const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -140,17 +176,16 @@ export default function TransactionsHistoryScreen() {
               transactions.map((tx) => {
                 const isPending = tx.status === 'pending_payment';
                 return (
-                  <View key={tx.id} style={styles.txCard}>
+                  <TouchableOpacity
+                    key={tx.id}
+                    style={styles.txCard}
+                    activeOpacity={0.78}
+                    onPress={() => setSelectedTx(tx)}
+                  >
                     <View style={styles.leftRow}>
                       <CoinIcon symbol={tx.coin} size={36} />
                       <View>
-                        <Text style={styles.txTitle}>
-                          {tx.type === 'BUY_CRYPTO'
-                            ? `Buy ${tx.coin} with NGN`
-                            : tx.type === 'SELL_CRYPTO'
-                            ? `Sell ${tx.coin} -> NGN`
-                            : `${tx.type} • ${tx.coin}`}
-                        </Text>
+                        <Text style={styles.txTitle}>{formatTxTitle(tx)}</Text>
                         <View style={styles.statusRow}>
                           {isPending ? (
                             <Clock size={12} color={Theme.neonCyan} />
@@ -163,7 +198,7 @@ export default function TransactionsHistoryScreen() {
                               { color: isPending ? Theme.neonCyan : Theme.neonGreen },
                             ]}
                           >
-                            {isPending ? 'Pending Settlement' : 'Completed'}
+                            {formatTxStatus(tx.status)}
                           </Text>
                         </View>
                       </View>
@@ -181,13 +216,104 @@ export default function TransactionsHistoryScreen() {
                         </Text>
                       )}
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 );
               })
             )}
           </View>
         )}
       </ScrollView>
+
+      <Modal
+        visible={Boolean(selectedTx)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedTx(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            {selectedTx && selectedTxMeta && (
+              <>
+                <View style={styles.rowBetween}>
+                  <View style={styles.leftRow}>
+                    <CoinIcon symbol={selectedTx.coin} size={34} />
+                    <Text style={styles.modalTitle}>{formatTxTitle(selectedTx)}</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setSelectedTx(null)}>
+                    <X size={20} color={Theme.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.txStatusBadgeRow}>
+                  <Text style={styles.txDetailLabel}>STATUS</Text>
+                  <Text style={styles.txStatusValue}>{formatTxStatus(selectedTx.status)}</Text>
+                </View>
+
+                <View style={styles.txDetailList}>
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Asset</Text>
+                    <Text style={styles.txDetailValue}>{selectedTx.coin}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Network</Text>
+                    <Text style={styles.txDetailValue}>{selectedTxMeta.network}</Text>
+                  </View>
+
+                  {selectedTx.cryptoAmount != null && (
+                    <View style={styles.txDetailRow}>
+                      <Text style={styles.txDetailLabel}>Crypto Amount</Text>
+                      <Text style={styles.txDetailValue}>
+                        {selectedTx.cryptoAmount} {selectedTx.coin}
+                      </Text>
+                    </View>
+                  )}
+
+                  {selectedTx.amountNgn != null && (
+                    <View style={styles.txDetailRow}>
+                      <Text style={styles.txDetailLabel}>NGN Value</Text>
+                      <Text style={styles.txDetailValue}>
+                        ₦{Number(selectedTx.amountNgn).toLocaleString('en-NG')}
+                      </Text>
+                    </View>
+                  )}
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Type</Text>
+                    <Text style={styles.txDetailValue}>{selectedTx.type}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Created At</Text>
+                    <Text style={styles.txDetailValue}>{selectedTxMeta.createdAt}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Tx Hash</Text>
+                    <Text style={styles.txDetailMono} numberOfLines={1}>
+                      {selectedTxMeta.txHash}
+                    </Text>
+                  </View>
+
+                  <View style={[styles.txDetailRow, { borderBottomWidth: 0 }]}>
+                    <Text style={styles.txDetailLabel}>Reference / ID</Text>
+                    <Text style={styles.txDetailMono} numberOfLines={1}>
+                      {selectedTx.id}
+                    </Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.doneBtn}
+                  onPress={() => setSelectedTx(null)}
+                >
+                  <Text style={styles.doneBtnText}>Done</Text>
+                </TouchableOpacity>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -279,4 +405,65 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 11, fontWeight: '700' },
   ngnVal: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
   cryptoVal: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: Theme.card,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  modalTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  txStatusBadgeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginTop: 14,
+  },
+  txStatusValue: { color: Theme.neonCyan, fontSize: 12, fontWeight: '900' },
+  txDetailList: {
+    marginTop: 12,
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    paddingHorizontal: 12,
+  },
+  txDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.border,
+    gap: 12,
+  },
+  txDetailLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
+  txDetailValue: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
+  txDetailMono: {
+    color: Theme.textPrimary,
+    fontSize: 11,
+    fontFamily: 'monospace',
+    maxWidth: 190,
+  },
+  doneBtn: {
+    backgroundColor: Theme.neonGreen,
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: 'center',
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  doneBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
 });
