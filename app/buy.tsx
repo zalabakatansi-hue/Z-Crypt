@@ -9,6 +9,7 @@ import {
   StatusBar,
   Modal,
   Alert,
+  Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -22,7 +23,6 @@ import {
   PlusCircle,
   ExternalLink,
 } from 'lucide-react-native';
-import * as Clipboard from 'expo-clipboard';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -238,9 +238,7 @@ export default function BuyCryptoScreen() {
 
   const handleCopyAccountNumber = async () => {
     try {
-      if (typeof Clipboard.setStringAsync === 'function') {
-        await Clipboard.setStringAsync(transferDetails.accountNumber);
-      }
+      Clipboard.setString(transferDetails.accountNumber);
       setCopiedAccount(true);
       setTimeout(() => setCopiedAccount(false), 2000);
     } catch {
