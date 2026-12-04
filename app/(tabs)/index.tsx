@@ -225,18 +225,18 @@ function SwipeableNotificationRow({
   const panResponder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gestureState) =>
-        gestureState.dx > 10 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.4,
+        Math.abs(gestureState.dx) > 10 &&
+        Math.abs(gestureState.dx) > Math.abs(gestureState.dy) * 1.4,
       onPanResponderMove: (_, gestureState) => {
-        if (gestureState.dx > 0) {
-          translateX.setValue(gestureState.dx);
-        }
+        translateX.setValue(gestureState.dx);
       },
       onPanResponderRelease: (_, gestureState) => {
-        if (gestureState.dx > 90 && !deletedRef.current) {
+        if (Math.abs(gestureState.dx) > 80 && !deletedRef.current) {
           deletedRef.current = true;
+          const targetX = gestureState.dx > 0 ? 320 : -320;
           Animated.timing(translateX, {
-            toValue: 320,
-            duration: 160,
+            toValue: targetX,
+            duration: 150,
             useNativeDriver: true,
           }).start(() => {
             onSwipeDelete(item.id);
@@ -252,43 +252,38 @@ function SwipeableNotificationRow({
   ).current;
 
   return (
-    <View style={styles.swipeContainer}>
-      <View style={styles.swipeDeleteBackdrop}>
-        <Text style={styles.swipeDeleteLabel}>Delete</Text>
-      </View>
-      <Animated.View
-        style={{ transform: [{ translateX }] }}
-        {...panResponder.panHandlers}
+    <Animated.View
+      style={{ transform: [{ translateX }] }}
+      {...panResponder.panHandlers}
+    >
+      <TouchableOpacity
+        style={[
+          styles.sidebarNotifCard,
+          isUnread && styles.sidebarNotifCardUnread,
+          isExpanded && styles.sidebarNotifCardExpanded,
+        ]}
+        activeOpacity={0.78}
+        onPress={onPress}
       >
-        <TouchableOpacity
-          style={[
-            styles.sidebarNotifCard,
-            isUnread && styles.sidebarNotifCardUnread,
-            isExpanded && styles.sidebarNotifCardExpanded,
-          ]}
-          activeOpacity={0.78}
-          onPress={onPress}
-        >
-          <View style={styles.sidebarNotifTop}>
-            <Text
-              style={styles.sidebarNotifTitle}
-              numberOfLines={isExpanded ? undefined : 1}
-            >
-              {item.title}
-            </Text>
-            <Text style={styles.sidebarNotifTime}>
-              {formatShortAlertTime(item.createdAt)}
-            </Text>
-          </View>
+        <View style={styles.sidebarNotifTop}>
           <Text
-            style={[styles.sidebarNotifMsg, isExpanded && styles.sidebarNotifMsgExpanded]}
-            numberOfLines={isExpanded ? undefined : 2}
+            style={styles.sidebarNotifTitle}
+            numberOfLines={isExpanded ? undefined : 1}
           >
-            {item.message}
+            {item.title}
           </Text>
-        </TouchableOpacity>
-      </Animated.View>
-    </View>
+          <Text style={styles.sidebarNotifTime}>
+            {formatShortAlertTime(item.createdAt)}
+          </Text>
+        </View>
+        <Text
+          style={[styles.sidebarNotifMsg, isExpanded && styles.sidebarNotifMsgExpanded]}
+          numberOfLines={isExpanded ? undefined : 2}
+        >
+          {item.message}
+        </Text>
+      </TouchableOpacity>
+    </Animated.View>
   );
 }
 
@@ -1097,7 +1092,7 @@ export default function WalletHomeScreen() {
                 <View style={styles.sidebarNotifList}>
                   {statusAlerts.length === 0 ? (
                     <Text style={styles.sidebarNotifEmpty}>
-                      No system notifications yet. Swipe any item right to delete.
+                      No system notifications yet. Swipe any item left or right to delete.
                     </Text>
                   ) : (
                     statusAlerts.map((item) => {
@@ -1542,22 +1537,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     paddingVertical: 4,
-  },
-  swipeContainer: {
-    position: 'relative',
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: '#3B0D17',
-  },
-  swipeDeleteBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    paddingLeft: 14,
-  },
-  swipeDeleteLabel: {
-    color: '#FF5C7A',
-    fontSize: 12,
-    fontWeight: '900',
   },
   sidebarNotifCard: {
     backgroundColor: Theme.cardElevated,
