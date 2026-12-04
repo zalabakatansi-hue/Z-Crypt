@@ -891,12 +891,7 @@ export default function WalletHomeScreen() {
 
               <TouchableOpacity
                 style={styles.drawerItem}
-                onPress={() =>
-                  handleDrawerInfo(
-                    'User Feedback',
-                    'Spotted a bug or UX issue during testing? Share your notes so we can refine Z-Crypt.'
-                  )
-                }
+                onPress={() => handleDrawerNavigate('/feedback')}
               >
                 <View style={styles.rowGap}>
                   <MessageSquarePlus size={18} color={Theme.neonGreen} />
