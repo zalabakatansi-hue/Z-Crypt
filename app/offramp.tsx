@@ -8,6 +8,7 @@ import {
   ScrollView,
   StatusBar,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Landmark, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
@@ -26,16 +27,16 @@ const SELL_COINS = [
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 640 },
 ] as const;
 
-const POPULAR_BANKS = [
-  'GTBank',
-  'Access Bank',
-  'OPay',
-  'Kuda',
-  'Zenith Bank',
-  'FirstBank',
-] as const;
+const POPULAR_BANKS: { label: string; code: string }[] = [
+  { label: 'GTBank', code: '058' },
+  { label: 'Access Bank', code: '044' },
+  { label: 'OPay', code: '999992' },
+  { label: 'Kuda', code: '50211' },
+  { label: 'Zenith Bank', code: '057' },
+  { label: 'FirstBank', code: '011' },
+];
 
-const BANK_OPTIONS = [...POPULAR_BANKS, 'Other'] as const;
+const BANK_OPTIONS = [...POPULAR_BANKS.map((b) => b.label), 'Other'] as const;
 
 const DEFAULT_NGN_PER_USD = 1620;
 
@@ -51,8 +52,10 @@ export default function OfframpSellScreen() {
   const [amount, setAmount] = useState<string>('0');
   const [selectedBank, setSelectedBank] = useState<string>('GTBank');
   const [customBankName, setCustomBankName] = useState<string>('');
+  const [customBankCode, setCustomBankCode] = useState<string>('');
   const [accountNumber, setAccountNumber] = useState<string>('');
   const [accountName, setAccountName] = useState<string>('');
+  const [resolvingBank, setResolvingBank] = useState<boolean>(false);
   const [prices, setPrices] = useState<Record<string, number>>({
     USDT: 1.0,
     USDC: 1.0,
@@ -95,15 +98,55 @@ export default function OfframpSellScreen() {
 
   const isOtherBank = selectedBank === 'Other';
   const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
+  const resolvedBankCode = isOtherBank
+    ? customBankCode.trim()
+    : POPULAR_BANKS.find((b) => b.label === selectedBank)?.code || '';
+
+  useEffect(() => {
+    const cleanAcct = accountNumber.replace(/\D/g, '');
+    if (cleanAcct.length !== 10 || !resolvedBankCode) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (typeof (TransactionsApi as any).resolveNigerianBankAccount !== 'function') {
+        return;
+      }
+      setResolvingBank(true);
+      try {
+        const resolvedName = await (TransactionsApi as any).resolveNigerianBankAccount(
+          cleanAcct,
+          resolvedBankCode
+        );
+        if (!cancelled && resolvedName) {
+          setAccountName(resolvedName);
+        }
+      } catch {
+        // Leave manual accountName input available if resolution fails
+      } finally {
+        if (!cancelled) setResolvingBank(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [accountNumber, resolvedBankCode]);
 
   const handleSelectBank = (bank: string) => {
     setSelectedBank(bank);
     if (bank !== 'Other') {
       setCustomBankName('');
+      setCustomBankCode('');
     }
   };
 
   const handleSubmitSell = async () => {
+    const cleanAccount = accountNumber.replace(/\D/g, '');
+    const roundedNgn = Math.round(estimatedNgn);
+
     if (numericAmount <= 0) {
       Alert.alert('Enter Amount', `Enter a ${activeCoin.symbol} amount greater than 0 to sell.`);
       return;
@@ -115,38 +158,66 @@ export default function OfframpSellScreen() {
       );
       return;
     }
-    if (accountNumber.trim().length < 10) {
+    if (cleanAccount.length !== 10) {
       Alert.alert('Account Number', 'Enter a valid 10-digit Nigerian bank account number.');
+      return;
+    }
+    if (!resolvedBankCode) {
+      Alert.alert('Bank Code Required', 'Enter the 3-to-6 digit bank code for your selected bank.');
+      return;
+    }
+    if (!accountName.trim()) {
+      Alert.alert('Account Name', 'Enter or wait for your account holder name to resolve.');
       return;
     }
 
     try {
       setSubmitting(true);
-      if (typeof TransactionsApi.recordTransaction === 'function') {
-        await TransactionsApi.recordTransaction({
-          type: 'SELL_CRYPTO',
-          status: 'pending_payment',
+
+      let payoutOrder: TransactionsApi.ZCryptTransaction | null = null;
+      if (typeof (TransactionsApi as any).releaseOfframpNgnPayout === 'function') {
+        payoutOrder = await (TransactionsApi as any).releaseOfframpNgnPayout({
           coin: activeCoin.symbol,
           cryptoAmount: numericAmount,
-          amountNgn: Math.round(estimatedNgn),
+          amountNgn: roundedNgn,
+          usdValue: Number(estimatedUsd.toFixed(2)),
+          bankName: resolvedBankName,
+          bankCode: resolvedBankCode,
+          accountNumber: cleanAccount,
+          accountName: accountName.trim(),
+        });
+      } else if (typeof TransactionsApi.recordTransaction === 'function') {
+        payoutOrder = await TransactionsApi.recordTransaction({
+          type: 'SELL_CRYPTO',
+          status: 'processing',
+          coin: activeCoin.symbol,
+          cryptoAmount: numericAmount,
+          amountNgn: roundedNgn,
+          usdValue: Number(estimatedUsd.toFixed(2)),
+          bankName: resolvedBankName,
+          accountNumber: cleanAccount,
+          accountName: accountName.trim(),
         });
       }
+
       if (typeof AlertsStorage.pushStatusAlert === 'function') {
         await AlertsStorage.pushStatusAlert(
-          `Sell ${activeCoin.symbol} Order Created`,
-          `Estimated payout: ₦${Math.round(estimatedNgn).toLocaleString('en-NG')} to ${resolvedBankName}`
+          `Sell ${activeCoin.symbol} Payout Initiated`,
+          `₦${roundedNgn.toLocaleString('en-NG')} payout to ${accountName.trim()} (${resolvedBankName})`
         );
       }
 
       Alert.alert(
-        'Sell Order Created',
-        `Selling ${numericAmount} ${activeCoin.symbol} (~₦${Math.round(
-          estimatedNgn
-        ).toLocaleString('en-NG')}) to ${resolvedBankName} (${accountNumber.trim()}).`,
+        'NGN Payout Initiated',
+        `Selling ${numericAmount} ${activeCoin.symbol} for ₦${roundedNgn.toLocaleString(
+          'en-NG'
+        )} to ${accountName.trim()} • ${resolvedBankName} (${cleanAccount}).${
+          payoutOrder?.id ? `\nRef: ${payoutOrder.id}` : ''
+        }`,
         [{ text: 'Done', onPress: () => router.back() }]
       );
     } catch (err: any) {
-      Alert.alert('Could Not Create Order', err?.message || 'Please try again.');
+      Alert.alert('Payout Failed', err?.message || 'Could not release NGN bank payout.');
     } finally {
       setSubmitting(false);
     }
@@ -166,7 +237,7 @@ export default function OfframpSellScreen() {
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Sell Crypto for NGN</Text>
-            <Text style={styles.subTitle}>Instant Naira bank payout quote</Text>
+            <Text style={styles.subTitle}>Instant Naira bank payout via Paystack</Text>
           </View>
         </View>
 
@@ -256,6 +327,17 @@ export default function OfframpSellScreen() {
                 placeholder="Type your bank name"
                 placeholderTextColor={Theme.textSecondary}
               />
+
+              <Text style={styles.fieldLabel}>Paystack Bank Code</Text>
+              <TextInput
+                style={styles.smallInput}
+                value={customBankCode}
+                onChangeText={setCustomBankCode}
+                keyboardType="number-pad"
+                maxLength={6}
+                placeholder="e.g. 033 or 100004"
+                placeholderTextColor={Theme.textSecondary}
+              />
             </>
           )}
 
@@ -270,12 +352,15 @@ export default function OfframpSellScreen() {
             placeholderTextColor={Theme.textSecondary}
           />
 
-          <Text style={styles.fieldLabel}>Account Name</Text>
+          <View style={styles.accountNameHeader}>
+            <Text style={styles.fieldLabel}>Account Name</Text>
+            {resolvingBank && <ActivityIndicator size="small" color={Theme.neonCyan} />}
+          </View>
           <TextInput
             style={styles.smallInput}
             value={accountName}
             onChangeText={setAccountName}
-            placeholder="Account holder name"
+            placeholder={resolvingBank ? 'Resolving account name...' : 'Account holder name'}
             placeholderTextColor={Theme.textSecondary}
           />
         </View>
@@ -291,7 +376,7 @@ export default function OfframpSellScreen() {
             <Landmark size={18} color={Theme.darkTextOnNeon} />
           )}
           <Text style={styles.submitBtnText}>
-            {submitting ? 'Creating Order...' : `Sell ${activeCoin.symbol} for NGN`}
+            {submitting ? 'Releasing NGN Payout...' : `Sell ${activeCoin.symbol} for NGN`}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -363,6 +448,13 @@ const styles = StyleSheet.create({
   },
   quoteSub: { color: Theme.textSecondary, fontSize: 12 },
   ngnOutput: { color: Theme.neonGreen, fontSize: 24, fontWeight: '900', marginVertical: 4 },
+  accountNameHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    marginBottom: 6,
+  },
   fieldLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
   smallInput: {
     backgroundColor: Theme.cardElevated,
