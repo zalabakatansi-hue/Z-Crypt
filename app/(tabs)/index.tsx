@@ -875,6 +875,11 @@ export default function WalletHomeScreen() {
         onRequestClose={() => setSelectedTx(null)}
       >
         <View style={styles.modalBackdrop}>
+          <TouchableOpacity
+            style={styles.modalDismissArea}
+            activeOpacity={1}
+            onPress={() => setSelectedTx(null)}
+          />
           <View style={styles.modalCard}>
             {selectedTx && selectedTxMeta && (
               <>
@@ -1153,6 +1158,11 @@ export default function WalletHomeScreen() {
         onRequestClose={() => setAssetsModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
+          <TouchableOpacity
+            style={styles.modalDismissArea}
+            activeOpacity={1}
+            onPress={() => setAssetsModalVisible(false)}
+          />
           <View style={styles.modalCard}>
             <View style={styles.rowBetween}>
               <Text style={styles.modalTitle}>Assets with Balance</Text>
@@ -1200,6 +1210,11 @@ export default function WalletHomeScreen() {
         onRequestClose={() => setSelectedAsset(null)}
       >
         <View style={styles.modalBackdrop}>
+          <TouchableOpacity
+            style={styles.modalDismissArea}
+            activeOpacity={1}
+            onPress={() => setSelectedAsset(null)}
+          />
           <View style={styles.modalCard}>
             {selectedAsset && (
               <>
@@ -1598,6 +1613,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.7)',
     justifyContent: 'flex-end',
+  },
+  modalDismissArea: {
+    flex: 1,
+    width: '100%',
   },
   modalCard: {
     backgroundColor: Theme.card,
