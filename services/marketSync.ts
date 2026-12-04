@@ -1,6 +1,6 @@
 import * as MarketApi from './marketApi';
 
-export type SupportedSymbol = 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB' | 'ETH' | 'TON';
+export type SupportedSymbol = 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
 
 export interface SyncedMarketToken {
   symbol: SupportedSymbol;
@@ -8,29 +8,31 @@ export interface SyncedMarketToken {
   network: string;
   usdPrice: number;
   change24h: number;
-  balance: number; // Only USDC holds a balance by default; others stay 0
+  balance: number;
 }
 
 type Listener = (state: {
   tokens: SyncedMarketToken[];
   ngnPerUsd: number;
+  isLive: boolean;
+  source: string;
   lastUpdated: number;
   isSyncing: boolean;
 }) => void;
 
 const DEFAULT_TOKENS: SyncedMarketToken[] = [
-  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 0.9991, change24h: -0.02, balance: 0 },
-  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 0.9986, change24h: -0.02, balance: 0 },
-  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 51652.0, change24h: -8.73, balance: 0 },
-  { symbol: 'ETH', name: 'Ethereum', network: 'Ethereum Mainnet', usdPrice: 1551.42, change24h: -1.84, balance: 0 },
-  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 66.91, change24h: -1.09, balance: 0 },
-  { symbol: 'TON', name: 'Toncoin', network: 'TON Mainnet', usdPrice: 0.8406, change24h: -7.41, balance: 0 },
-  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 507.15, change24h: -6.12, balance: 0 },
+  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 1.0, change24h: 0.01, balance: 0 },
+  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0, change24h: 0.0, balance: 0 },
+  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 92400, change24h: 2.4, balance: 0 },
+  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 215.2, change24h: 4.8, balance: 0 },
+  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 645.0, change24h: 1.2, balance: 0 },
 ];
 
 class MarketSyncStore {
   private tokens: SyncedMarketToken[] = DEFAULT_TOKENS.map((t) => ({ ...t }));
-  private ngnPerUsd = 1366;
+  private ngnPerUsd = 1620;
+  private isLive = false;
+  private source = 'Cached Baseline';
   private lastUpdated = 0;
   private isSyncing = false;
   private listeners = new Set<Listener>();
@@ -48,17 +50,16 @@ class MarketSyncStore {
     return {
       tokens: this.tokens.map((t) => ({ ...t })),
       ngnPerUsd: this.ngnPerUsd,
+      isLive: this.isLive,
+      source: this.source,
       lastUpdated: this.lastUpdated,
       isSyncing: this.isSyncing,
     };
   }
 
-  /**
-   * Enforces: ONLY USDC has a non-zero balance unless explicitly overridden for USDC.
-   * Non-USDC tokens are forced to 0 balance so market/portfolio views never show stray balances on them.
-   */
   setUsdcBalance(usdcBalance: number) {
-    const safeUsdc = Number.isFinite(usdcBalance) && usdcBalance > 0 ? Number(usdcBalance.toFixed(6)) : 0;
+    const safeUsdc =
+      Number.isFinite(usdcBalance) && usdcBalance > 0 ? Number(usdcBalance.toFixed(6)) : 0;
     this.tokens = this.tokens.map((t) => ({
       ...t,
       balance: t.symbol === 'USDC' ? safeUsdc : 0,
@@ -75,51 +76,60 @@ class MarketSyncStore {
     this.inflight = (async () => {
       try {
         if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
-          const live: any = await MarketApi.fetchLiveMarketPrices();
+          const live = await MarketApi.fetchLiveMarketPrices();
           if (live) {
             if (typeof live.ngnPerUsd === 'number' && live.ngnPerUsd > 0) {
               this.ngnPerUsd = live.ngnPerUsd;
             }
+            this.isLive = Boolean(live.isLive);
+            this.source = live.source || this.source;
 
             this.tokens = this.tokens.map((item) => {
-              const lower = item.symbol.toLowerCase();
-              const priceKey = `${lower}Usd`;
-              const changeKey = `${lower}Change24h`;
-
-              const nextPrice =
-                typeof live[priceKey] === 'number' && live[priceKey] > 0
-                  ? live[priceKey]
-                  : item.symbol === 'BTC' && live.btcUsd > 0
-                  ? live.btcUsd
-                  : item.symbol === 'SOL' && live.solUsd > 0
-                  ? live.solUsd
-                  : item.symbol === 'BNB' && live.bnbUsd > 0
-                  ? live.bnbUsd
-                  : item.usdPrice;
-
-              const nextChange =
-                typeof live[changeKey] === 'number'
-                  ? live[changeKey]
-                  : item.symbol === 'BTC' && typeof live.btcChange24h === 'number'
-                  ? live.btcChange24h
-                  : item.symbol === 'SOL' && typeof live.solChange24h === 'number'
-                  ? live.solChange24h
-                  : item.symbol === 'BNB' && typeof live.bnbChange24h === 'number'
-                  ? live.bnbChange24h
-                  : item.change24h;
-
-              return {
-                ...item,
-                usdPrice: nextPrice,
-                change24h: nextChange,
-                balance: item.symbol === 'USDC' ? item.balance : 0,
-              };
+              if (item.symbol === 'USDC') {
+                return {
+                  ...item,
+                  usdPrice: live.usdcUsd > 0 ? live.usdcUsd : item.usdPrice,
+                  change24h: typeof live.usdcChange === 'number' ? live.usdcChange : item.change24h,
+                };
+              }
+              if (item.symbol === 'USDT') {
+                return {
+                  ...item,
+                  usdPrice: live.usdcUsd > 0 ? Number(live.usdcUsd.toFixed(4)) : 1.0,
+                  balance: 0,
+                };
+              }
+              if (item.symbol === 'BTC') {
+                return {
+                  ...item,
+                  usdPrice: live.btcUsd > 0 ? live.btcUsd : item.usdPrice,
+                  change24h: typeof live.btcChange === 'number' ? live.btcChange : item.change24h,
+                  balance: 0,
+                };
+              }
+              if (item.symbol === 'SOL') {
+                return {
+                  ...item,
+                  usdPrice: live.solUsd > 0 ? live.solUsd : item.usdPrice,
+                  change24h: typeof live.solChange === 'number' ? live.solChange : item.change24h,
+                  balance: 0,
+                };
+              }
+              if (item.symbol === 'BNB') {
+                return {
+                  ...item,
+                  usdPrice: live.bnbUsd > 0 ? live.bnbUsd : item.usdPrice,
+                  change24h: typeof live.bnbChange === 'number' ? live.bnbChange : item.change24h,
+                  balance: 0,
+                };
+              }
+              return { ...item, balance: 0 };
             });
           }
         }
         this.lastUpdated = Date.now();
       } catch {
-        // Keep last good figures
+        // Keep last synced figures
       } finally {
         this.isSyncing = false;
         this.inflight = null;
