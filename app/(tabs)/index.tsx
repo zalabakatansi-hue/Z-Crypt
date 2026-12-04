@@ -39,12 +39,12 @@ import * as SecureStore from 'expo-secure-store';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import { CoinIcon } from '../../components/CoinIcon';
-import * as MarketApi from '../../services/marketApi';
 import * as PasskeyWallet from '../../services/passkeyWallet';
 import * as KycStorage from '../../services/kycStorage';
 import * as TransactionsApi from '../../services/transactionsApi';
 import * as ChainBalances from '../../services/chainBalances';
 import * as AlertsStorage from '../../services/alertsStorage';
+import { marketSync, MarketSymbol } from '../../services/marketSync';
 
 const BANNER_DURATION_MS = 8_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
@@ -54,14 +54,18 @@ const CHAIN_SYNC_TIMEOUT_MS = 6_000;
 const PROFILE_ACCOUNT_ROUTE = '/(tabs)/account';
 const DEFAULT_APP_ICON = require('../../assets/images/icon.png');
 
+type WalletAssetSymbol = Extract<MarketSymbol, 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB'>;
+
 interface AssetItem {
-  symbol: 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
+  symbol: WalletAssetSymbol;
   name: string;
   network: string;
   balance: number;
   usdPrice: number;
   change24h: number;
 }
+
+const WALLET_SYMBOLS: WalletAssetSymbol[] = ['USDC', 'USDT', 'BTC', 'SOL', 'BNB'];
 
 function formatPortfolioTitle(rawName: string, chainLive: boolean): string {
   const cleaned = rawName.trim().toUpperCase();
@@ -152,19 +156,22 @@ async function loadSavedAvatar(): Promise<string> {
   return '';
 }
 
-async function getStoredBalanceCredits(): Promise<Record<string, number>> {
+async function getStoredUsdcCredit(): Promise<number> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
       const raw = await SecureStore.getItemAsync(BALANCES_OVERRIDE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          const val = Number(parsed.USDC ?? 0);
+          return Number.isFinite(val) && val > 0 ? val : 0;
+        }
       }
     }
   } catch {
     // Ignore storage read error
   }
-  return {};
+  return 0;
 }
 
 export default function WalletHomeScreen() {
@@ -184,69 +191,87 @@ export default function WalletHomeScreen() {
   const [assetsModalVisible, setAssetsModalVisible] = useState(false);
   const [syncingChain, setSyncingChain] = useState(false);
   const [chainLive, setChainLive] = useState(false);
+  const [usdcTotalBalance, setUsdcTotalBalance] = useState<number>(0);
 
   const shownAlertIdsRef = useRef<Set<string>>(new Set());
   const syncRequestIdRef = useRef(0);
   const isMountedRef = useRef(true);
-  const chainBalancesRef = useRef<Partial<Record<AssetItem['symbol'], number>>>({});
-  const creditsRef = useRef<Record<string, number>>({});
+  const chainUsdcRef = useRef<number>(0);
+  const creditUsdcRef = useRef<number>(0);
 
-  const [assets, setAssets] = useState<AssetItem[]>([
-    { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', balance: 0, usdPrice: 1.0, change24h: 0.01 },
-    { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', balance: 0, usdPrice: 1.0, change24h: 0.0 },
-    { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', balance: 0, usdPrice: 92400, change24h: 2.4 },
-    { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', balance: 0, usdPrice: 185, change24h: 4.1 },
-    { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', balance: 0, usdPrice: 640, change24h: 1.7 },
-  ]);
+  const [marketPrices, setMarketPrices] = useState<
+    Record<WalletAssetSymbol, { name: string; network: string; usdPrice: number; change24h: number }>
+  >(() => {
+    const snap = marketSync.getSnapshot();
+    const map = {} as Record<
+      WalletAssetSymbol,
+      { name: string; network: string; usdPrice: number; change24h: number }
+    >;
+    WALLET_SYMBOLS.forEach((sym) => {
+      const found = snap.tokens.find((t) => t.symbol === sym);
+      map[sym] = {
+        name: found?.name || sym,
+        network: found?.network || '',
+        usdPrice: found?.usdPrice ?? 1,
+        change24h: found?.change24h ?? 0,
+      };
+    });
+    return map;
+  });
 
   useEffect(() => {
     isMountedRef.current = true;
+    const unsubscribe = marketSync.subscribe((snap) => {
+      if (!isMountedRef.current) return;
+      setMarketPrices((prev) => {
+        const next = { ...prev };
+        WALLET_SYMBOLS.forEach((sym) => {
+          const found = snap.tokens.find((t) => t.symbol === sym);
+          if (found) {
+            next[sym] = {
+              name: found.name,
+              network: found.network,
+              usdPrice: found.usdPrice,
+              change24h: found.change24h,
+            };
+          }
+        });
+        return next;
+      });
+    });
+
     return () => {
       isMountedRef.current = false;
+      unsubscribe();
     };
   }, []);
 
-  const recomputeAssets = useCallback(() => {
+  const applyUsdcOnlyBalance = useCallback(() => {
     if (!isMountedRef.current) return;
-    const chainMap = chainBalancesRef.current;
-    const creditsMap = creditsRef.current;
-
-    setAssets((prev) =>
-      prev.map((item) => {
-        const hasChainVal = typeof chainMap[item.symbol] === 'number';
-        const baseBal = hasChainVal ? Number(chainMap[item.symbol]) : 0;
-        const creditBal = Number(creditsMap?.[item.symbol] ?? 0) || 0;
-        return {
-          ...item,
-          balance: Number((baseBal + creditBal).toFixed(6)),
-        };
-      })
-    );
+    const combinedUsdc = Number((chainUsdcRef.current + creditUsdcRef.current).toFixed(6));
+    const safeUsdc = combinedUsdc > 0 ? combinedUsdc : 0;
+    setUsdcTotalBalance(safeUsdc);
+    marketSync.setUsdcBalance(safeUsdc);
   }, []);
 
-  const fundedAssets = assets.filter((item) => Number(item.balance ?? 0) > 0);
+  const assets: AssetItem[] = WALLET_SYMBOLS.map((sym) => {
+    const meta = marketPrices[sym];
+    return {
+      symbol: sym,
+      name: meta.name,
+      network: meta.network,
+      // Strictly only USDC holds a balance; all other tokens stay at 0
+      balance: sym === 'USDC' ? usdcTotalBalance : 0,
+      usdPrice: meta.usdPrice,
+      change24h: meta.change24h,
+    };
+  });
+
+  const fundedAssets = assets.filter((item) => item.symbol === 'USDC' && item.balance > 0);
   const activeDisplayName = cryptoNickname || ninDisplayName || '';
   const portfolioHeading = formatPortfolioTitle(activeDisplayName, chainLive);
   const drawerAvatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
   const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
-
-  const loadMarketData = useCallback(async () => {
-    try {
-      if (typeof MarketApi.fetchLiveMarketPrices !== 'function') return;
-      const live = await MarketApi.fetchLiveMarketPrices();
-      if (!live || !isMountedRef.current) return;
-      setAssets((prev) =>
-        prev.map((item) => {
-          if (item.symbol === 'BTC' && live.btcUsd > 0) return { ...item, usdPrice: live.btcUsd };
-          if (item.symbol === 'SOL' && live.solUsd > 0) return { ...item, usdPrice: live.solUsd };
-          if (item.symbol === 'BNB' && live.bnbUsd > 0) return { ...item, usdPrice: live.bnbUsd };
-          return item;
-        })
-      );
-    } catch {
-      // Keep fallback prices
-    }
-  }, []);
 
   const syncOnChainBalances = useCallback(
     async (walletObj?: PasskeyWallet.PasskeyWalletAccount | null) => {
@@ -258,12 +283,12 @@ export default function WalletHomeScreen() {
         const activeWallet =
           walletObj ?? (typeof getStored === 'function' ? await getStored() : null);
 
-        const credits = await getStoredBalanceCredits();
+        const usdcCredit = await getStoredUsdcCredit();
         if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
-        creditsRef.current = credits || {};
+        creditUsdcRef.current = usdcCredit;
 
         if (!activeWallet?.addresses || typeof ChainBalances.fetchOnChainBalances !== 'function') {
-          recomputeAssets();
+          applyUsdcOnlyBalance();
           setSyncingChain(false);
           return;
         }
@@ -283,20 +308,14 @@ export default function WalletHomeScreen() {
 
         if (chain) {
           setChainLive(Boolean(chain.isLive));
-          const nextChainMap: Partial<Record<AssetItem['symbol'], number>> = {
-            ...chainBalancesRef.current,
-          };
-          if (typeof chain.usdc === 'number') nextChainMap.USDC = chain.usdc;
-          if (typeof chain.usdt === 'number') nextChainMap.USDT = chain.usdt;
-          if (typeof chain.btc === 'number') nextChainMap.BTC = chain.btc;
-          if (typeof chain.sol === 'number') nextChainMap.SOL = chain.sol;
-          if (typeof chain.bnb === 'number') nextChainMap.BNB = chain.bnb;
-          chainBalancesRef.current = nextChainMap;
+          if (typeof chain.usdc === 'number' && Number.isFinite(chain.usdc)) {
+            chainUsdcRef.current = Math.max(0, chain.usdc);
+          }
         }
 
-        recomputeAssets();
+        applyUsdcOnlyBalance();
       } catch {
-        recomputeAssets();
+        applyUsdcOnlyBalance();
       } finally {
         if (timeoutHandle) {
           clearTimeout(timeoutHandle);
@@ -306,11 +325,16 @@ export default function WalletHomeScreen() {
         }
       }
     },
-    [recomputeAssets]
+    [applyUsdcOnlyBalance]
   );
 
+  const handleRefreshAll = useCallback(() => {
+    marketSync.syncNow(true).catch(() => {});
+    syncOnChainBalances().catch(() => {});
+  }, [syncOnChainBalances]);
+
   useEffect(() => {
-    loadMarketData();
+    marketSync.syncNow(false).catch(() => {});
     if (typeof PasskeyWallet.getStoredPasskeyWallet === 'function') {
       PasskeyWallet.getStoredPasskeyWallet()
         .then((stored) => {
@@ -320,7 +344,7 @@ export default function WalletHomeScreen() {
         })
         .catch(() => {});
     }
-  }, [loadMarketData, syncOnChainBalances]);
+  }, [syncOnChainBalances]);
 
   useEffect(() => {
     if (!activeBanner) return;
@@ -339,6 +363,8 @@ export default function WalletHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      marketSync.syncNow(false).catch(() => {});
+
       loadSavedNickname().then((saved) => {
         if (isMountedRef.current) {
           setCryptoNickname(saved);
@@ -351,10 +377,10 @@ export default function WalletHomeScreen() {
         }
       });
 
-      getStoredBalanceCredits().then((credits) => {
+      getStoredUsdcCredit().then((usdcCredit) => {
         if (!isMountedRef.current) return;
-        creditsRef.current = credits || {};
-        recomputeAssets();
+        creditUsdcRef.current = usdcCredit;
+        applyUsdcOnlyBalance();
       });
 
       if (typeof KycStorage.getVerifiedNinProfile === 'function') {
@@ -401,7 +427,7 @@ export default function WalletHomeScreen() {
           })
           .catch(() => {});
       }
-    }, [recomputeAssets])
+    }, [applyUsdcOnlyBalance])
   );
 
   const totalUsd = assets.reduce((sum, item) => sum + item.balance * item.usdPrice, 0);
@@ -476,7 +502,7 @@ export default function WalletHomeScreen() {
           <View style={styles.rowBetween}>
             <Text style={styles.balanceLabel}>{portfolioHeading}</Text>
             <TouchableOpacity
-              onPress={() => syncOnChainBalances()}
+              onPress={handleRefreshAll}
               disabled={syncingChain}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
@@ -922,7 +948,7 @@ export default function WalletHomeScreen() {
 
             {fundedAssets.length === 0 ? (
               <Text style={styles.emptyFundedText}>
-                No tokens with balance yet. Only tokens with a balance greater than 0 appear here.
+                No tokens with balance yet. Only USDC can carry a balance when funded.
               </Text>
             ) : (
               fundedAssets.map((item) => (
@@ -976,7 +1002,7 @@ export default function WalletHomeScreen() {
 
                 <Text style={styles.modalNet}>{selectedAsset.network}</Text>
                 <Text style={styles.modalPrice}>
-                  Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} • 24h: {selectedAsset.change24h >= 0 ? '+' : ''}{selectedAsset.change24h.toFixed(2)}%
                 </Text>
                 <Text style={styles.modalBal}>
                   Balance: {selectedAsset.balance} {selectedAsset.symbol}
