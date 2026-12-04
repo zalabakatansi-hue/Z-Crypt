@@ -14,8 +14,9 @@ app.use(
   express.json({
     limit: '10mb',
     verify: (req, _res, buf) => {
-      if (req.originalUrl === '/api/paystack/webhook') {
-        (req as RawBodyRequest).rawBody = buf;
+      const expressReq = req as RawBodyRequest;
+      if (expressReq.originalUrl === '/api/paystack/webhook') {
+        expressReq.rawBody = buf;
       }
     },
   })
