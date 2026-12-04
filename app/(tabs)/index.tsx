@@ -123,6 +123,8 @@ export default function WalletHomeScreen() {
   const shownAlertIdsRef = useRef<Set<string>>(new Set());
   const syncRequestIdRef = useRef(0);
   const isMountedRef = useRef(true);
+  const chainBalancesRef = useRef<Partial<Record<AssetItem['symbol'], number>>>({});
+  const creditsRef = useRef<Record<string, number>>({});
 
   const [assets, setAssets] = useState<AssetItem[]>([
     { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', balance: 0, usdPrice: 1.0, change24h: 0.01 },
@@ -137,6 +139,24 @@ export default function WalletHomeScreen() {
     return () => {
       isMountedRef.current = false;
     };
+  }, []);
+
+  const recomputeAssets = useCallback(() => {
+    if (!isMountedRef.current) return;
+    const chainMap = chainBalancesRef.current;
+    const creditsMap = creditsRef.current;
+
+    setAssets((prev) =>
+      prev.map((item) => {
+        const hasChainVal = typeof chainMap[item.symbol] === 'number';
+        const baseBal = hasChainVal ? Number(chainMap[item.symbol]) : 0;
+        const creditBal = Number(creditsMap?.[item.symbol] ?? 0) || 0;
+        return {
+          ...item,
+          balance: Number((baseBal + creditBal).toFixed(6)),
+        };
+      })
+    );
   }, []);
 
   const fundedAssets = assets.filter((item) => Number(item.balance ?? 0) > 0);
@@ -170,51 +190,45 @@ export default function WalletHomeScreen() {
         const activeWallet =
           walletObj ?? (typeof getStored === 'function' ? await getStored() : null);
 
+        const credits = await getStoredBalanceCredits();
+        if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
+        creditsRef.current = credits || {};
+
         if (!activeWallet?.addresses || typeof ChainBalances.fetchOnChainBalances !== 'function') {
-          if (isMountedRef.current && syncRequestIdRef.current === requestId) {
-            setSyncingChain(false);
-          }
+          recomputeAssets();
+          setSyncingChain(false);
           return;
         }
 
-        if (isMountedRef.current) {
-          setSyncingChain(true);
-        }
+        setSyncingChain(true);
 
         const timeoutPromise = new Promise<null>((resolve) => {
           timeoutHandle = setTimeout(() => resolve(null), CHAIN_SYNC_TIMEOUT_MS);
         });
 
-        const [chain, credits] = await Promise.all([
-          Promise.race([
-            ChainBalances.fetchOnChainBalances(activeWallet.addresses),
-            timeoutPromise,
-          ]),
-          getStoredBalanceCredits(),
+        const chain = await Promise.race([
+          ChainBalances.fetchOnChainBalances(activeWallet.addresses),
+          timeoutPromise,
         ]);
 
         if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
 
         if (chain) {
           setChainLive(Boolean(chain.isLive));
+          const nextChainMap: Partial<Record<AssetItem['symbol'], number>> = {
+            ...chainBalancesRef.current,
+          };
+          if (typeof chain.usdc === 'number') nextChainMap.USDC = chain.usdc;
+          if (typeof chain.usdt === 'number') nextChainMap.USDT = chain.usdt;
+          if (typeof chain.btc === 'number') nextChainMap.BTC = chain.btc;
+          if (typeof chain.sol === 'number') nextChainMap.SOL = chain.sol;
+          if (typeof chain.bnb === 'number') nextChainMap.BNB = chain.bnb;
+          chainBalancesRef.current = nextChainMap;
         }
 
-        setAssets((prev) =>
-          prev.map((item) => {
-            let nextBal = item.balance;
-            if (chain) {
-              if (item.symbol === 'USDC' && typeof chain.usdc === 'number') nextBal = chain.usdc;
-              if (item.symbol === 'USDT' && typeof chain.usdt === 'number') nextBal = chain.usdt;
-              if (item.symbol === 'BTC' && typeof chain.btc === 'number') nextBal = chain.btc;
-              if (item.symbol === 'SOL' && typeof chain.sol === 'number') nextBal = chain.sol;
-              if (item.symbol === 'BNB' && typeof chain.bnb === 'number') nextBal = chain.bnb;
-            }
-            const extra = Number(credits?.[item.symbol] ?? 0) || 0;
-            return { ...item, balance: Number((nextBal + extra).toFixed(6)) };
-          })
-        );
+        recomputeAssets();
       } catch {
-        // Keep current balances
+        recomputeAssets();
       } finally {
         if (timeoutHandle) {
           clearTimeout(timeoutHandle);
@@ -224,7 +238,7 @@ export default function WalletHomeScreen() {
         }
       }
     },
-    []
+    [recomputeAssets]
   );
 
   useEffect(() => {
@@ -264,15 +278,9 @@ export default function WalletHomeScreen() {
       });
 
       getStoredBalanceCredits().then((credits) => {
-        if (!isMountedRef.current || !credits) return;
-        setAssets((prev) =>
-          prev.map((item) => {
-            const extra = Number(credits[item.symbol] ?? 0) || 0;
-            return extra > 0
-              ? { ...item, balance: Number((item.balance + extra).toFixed(6)) }
-              : item;
-          })
-        );
+        if (!isMountedRef.current) return;
+        creditsRef.current = credits || {};
+        recomputeAssets();
       });
 
       if (typeof KycStorage.getVerifiedNinProfile === 'function') {
@@ -318,7 +326,7 @@ export default function WalletHomeScreen() {
           })
           .catch(() => {});
       }
-    }, [])
+    }, [recomputeAssets])
   );
 
   const openNicknameModal = () => {
@@ -629,538 +637,4 @@ export default function WalletHomeScreen() {
                   resizeMode="contain"
                 />
                 <View style={{ maxWidth: 185 }}>
-                  <Text style={styles.drawerTitle} numberOfLines={1}>
-                    {resolvedHeaderName}
-                  </Text>
-                  <Text style={styles.drawerSub}>
-                    {ninDisplayName ? `NIN: ${ninDisplayName}` : 'Z-Crypt Menu'}
-                  </Text>
-                </View>
-              </View>
-              <TouchableOpacity onPress={() => setDrawerVisible(false)}>
-                <X size={20} color={Theme.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity style={styles.drawerItem} onPress={openNicknameModal}>
-              <View style={styles.rowGap}>
-                <AtSign size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Create / Edit Crypto Nickname</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.drawerItem} onPress={() => handleDrawerNavigate('/kyc')}>
-              <View style={styles.rowGap}>
-                <ShieldCheck size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>KYC (NIN Verification)</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() => {
-                setDrawerVisible(false);
-                setAssetsModalVisible(true);
-              }}
-            >
-              <View style={styles.rowGap}>
-                <Layers size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Assets ({fundedAssets.length})</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'Invite Friends',
-                  'Share Z-Crypt with friends to test instant crypto and NGN off-ramp flows.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <UserPlus size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>Invite Friends</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'Customer Support',
-                  'Need help with an order or NIN verification? Reach Z-Crypt Support in the Account tab.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <Headphones size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Customer Support</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() => handleDrawerNavigate('/transactions')}
-            >
-              <View style={styles.rowGap}>
-                <Bell size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>System Notifications</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'Help Center',
-                  'Guides for buying, selling, swapping, and checking on-chain balances on Z-Crypt.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <HelpCircle size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Help Center</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'User Feedback',
-                  'Spotted a bug or UX issue during testing? Share your notes so we can refine Z-Crypt.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <MessageSquarePlus size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>User Feedback</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-          </View>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => setDrawerVisible(false)} />
-        </View>
-      </Modal>
-
-      <Modal
-        visible={assetsModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setAssetsModalVisible(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.modalTitle}>Assets with Balance</Text>
-              <TouchableOpacity onPress={() => setAssetsModalVisible(false)}>
-                <X size={20} color={Theme.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            {fundedAssets.length === 0 ? (
-              <Text style={styles.emptyFundedText}>
-                No tokens with balance yet. Only tokens with a balance greater than 0 appear here.
-              </Text>
-            ) : (
-              fundedAssets.map((item) => (
-                <View key={item.symbol} style={styles.fundedRow}>
-                  <View style={styles.assetLeftRow}>
-                    <CoinIcon symbol={item.symbol} size={32} />
-                    <View>
-                      <Text style={styles.assetSymbol}>{item.symbol}</Text>
-                      <Text style={styles.assetNet}>{item.network}</Text>
-                    </View>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.assetUsd}>
-                      ${(item.balance * item.usdPrice).toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </Text>
-                    <Text style={styles.assetBal}>
-                      {item.balance} {item.symbol}
-                    </Text>
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
-        visible={Boolean(selectedAsset)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedAsset(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            {selectedAsset && (
-              <>
-                <View style={styles.rowBetween}>
-                  <View style={styles.assetLeftRow}>
-                    <CoinIcon symbol={selectedAsset.symbol} size={34} />
-                    <Text style={styles.modalTitle}>
-                      {selectedAsset.name} ({selectedAsset.symbol})
-                    </Text>
-                  </View>
-                  <TouchableOpacity onPress={() => setSelectedAsset(null)}>
-                    <X size={20} color={Theme.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-
-                <Text style={styles.modalNet}>{selectedAsset.network}</Text>
-                <Text style={styles.modalPrice}>
-                  Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </Text>
-                <Text style={styles.modalBal}>
-                  Balance: {selectedAsset.balance} {selectedAsset.symbol}
-                </Text>
-
-                <View style={styles.modalActions}>
-                  <TouchableOpacity
-                    style={styles.actionBtn}
-                    onPress={() => {
-                      const coin = selectedAsset.symbol;
-                      setSelectedAsset(null);
-                      router.push({ pathname: '/buy', params: { coin } });
-                    }}
-                  >
-                    <Text style={styles.actionBtnText}>Buy</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() => {
-                      const coin = selectedAsset.symbol;
-                      setSelectedAsset(null);
-                      router.push({ pathname: '/offramp', params: { coin } });
-                    }}
-                  >
-                    <Text style={styles.secondaryBtnText}>Sell</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() => {
-                      const coin = selectedAsset.symbol;
-                      setSelectedAsset(null);
-                      router.push({ pathname: '/receive', params: { coin } });
-                    }}
-                  >
-                    <Text style={styles.secondaryBtnText}>Receive</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() => {
-                      setSelectedAsset(null);
-                      router.push('/send');
-                    }}
-                  >
-                    <Text style={styles.secondaryBtnText}>Send</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.secondaryBtn}
-                    onPress={() => {
-                      setSelectedAsset(null);
-                      router.push('/(tabs)/two');
-                    }}
-                  >
-                    <Text style={styles.secondaryBtnText}>Swap</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 16 },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  brandLogo: { width: 26, height: 26, borderRadius: 6 },
-  brandTitle: { color: Theme.textPrimary, fontSize: 19, fontWeight: '900', letterSpacing: 1 },
-  rightHeaderGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    maxWidth: '58%',
-  },
-  namePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  userNameText: {
-    color: Theme.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-    maxWidth: 115,
-  },
-  menuBtn: {
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    padding: 8,
-    borderRadius: 10,
-  },
-  alertBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: '#07291E',
-    borderRadius: 15,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    marginBottom: 14,
-  },
-  alertBody: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  alertTitle: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
-  alertMessage: { color: Theme.textPrimary, fontSize: 11, marginTop: 1 },
-  balanceCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 22,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  balanceLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  usdAmount: { color: Theme.textPrimary, fontSize: 34, fontWeight: '900', marginTop: 8 },
-  primaryRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 13,
-    borderRadius: 14,
-  },
-  actionBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  sellBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingVertical: 13,
-    borderRadius: 14,
-  },
-  sellBtnText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
-  actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  secondaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingVertical: 11,
-    borderRadius: 14,
-  },
-  secondaryBtnText: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
-  kycCard: {
-    backgroundColor: '#071F29',
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    marginBottom: 14,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  assetLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  seeAllText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  emptyActivityCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  emptyActivityText: { color: Theme.textSecondary, fontSize: 12 },
-  activityCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 15,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 8,
-  },
-  activityTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  activitySub: { color: Theme.neonCyan, fontSize: 11, marginTop: 2, fontWeight: '700' },
-  activityAmount: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
-  assetCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 8,
-  },
-  assetSymbol: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetName: { color: Theme.textSecondary, fontSize: 13, fontWeight: '600' },
-  assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
-  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
-  centerModalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  nicknameModalCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  nicknameHelper: {
-    color: Theme.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 10,
-    marginBottom: 14,
-  },
-  nicknameInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  nicknameActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
-  },
-  drawerBackdrop: {
-    flex: 1,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.65)',
-  },
-  drawerPanel: {
-    width: '80%',
-    maxWidth: 320,
-    backgroundColor: Theme.card,
-    height: '100%',
-    paddingTop: 54,
-    paddingHorizontal: 18,
-    borderRightWidth: 1,
-    borderRightColor: Theme.border,
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: 18,
-    marginBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  drawerLogo: { width: 32, height: 32, borderRadius: 8 },
-  drawerTitle: { color: Theme.textPrimary, fontSize: 15, fontWeight: '900' },
-  drawerSub: { color: Theme.textSecondary, fontSize: 11, marginTop: 1 },
-  drawerItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  drawerItemText: { color: Theme.textPrimary, fontSize: 14, fontWeight: '700' },
-  emptyFundedText: {
-    color: Theme.textSecondary,
-    fontSize: 13,
-    marginTop: 16,
-    marginBottom: 12,
-    lineHeight: 19,
-  },
-  fundedRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 8 },
-  modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
-  modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
-  modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 20, marginBottom: 10 },
-});
+                  <Text style={styles.drawerTitle}
