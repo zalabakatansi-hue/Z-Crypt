@@ -1,6 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'https://z-crypt-server.onrender.com';
+const API_BASE = (
+  process.env.EXPO_PUBLIC_API_URL || 'https://z-crypt-server.onrender.com'
+).replace(/\/+$/, '');
 const LOCAL_TX_KEY = 'zcrypt_local_transactions_v1';
 
 export interface ZCryptTransaction {
@@ -28,6 +30,19 @@ export interface BankTransferDetails {
   amountNgn: number;
   expiresAt: string;
   status: string;
+}
+
+async function parseJsonSafe(res: Response): Promise<any> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const preview = text.replace(/\s+/g, ' ').trim().slice(0, 120);
+    throw new Error(
+      `Server returned non-JSON (HTTP ${res.status}): ${preview || 'Empty HTML response'}`
+    );
+  }
 }
 
 async function readLocalTransactions(): Promise<ZCryptTransaction[]> {
@@ -67,7 +82,9 @@ function mergeTransactions(
   );
 }
 
-export async function fetchTransactions(walletAddress?: string | null): Promise<ZCryptTransaction[]> {
+export async function fetchTransactions(
+  walletAddress?: string | null
+): Promise<ZCryptTransaction[]> {
   const local = await readLocalTransactions();
 
   try {
@@ -76,14 +93,14 @@ export async function fetchTransactions(walletAddress?: string | null): Promise<
       : '';
     const res = await fetch(`${API_BASE}/api/transactions${query}`);
     if (!res.ok) return local;
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     const remote = Array.isArray(data.transactions) ? data.transactions : [];
     const merged = mergeTransactions(remote, local);
 
-    // Keep local cache synced with merged entries
-    await SecureStore.setItemAsync(LOCAL_TX_KEY, JSON.stringify(merged.slice(0, 50))).catch(
-      () => {}
-    );
+    await SecureStore.setItemAsync(
+      LOCAL_TX_KEY,
+      JSON.stringify(merged.slice(0, 50))
+    ).catch(() => {});
 
     return merged;
   } catch {
@@ -122,7 +139,7 @@ export async function recordTransaction(
       body: JSON.stringify(fallbackTx),
     });
     if (!res.ok) return fallbackTx;
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     const saved = data.transaction
       ? { ...fallbackTx, ...data.transaction }
       : fallbackTx;
@@ -148,9 +165,11 @@ export async function startBankTransferBuy(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok || !data?.ok || !data?.transfer) {
-    throw new Error(data?.error || 'Failed to generate Nigerian bank transfer details.');
+    throw new Error(
+      data?.error || 'Failed to generate Nigerian bank transfer details.'
+    );
   }
 
   const transfer: BankTransferDetails = data.transfer;
@@ -184,7 +203,7 @@ export async function startCardBuyCheckout(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok || !data?.ok || !data?.authorizationUrl) {
     throw new Error(data?.error || 'Failed to start card payment.');
   }
@@ -218,7 +237,7 @@ export async function confirmBuyPayment(params: {
   const res = await fetch(
     `${API_BASE}/api/buy/verify/${encodeURIComponent(params.reference)}`
   );
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok) {
     throw new Error(data?.error || 'Could not verify payment status.');
   }
@@ -253,7 +272,7 @@ export async function resolveNigerianBankAccount(
     accountNumber
   )}&bank_code=${encodeURIComponent(bankCode)}`;
   const res = await fetch(url);
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok || !data?.account_name) {
     throw new Error(data?.error || 'Could not resolve bank account name.');
   }
@@ -277,7 +296,7 @@ export async function releaseOfframpNgnPayout(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
-  const data = await res.json();
+  const data = await parseJsonSafe(res);
   if (!res.ok || !data?.ok || !data?.order) {
     throw new Error(data?.error || 'Failed to initiate NGN payout.');
   }
