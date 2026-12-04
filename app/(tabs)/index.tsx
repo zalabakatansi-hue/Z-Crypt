@@ -142,6 +142,21 @@ function getTxExtraMeta(tx: TransactionsApi.ZCryptTransaction): {
   };
 }
 
+function getTxSignature(tx: TransactionsApi.ZCryptTransaction): string {
+  return [
+    String(tx?.type ?? ''),
+    String(tx?.coin ?? ''),
+    tx?.amountNgn != null ? String(tx.amountNgn) : '',
+    tx?.cryptoAmount != null ? String(tx.cryptoAmount) : '',
+    String(tx?.status ?? ''),
+  ].join('|');
+}
+
+function getTxIdentifier(tx: TransactionsApi.ZCryptTransaction): string {
+  const rawId = tx?.id != null ? String(tx.id).trim() : '';
+  return rawId || getTxSignature(tx);
+}
+
 function deduplicateRecentTransactions(
   list: TransactionsApi.ZCryptTransaction[],
   deletedIds: Set<string>
@@ -152,21 +167,13 @@ function deduplicateRecentTransactions(
 
   for (const tx of list) {
     if (!tx) continue;
-    const idStr = String(tx.id ?? '');
-    if (idStr && deletedIds.has(idStr)) continue;
-    if (idStr && seenIds.has(idStr)) continue;
+    const txKey = getTxIdentifier(tx);
+    const signature = getTxSignature(tx);
 
-    const signature = [
-      String(tx.type ?? ''),
-      String(tx.coin ?? ''),
-      tx.amountNgn != null ? String(tx.amountNgn) : '',
-      tx.cryptoAmount != null ? String(tx.cryptoAmount) : '',
-      String(tx.status ?? ''),
-    ].join('|');
+    if (deletedIds.has(txKey) || deletedIds.has(signature)) continue;
+    if (seenIds.has(txKey) || seenSignatures.has(signature)) continue;
 
-    if (seenSignatures.has(signature)) continue;
-
-    if (idStr) seenIds.add(idStr);
+    seenIds.add(txKey);
     seenSignatures.add(signature);
     unique.push(tx);
 
@@ -514,14 +521,26 @@ export default function WalletHomeScreen() {
     }
   }, []);
 
-  const handleDeleteRecentTx = useCallback((txId: string) => {
-    setRecentTx((prev) => prev.filter((item) => String(item.id) !== String(txId)));
-    setSelectedTx((curr) => (curr && String(curr.id) === String(txId) ? null : curr));
+  const handleDeleteRecentTx = useCallback((tx: TransactionsApi.ZCryptTransaction) => {
+    const txKey = getTxIdentifier(tx);
+    const signature = getTxSignature(tx);
 
-    if (!txId) return;
+    setRecentTx((prev) =>
+      prev.filter((item) => {
+        const itemKey = getTxIdentifier(item);
+        const itemSig = getTxSignature(item);
+        return itemKey !== txKey && itemSig !== signature;
+      })
+    );
+
+    setSelectedTx((curr) =>
+      curr && getTxIdentifier(curr) === txKey ? null : curr
+    );
+
     setDeletedTxIds((prev) => {
       const next = new Set(prev);
-      next.add(String(txId));
+      if (txKey) next.add(txKey);
+      if (signature) next.add(signature);
       deletedTxIdsRef.current = next;
       saveIdSet(DELETED_TX_STORAGE_KEY, Array.from(next)).catch(() => {});
       return next;
@@ -713,11 +732,22 @@ export default function WalletHomeScreen() {
         typeof PasskeyWallet.getStoredPasskeyWallet === 'function' &&
         typeof TransactionsApi.fetchTransactions === 'function'
       ) {
-        PasskeyWallet.getStoredPasskeyWallet()
-          .then(async (wallet) => {
+        Promise.all([
+          PasskeyWallet.getStoredPasskeyWallet(),
+          loadIdSet(DELETED_TX_STORAGE_KEY),
+        ])
+          .then(async ([wallet, persistedDeletedTx]) => {
+            const mergedDeleted = new Set<string>([
+              ...Array.from(deletedTxIdsRef.current),
+              ...persistedDeletedTx,
+            ]);
+            if (isMountedRef.current) {
+              deletedTxIdsRef.current = mergedDeleted;
+              setDeletedTxIds(mergedDeleted);
+            }
             const list = await TransactionsApi.fetchTransactions(wallet?.addresses?.evm || null);
             if (Array.isArray(list) && isMountedRef.current) {
-              setRecentTx(deduplicateRecentTransactions(list, deletedTxIdsRef.current));
+              setRecentTx(deduplicateRecentTransactions(list, mergedDeleted));
             }
           })
           .catch(() => {});
@@ -884,8 +914,8 @@ export default function WalletHomeScreen() {
         ) : (
           recentTx.map((tx) => (
             <SwipeableCleanRow
-              key={tx.id}
-              onSwipeDelete={() => handleDeleteRecentTx(String(tx.id))}
+              key={getTxIdentifier(tx)}
+              onSwipeDelete={() => handleDeleteRecentTx(tx)}
             >
               <TouchableOpacity
                 style={styles.activityCard}
