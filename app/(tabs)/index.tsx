@@ -32,6 +32,7 @@ import {
   HelpCircle,
   MessageSquarePlus,
   ChevronRight,
+  ChevronDown,
   Layers,
 } from 'lucide-react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -45,7 +46,7 @@ import * as TransactionsApi from '../../services/transactionsApi';
 import * as ChainBalances from '../../services/chainBalances';
 import * as AlertsStorage from '../../services/alertsStorage';
 
-const BANNER_DURATION_MS = 15_000;
+const BANNER_DURATION_MS = 8_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const AVATAR_STORAGE_KEY = 'zcrypt_user_avatar_uri_v1';
 const BALANCES_OVERRIDE_KEY = 'zcrypt_wallet_balances_v1';
@@ -92,6 +93,18 @@ function formatCreatedAt(raw?: unknown): string {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatShortAlertTime(raw?: unknown): string {
+  if (!raw) return 'Recent';
+  const date = new Date(String(raw));
+  if (Number.isNaN(date.getTime())) return String(raw);
+  return date.toLocaleString('en-NG', {
+    month: 'short',
+    day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -162,6 +175,9 @@ export default function WalletHomeScreen() {
   const [isKycVerified, setIsKycVerified] = useState(false);
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [selectedTx, setSelectedTx] = useState<TransactionsApi.ZCryptTransaction | null>(null);
+  const [statusAlerts, setStatusAlerts] = useState<AlertsStorage.StatusAlertItem[]>([]);
+  const [sidebarNotificationsOpen, setSidebarNotificationsOpen] = useState(true);
+  const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
   const [activeBanner, setActiveBanner] = useState<AlertsStorage.StatusAlertItem | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -361,6 +377,7 @@ export default function WalletHomeScreen() {
         AlertsStorage.getStatusAlerts()
           .then((alerts) => {
             if (!Array.isArray(alerts) || !isMountedRef.current) return;
+            setStatusAlerts(alerts);
             const freshUnshown = alerts.find(
               (a) => a && !a.seen && !shownAlertIdsRef.current.has(a.id)
             );
@@ -399,6 +416,11 @@ export default function WalletHomeScreen() {
     Alert.alert(title, message);
   };
 
+  const openSystemNotificationsInDrawer = () => {
+    setSidebarNotificationsOpen(true);
+    setDrawerVisible(true);
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
@@ -427,8 +449,10 @@ export default function WalletHomeScreen() {
             <TouchableOpacity
               style={styles.alertBody}
               onPress={() => {
+                const targetId = activeBanner.id;
                 setActiveBanner(null);
-                router.push('/transactions');
+                setExpandedAlertId(targetId);
+                openSystemNotificationsInDrawer();
               }}
             >
               <Bell size={16} color={Theme.neonGreen} />
@@ -663,7 +687,7 @@ export default function WalletHomeScreen() {
                     </Text>
                   </View>
 
-                  <View style={styles.txDetailRow}>
+                  <View style={[styles.txDetailRow, { borderBottomWidth: 0 }]}>
                     <Text style={styles.txDetailLabel}>Reference / ID</Text>
                     <Text style={styles.txDetailMono} numberOfLines={1}>
                       {selectedTx.id}
@@ -702,134 +726,190 @@ export default function WalletHomeScreen() {
       >
         <View style={styles.drawerBackdrop}>
           <View style={styles.drawerPanel}>
-            <View style={styles.drawerHeader}>
-              <View style={styles.brandRow}>
-                <Image
-                  source={drawerAvatarSource}
-                  style={styles.drawerLogo}
-                  resizeMode="cover"
-                />
-                <View style={{ maxWidth: 185 }}>
-                  <Text style={styles.drawerTitle} numberOfLines={1}>
-                    {activeDisplayName || 'Z-CRYPT'}
-                  </Text>
-                  <Text style={styles.drawerSub}>
-                    {ninDisplayName ? `NIN: ${ninDisplayName}` : 'Z-Crypt Menu'}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.drawerScroll}
+            >
+              <View style={styles.drawerHeader}>
+                <View style={styles.brandRow}>
+                  <Image
+                    source={drawerAvatarSource}
+                    style={styles.drawerLogo}
+                    resizeMode="cover"
+                  />
+                  <View style={{ maxWidth: 185 }}>
+                    <Text style={styles.drawerTitle} numberOfLines={1}>
+                      {activeDisplayName || 'Z-CRYPT'}
+                    </Text>
+                    <Text style={styles.drawerSub}>
+                      {ninDisplayName ? `NIN: ${ninDisplayName}` : 'Z-Crypt Menu'}
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity onPress={() => setDrawerVisible(false)}>
+                  <X size={20} color={Theme.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() => handleDrawerNavigate(PROFILE_ACCOUNT_ROUTE)}
+              >
+                <View style={styles.rowGap}>
+                  <User size={18} color={Theme.neonCyan} />
+                  <Text style={styles.drawerItemText}>Profile</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity style={styles.drawerItem} onPress={() => handleDrawerNavigate('/kyc')}>
+                <View style={styles.rowGap}>
+                  <ShieldCheck size={18} color={Theme.neonGreen} />
+                  <Text style={styles.drawerItemText}>KYC (NIN Verification)</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() => {
+                  setDrawerVisible(false);
+                  setAssetsModalVisible(true);
+                }}
+              >
+                <View style={styles.rowGap}>
+                  <Layers size={18} color={Theme.neonCyan} />
+                  <Text style={styles.drawerItemText}>Assets ({fundedAssets.length})</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() =>
+                  handleDrawerInfo(
+                    'Invite Friends',
+                    'Share Z-Crypt with friends to test instant crypto and NGN off-ramp flows.'
+                  )
+                }
+              >
+                <View style={styles.rowGap}>
+                  <UserPlus size={18} color={Theme.neonGreen} />
+                  <Text style={styles.drawerItemText}>Invite Friends</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() =>
+                  handleDrawerInfo(
+                    'Customer Support',
+                    'Need help with an order or NIN verification? Reach Z-Crypt Support in the Account tab.'
+                  )
+                }
+              >
+                <View style={styles.rowGap}>
+                  <Headphones size={18} color={Theme.neonCyan} />
+                  <Text style={styles.drawerItemText}>Customer Support</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() => setSidebarNotificationsOpen((prev) => !prev)}
+              >
+                <View style={styles.rowGap}>
+                  <Bell size={18} color={Theme.neonGreen} />
+                  <Text style={styles.drawerItemText}>
+                    System Notifications ({statusAlerts.length})
                   </Text>
                 </View>
-              </View>
-              <TouchableOpacity onPress={() => setDrawerVisible(false)}>
-                <X size={20} color={Theme.textSecondary} />
+                {sidebarNotificationsOpen ? (
+                  <ChevronDown size={16} color={Theme.neonGreen} />
+                ) : (
+                  <ChevronRight size={16} color={Theme.textSecondary} />
+                )}
               </TouchableOpacity>
-            </View>
 
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() => handleDrawerNavigate(PROFILE_ACCOUNT_ROUTE)}
-            >
-              <View style={styles.rowGap}>
-                <User size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Profile</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
+              {sidebarNotificationsOpen && (
+                <View style={styles.sidebarNotifList}>
+                  {statusAlerts.length === 0 ? (
+                    <Text style={styles.sidebarNotifEmpty}>
+                      No system notifications yet. Pop-up alerts appear here automatically.
+                    </Text>
+                  ) : (
+                    statusAlerts.map((item) => {
+                      const isExpanded = expandedAlertId === item.id;
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          style={[
+                            styles.sidebarNotifCard,
+                            isExpanded && styles.sidebarNotifCardExpanded,
+                          ]}
+                          activeOpacity={0.78}
+                          onPress={() =>
+                            setExpandedAlertId((curr) => (curr === item.id ? null : item.id))
+                          }
+                        >
+                          <View style={styles.sidebarNotifTop}>
+                            <Text
+                              style={styles.sidebarNotifTitle}
+                              numberOfLines={isExpanded ? undefined : 1}
+                            >
+                              {item.title}
+                            </Text>
+                            <Text style={styles.sidebarNotifTime}>
+                              {formatShortAlertTime(item.createdAt)}
+                            </Text>
+                          </View>
+                          <Text
+                            style={styles.sidebarNotifMsg}
+                            numberOfLines={isExpanded ? undefined : 2}
+                          >
+                            {item.message}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </View>
+              )}
 
-            <TouchableOpacity style={styles.drawerItem} onPress={() => handleDrawerNavigate('/kyc')}>
-              <View style={styles.rowGap}>
-                <ShieldCheck size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>KYC (NIN Verification)</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() =>
+                  handleDrawerInfo(
+                    'Help Center',
+                    'Guides for buying, selling, swapping, and checking on-chain balances on Z-Crypt.'
+                  )
+                }
+              >
+                <View style={styles.rowGap}>
+                  <HelpCircle size={18} color={Theme.neonCyan} />
+                  <Text style={styles.drawerItemText}>Help Center</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() => {
-                setDrawerVisible(false);
-                setAssetsModalVisible(true);
-              }}
-            >
-              <View style={styles.rowGap}>
-                <Layers size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Assets ({fundedAssets.length})</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'Invite Friends',
-                  'Share Z-Crypt with friends to test instant crypto and NGN off-ramp flows.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <UserPlus size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>Invite Friends</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'Customer Support',
-                  'Need help with an order or NIN verification? Reach Z-Crypt Support in the Account tab.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <Headphones size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Customer Support</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() => handleDrawerNavigate('/transactions')}
-            >
-              <View style={styles.rowGap}>
-                <Bell size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>System Notifications</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'Help Center',
-                  'Guides for buying, selling, swapping, and checking on-chain balances on Z-Crypt.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <HelpCircle size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Help Center</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.drawerItem}
-              onPress={() =>
-                handleDrawerInfo(
-                  'User Feedback',
-                  'Spotted a bug or UX issue during testing? Share your notes so we can refine Z-Crypt.'
-                )
-              }
-            >
-              <View style={styles.rowGap}>
-                <MessageSquarePlus size={18} color={Theme.neonGreen} />
-                <Text style={styles.drawerItemText}>User Feedback</Text>
-              </View>
-              <ChevronRight size={16} color={Theme.textSecondary} />
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() =>
+                  handleDrawerInfo(
+                    'User Feedback',
+                    'Spotted a bug or UX issue during testing? Share your notes so we can refine Z-Crypt.'
+                  )
+                }
+              >
+                <View style={styles.rowGap}>
+                  <MessageSquarePlus size={18} color={Theme.neonGreen} />
+                  <Text style={styles.drawerItemText}>User Feedback</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+            </ScrollView>
           </View>
           <TouchableOpacity style={{ flex: 1 }} onPress={() => setDrawerVisible(false)} />
         </View>
@@ -1168,10 +1248,13 @@ const styles = StyleSheet.create({
     maxWidth: 320,
     backgroundColor: Theme.card,
     height: '100%',
-    paddingTop: 54,
-    paddingHorizontal: 18,
     borderRightWidth: 1,
     borderRightColor: Theme.border,
+  },
+  drawerScroll: {
+    paddingTop: 54,
+    paddingHorizontal: 18,
+    paddingBottom: 32,
   },
   drawerHeader: {
     flexDirection: 'row',
@@ -1194,6 +1277,51 @@ const styles = StyleSheet.create({
     borderBottomColor: Theme.border,
   },
   drawerItemText: { color: Theme.textPrimary, fontSize: 14, fontWeight: '700' },
+  sidebarNotifList: {
+    paddingVertical: 8,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.border,
+  },
+  sidebarNotifEmpty: {
+    color: Theme.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    paddingVertical: 4,
+  },
+  sidebarNotifCard: {
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  sidebarNotifCardExpanded: {
+    borderColor: Theme.neonGreen,
+    backgroundColor: '#07291E',
+  },
+  sidebarNotifTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sidebarNotifTitle: {
+    color: Theme.neonGreen,
+    fontSize: 12,
+    fontWeight: '800',
+    flex: 1,
+  },
+  sidebarNotifTime: {
+    color: Theme.textSecondary,
+    fontSize: 10,
+  },
+  sidebarNotifMsg: {
+    color: Theme.textPrimary,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
+  },
   emptyFundedText: {
     color: Theme.textSecondary,
     fontSize: 13,
