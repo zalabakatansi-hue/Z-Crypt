@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
-import * as Clipboard from 'expo-clipboard';
 import {
   ArrowLeft,
   Headphones,
@@ -389,15 +388,11 @@ export default function SystemSupportScreen() {
   const handleCopyBrief = async () => {
     const brief = buildSupportHandoffBrief();
     try {
-      if (typeof Clipboard?.setStringAsync === 'function') {
-        await Clipboard.setStringAsync(brief);
-      } else {
-        await Share.share({ message: brief });
-      }
+      await Share.share({ message: brief });
       setCopiedBrief(true);
       setTimeout(() => setCopiedBrief(false), 2000);
     } catch {
-      Alert.alert('Copy Failed', 'Could not copy the support summary right now.');
+      Alert.alert('Share Failed', 'Could not share or copy the support summary right now.');
     }
   };
 
@@ -509,7 +504,7 @@ export default function SystemSupportScreen() {
                 <Copy size={14} color={Theme.neonCyan} />
               )}
               <Text style={[styles.copyBtnText, copiedBrief && { color: Theme.neonGreen }]}>
-                {copiedBrief ? 'Copied' : 'Copy Brief'}
+                {copiedBrief ? 'Shared' : 'Share Brief'}
               </Text>
             </TouchableOpacity>
           </View>
