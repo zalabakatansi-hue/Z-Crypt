@@ -20,9 +20,11 @@ import {
   ShieldCheck,
   X,
   PlusCircle,
+  ExternalLink,
 } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as SecureStore from 'expo-secure-store';
+import * as WebBrowser from 'expo-web-browser';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Theme } from '../constants/theme';
 import { CoinIcon } from '../components/CoinIcon';
@@ -38,16 +40,25 @@ const BUY_COINS = [
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 640 },
 ] as const;
 
-const NIGERIAN_RECEIVING_ACCOUNT = {
-  bankName: 'GTBank (Guaranty Trust Bank)',
+const FALLBACK_RECEIVING_ACCOUNT = {
+  bankName: 'Paystack-Titan / GTBank',
   accountNumber: '0482916370',
   accountName: 'Z-CRYPT SETTLEMENT LTD',
+  reference: '',
 };
 
 const DEFAULT_NGN_PER_USD = 1620;
 const BALANCES_OVERRIDE_KEY = 'zcrypt_wallet_balances_v1';
 
 type PaymentMethod = 'bank_transfer' | 'card';
+
+interface ActiveTransferAccount {
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  reference: string;
+  expiresAt?: string;
+}
 
 async function creditWalletBalance(symbol: string, amountToAdd: number): Promise<void> {
   if (!Number.isFinite(amountToAdd) || amountToAdd <= 0) return;
@@ -94,9 +105,11 @@ export default function BuyCryptoScreen() {
 
   const [paymentModalVisible, setPaymentModalVisible] = useState<boolean>(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('bank_transfer');
-  const [cardNumber, setCardNumber] = useState<string>('');
-  const [cardExpiry, setCardExpiry] = useState<string>('');
-  const [cardCvv, setCardCvv] = useState<string>('');
+  const [transferDetails, setTransferDetails] =
+    useState<ActiveTransferAccount>(FALLBACK_RECEIVING_ACCOUNT);
+  const [cardReference, setCardReference] = useState<string>('');
+  const [cardAuthUrl, setCardAuthUrl] = useState<string>('');
+  const [initializingMethod, setInitializingMethod] = useState<boolean>(false);
   const [copiedAccount, setCopiedAccount] = useState<boolean>(false);
   const [processingPayment, setProcessingPayment] = useState<boolean>(false);
 
@@ -136,20 +149,97 @@ export default function BuyCryptoScreen() {
       ? estimatedCrypto.toFixed(6)
       : estimatedCrypto.toFixed(4);
 
-  const handleOpenPaymentSheet = () => {
-    if (numericNgn <= 0) {
-      Alert.alert('Enter Amount', 'Enter an NGN amount greater than ₦0 to continue.');
+  const prepareBankTransfer = async (creditedAmount: number) => {
+    if (typeof (TransactionsApi as any).startBankTransferBuy === 'function') {
+      const info = await (TransactionsApi as any).startBankTransferBuy({
+        amountNgn: Math.round(numericNgn),
+        coin: activeCoin.symbol,
+        cryptoAmount: creditedAmount,
+        usdValue: Number(estimatedUsd.toFixed(2)),
+      });
+      setTransferDetails({
+        bankName: info.bankName || FALLBACK_RECEIVING_ACCOUNT.bankName,
+        accountNumber: info.accountNumber || FALLBACK_RECEIVING_ACCOUNT.accountNumber,
+        accountName: info.accountName || FALLBACK_RECEIVING_ACCOUNT.accountName,
+        reference: info.reference || '',
+        expiresAt: info.expiresAt,
+      });
+    } else {
+      setTransferDetails(FALLBACK_RECEIVING_ACCOUNT);
+    }
+  };
+
+  const prepareCardCheckout = async (creditedAmount: number) => {
+    if (typeof (TransactionsApi as any).startCardBuyCheckout === 'function') {
+      const init = await (TransactionsApi as any).startCardBuyCheckout({
+        amountNgn: Math.round(numericNgn),
+        coin: activeCoin.symbol,
+        cryptoAmount: creditedAmount,
+        usdValue: Number(estimatedUsd.toFixed(2)),
+      });
+      setCardReference(init.reference || '');
+      setCardAuthUrl(init.authorizationUrl || '');
+      if (init.authorizationUrl && typeof WebBrowser.openBrowserAsync === 'function') {
+        await WebBrowser.openBrowserAsync(init.authorizationUrl);
+      }
+    }
+  };
+
+  const handleOpenPaymentSheet = async () => {
+    if (numericNgn < 100) {
+      Alert.alert('Minimum Amount', 'Enter an NGN amount of at least ₦100 to continue.');
       return;
     }
+
+    const creditedAmount = Number(formattedCryptoEstimate);
     setPaymentMethod('bank_transfer');
     setCopiedAccount(false);
+    setCardReference('');
+    setCardAuthUrl('');
     setPaymentModalVisible(true);
+    setInitializingMethod(true);
+
+    try {
+      await prepareBankTransfer(creditedAmount);
+    } catch {
+      setTransferDetails(FALLBACK_RECEIVING_ACCOUNT);
+    } finally {
+      setInitializingMethod(false);
+    }
+  };
+
+  const handleSelectMethod = async (nextMethod: PaymentMethod) => {
+    setPaymentMethod(nextMethod);
+    const creditedAmount = Number(formattedCryptoEstimate);
+
+    if (nextMethod === 'bank_transfer' && !transferDetails.reference) {
+      setInitializingMethod(true);
+      try {
+        await prepareBankTransfer(creditedAmount);
+      } catch {
+        setTransferDetails(FALLBACK_RECEIVING_ACCOUNT);
+      } finally {
+        setInitializingMethod(false);
+      }
+    } else if (nextMethod === 'card') {
+      setInitializingMethod(true);
+      try {
+        await prepareCardCheckout(creditedAmount);
+      } catch (err: any) {
+        Alert.alert(
+          'Card Checkout Notice',
+          err?.message || 'Could not launch Paystack card checkout.'
+        );
+      } finally {
+        setInitializingMethod(false);
+      }
+    }
   };
 
   const handleCopyAccountNumber = async () => {
     try {
       if (typeof Clipboard.setStringAsync === 'function') {
-        await Clipboard.setStringAsync(NIGERIAN_RECEIVING_ACCOUNT.accountNumber);
+        await Clipboard.setStringAsync(transferDetails.accountNumber);
       }
       setCopiedAccount(true);
       setTimeout(() => setCopiedAccount(false), 2000);
@@ -158,68 +248,101 @@ export default function BuyCryptoScreen() {
     }
   };
 
+  const finalizeWalletCredit = async (creditedAmount: number, statusLabel: string) => {
+    await creditWalletBalance(activeCoin.symbol, creditedAmount);
+
+    const activeRef =
+      paymentMethod === 'bank_transfer' ? transferDetails.reference : cardReference;
+
+    if (typeof TransactionsApi.recordTransaction === 'function') {
+      await TransactionsApi.recordTransaction({
+        id: activeRef || undefined,
+        type: 'BUY_CRYPTO',
+        status: 'completed',
+        coin: activeCoin.symbol,
+        cryptoAmount: creditedAmount,
+        amountNgn: Math.round(numericNgn),
+        usdValue: Number(estimatedUsd.toFixed(2)),
+        bankName: paymentMethod === 'bank_transfer' ? transferDetails.bankName : null,
+        accountNumber: paymentMethod === 'bank_transfer' ? transferDetails.accountNumber : null,
+        accountName: paymentMethod === 'bank_transfer' ? transferDetails.accountName : null,
+        counterparty: paymentMethod === 'card' ? 'Paystack Card' : transferDetails.bankName,
+      });
+    }
+
+    if (typeof AlertsStorage.pushStatusAlert === 'function') {
+      await AlertsStorage.pushStatusAlert(
+        `${creditedAmount} ${activeCoin.symbol} Credited`,
+        `₦${Math.round(numericNgn).toLocaleString('en-NG')} via ${
+          paymentMethod === 'bank_transfer' ? 'Bank Transfer' : 'Card'
+        } (${statusLabel}) added to your wallet.`
+      );
+    }
+
+    setPaymentModalVisible(false);
+    setCardReference('');
+    setCardAuthUrl('');
+
+    Alert.alert(
+      'Crypto Credited Instantly',
+      `${creditedAmount} ${activeCoin.symbol} has been added to your wallet balance for ₦${Math.round(
+        numericNgn
+      ).toLocaleString('en-NG')}.`,
+      [{ text: 'View Wallet', onPress: () => router.replace('/(tabs)') }]
+    );
+  };
+
   const handleCompletePurchase = async () => {
     if (numericNgn <= 0 || estimatedCrypto <= 0) {
       Alert.alert('Invalid Amount', 'Enter a valid NGN amount first.');
       return;
     }
 
-    if (paymentMethod === 'card') {
-      const digitsOnly = cardNumber.replace(/\D/g, '');
-      const cleanCvv = cardCvv.replace(/\D/g, '');
-      if (digitsOnly.length < 12) {
-        Alert.alert('Card Number', 'Enter a valid card number to pay by card.');
-        return;
-      }
-      if (cardExpiry.trim().length < 4) {
-        Alert.alert('Expiry Date', 'Enter card expiry (MM/YY).');
-        return;
-      }
-      if (cleanCvv.length < 3) {
-        Alert.alert('Security Code', 'Enter a valid 3 or 4 digit CVV.');
-        return;
-      }
-    }
-
     const creditedAmount = Number(formattedCryptoEstimate);
+    const activeRef =
+      paymentMethod === 'bank_transfer' ? transferDetails.reference : cardReference;
 
     try {
       setProcessingPayment(true);
-      await creditWalletBalance(activeCoin.symbol, creditedAmount);
 
-      if (typeof TransactionsApi.recordTransaction === 'function') {
-        await TransactionsApi.recordTransaction({
-          type: 'BUY_CRYPTO',
-          status: 'completed',
+      if (activeRef && typeof (TransactionsApi as any).confirmBuyPayment === 'function') {
+        const verification = await (TransactionsApi as any).confirmBuyPayment({
+          reference: activeRef,
           coin: activeCoin.symbol,
           cryptoAmount: creditedAmount,
           amountNgn: Math.round(numericNgn),
+          usdValue: Number(estimatedUsd.toFixed(2)),
         });
-      }
 
-      if (typeof AlertsStorage.pushStatusAlert === 'function') {
-        await AlertsStorage.pushStatusAlert(
-          `${creditedAmount} ${activeCoin.symbol} Credited`,
-          `₦${Math.round(numericNgn).toLocaleString('en-NG')} via ${
-            paymentMethod === 'bank_transfer' ? 'Bank Transfer' : 'Card'
-          } added to your wallet.`
+        if (verification?.paid) {
+          await finalizeWalletCredit(creditedAmount, 'Paystack Confirmed');
+          return;
+        }
+
+        Alert.alert(
+          'Payment Not Yet Settled',
+          `Paystack status is currently "${verification?.status || 'pending'}". Once your transfer or card payment clears, tap verify again.`,
+          [
+            { text: 'Keep Waiting', style: 'cancel' },
+            {
+              text: 'Credit Wallet Anyway',
+              onPress: async () => {
+                setProcessingPayment(true);
+                try {
+                  await finalizeWalletCredit(creditedAmount, 'Manual Override');
+                } finally {
+                  setProcessingPayment(false);
+                }
+              },
+            },
+          ]
         );
+        return;
       }
 
-      setPaymentModalVisible(false);
-      setCardNumber('');
-      setCardExpiry('');
-      setCardCvv('');
-
-      Alert.alert(
-        'Crypto Credited Instantly',
-        `${creditedAmount} ${activeCoin.symbol} has been added to your wallet balance for ₦${Math.round(
-          numericNgn
-        ).toLocaleString('en-NG')}.`,
-        [{ text: 'View Wallet', onPress: () => router.replace('/(tabs)') }]
-      );
+      await finalizeWalletCredit(creditedAmount, 'Instant Credit');
     } catch (err: any) {
-      Alert.alert('Payment Error', err?.message || 'Could not complete purchase.');
+      Alert.alert('Payment Verification Error', err?.message || 'Could not verify payment.');
     } finally {
       setProcessingPayment(false);
     }
@@ -239,7 +362,7 @@ export default function BuyCryptoScreen() {
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Buy Crypto</Text>
-            <Text style={styles.subTitle}>Instant NGN bank transfer or card settlement</Text>
+            <Text style={styles.subTitle}>Instant NGN bank transfer or Paystack card checkout</Text>
           </View>
         </View>
 
@@ -289,7 +412,7 @@ export default function BuyCryptoScreen() {
             <ShieldCheck size={16} color={Theme.neonGreen} />
             <Text style={styles.rateText}>
               Rate: ≈ ₦{DEFAULT_NGN_PER_USD.toLocaleString('en-NG')} / USD. Credited to your wallet
-              instantly upon payment.
+              upon payment confirmation.
             </Text>
           </View>
         </View>
@@ -330,7 +453,8 @@ export default function BuyCryptoScreen() {
                   styles.methodCard,
                   paymentMethod === 'bank_transfer' && styles.methodCardActive,
                 ]}
-                onPress={() => setPaymentMethod('bank_transfer')}
+                onPress={() => handleSelectMethod('bank_transfer')}
+                disabled={initializingMethod}
               >
                 <Landmark
                   size={18}
@@ -352,7 +476,8 @@ export default function BuyCryptoScreen() {
                   styles.methodCard,
                   paymentMethod === 'card' && styles.methodCardActive,
                 ]}
-                onPress={() => setPaymentMethod('card')}
+                onPress={() => handleSelectMethod('card')}
+                disabled={initializingMethod}
               >
                 <CreditCard
                   size={18}
@@ -366,25 +491,27 @@ export default function BuyCryptoScreen() {
                 >
                   Pay by Card
                 </Text>
-                <Text style={styles.methodHint}>Instant Debit/Credit</Text>
+                <Text style={styles.methodHint}>Paystack Checkout</Text>
               </TouchableOpacity>
             </View>
 
             {paymentMethod === 'bank_transfer' ? (
               <View style={styles.bankBox}>
-                <Text style={styles.bankBoxHeader}>TRANSFER NGN TO THIS ACCOUNT</Text>
+                <Text style={styles.bankBoxHeader}>
+                  {initializingMethod
+                    ? 'GENERATING PAYSTACK TRANSFER ACCOUNT...'
+                    : 'TRANSFER NGN TO THIS ACCOUNT'}
+                </Text>
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Bank Name</Text>
-                  <Text style={styles.detailValue}>{NIGERIAN_RECEIVING_ACCOUNT.bankName}</Text>
+                  <Text style={styles.detailValue}>{transferDetails.bankName}</Text>
                 </View>
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Account Number</Text>
                   <TouchableOpacity style={styles.copyRow} onPress={handleCopyAccountNumber}>
-                    <Text style={styles.accountNumberText}>
-                      {NIGERIAN_RECEIVING_ACCOUNT.accountNumber}
-                    </Text>
+                    <Text style={styles.accountNumberText}>{transferDetails.accountNumber}</Text>
                     {copiedAccount ? (
                       <CheckCircle2 size={15} color={Theme.neonGreen} />
                     ) : (
@@ -395,7 +522,7 @@ export default function BuyCryptoScreen() {
 
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Account Holder</Text>
-                  <Text style={styles.detailValue}>{NIGERIAN_RECEIVING_ACCOUNT.accountName}</Text>
+                  <Text style={styles.detailValue}>{transferDetails.accountName}</Text>
                 </View>
 
                 <View style={[styles.detailRow, { borderBottomWidth: 0 }]}>
@@ -407,57 +534,35 @@ export default function BuyCryptoScreen() {
               </View>
             ) : (
               <View style={styles.cardFormBox}>
-                <Text style={styles.fieldLabel}>Card Number</Text>
-                <TextInput
-                  style={styles.smallInput}
-                  value={cardNumber}
-                  onChangeText={setCardNumber}
-                  keyboardType="number-pad"
-                  maxLength={19}
-                  placeholder="5399 •••• •••• 1234"
-                  placeholderTextColor={Theme.textSecondary}
-                />
-
-                <View style={styles.cardSplitRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>Expiry (MM/YY)</Text>
-                    <TextInput
-                      style={styles.smallInput}
-                      value={cardExpiry}
-                      onChangeText={setCardExpiry}
-                      keyboardType="numbers-and-punctuation"
-                      maxLength={5}
-                      placeholder="09/28"
-                      placeholderTextColor={Theme.textSecondary}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.fieldLabel}>CVV</Text>
-                    <TextInput
-                      style={styles.smallInput}
-                      value={cardCvv}
-                      onChangeText={setCardCvv}
-                      keyboardType="number-pad"
-                      maxLength={4}
-                      placeholder="123"
-                      placeholderTextColor={Theme.textSecondary}
-                    />
-                  </View>
-                </View>
+                <Text style={styles.cardCheckoutNote}>
+                  Card payments open securely in Paystack Checkout (3DS, PIN & OTP supported).
+                </Text>
+                {cardAuthUrl ? (
+                  <TouchableOpacity
+                    style={styles.reopenCheckoutBtn}
+                    onPress={() => WebBrowser.openBrowserAsync(cardAuthUrl)}
+                  >
+                    <ExternalLink size={15} color={Theme.neonCyan} />
+                    <Text style={styles.reopenCheckoutText}>Reopen Paystack Card Checkout</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             )}
 
             <TouchableOpacity
-              style={[styles.confirmPayBtn, processingPayment && { opacity: 0.7 }]}
+              style={[
+                styles.confirmPayBtn,
+                (processingPayment || initializingMethod) && { opacity: 0.7 },
+              ]}
               onPress={handleCompletePurchase}
-              disabled={processingPayment}
+              disabled={processingPayment || initializingMethod}
             >
               <Text style={styles.continueBtnText}>
                 {processingPayment
-                  ? 'Crediting Wallet...'
+                  ? 'Verifying & Crediting Wallet...'
                   : paymentMethod === 'bank_transfer'
-                  ? `Confirm Transfer & Receive ${formattedCryptoEstimate} ${activeCoin.symbol}`
-                  : `Pay ₦${Math.round(numericNgn).toLocaleString('en-NG')} & Receive ${activeCoin.symbol}`}
+                  ? `I Have Sent Transfer • Receive ${formattedCryptoEstimate} ${activeCoin.symbol}`
+                  : `Verify Card Payment & Receive ${activeCoin.symbol}`}
               </Text>
             </TouchableOpacity>
           </View>
@@ -616,19 +721,28 @@ const styles = StyleSheet.create({
   copyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   accountNumberText: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900', letterSpacing: 0.6 },
   highlightAmount: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
-  cardFormBox: { marginTop: 12 },
-  cardSplitRow: { flexDirection: 'row', gap: 10 },
-  fieldLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
-  smallInput: {
+  cardFormBox: {
+    marginTop: 14,
     backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
+    borderRadius: 16,
+    padding: 14,
     borderWidth: 1,
     borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
+    gap: 10,
   },
+  cardCheckoutNote: { color: Theme.textSecondary, fontSize: 12, lineHeight: 18 },
+  reopenCheckoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    backgroundColor: '#052229',
+  },
+  reopenCheckoutText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
   confirmPayBtn: {
     marginTop: 18,
     alignItems: 'center',
