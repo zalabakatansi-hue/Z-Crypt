@@ -72,6 +72,18 @@ function formatPortfolioTitle(rawName: string, chainLive: boolean): string {
   return chainLive ? `${base} • ON-CHAIN SYNCED` : base;
 }
 
+function formatTxLabel(tx: TransactionsApi.ZCryptTransaction): string {
+  if (tx.type === 'BUY_CRYPTO') return `Buy ${tx.coin}`;
+  if (tx.type === 'SELL_CRYPTO') return `Sell ${tx.coin} -> NGN`;
+  return `${tx.type} • ${tx.coin}`;
+}
+
+function formatTxStatus(status?: string): string {
+  if (!status) return 'Completed';
+  if (status === 'pending_payment') return 'Pending Payment';
+  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 async function loadSavedNickname(): Promise<string> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
@@ -118,6 +130,7 @@ export default function WalletHomeScreen() {
   const [avatarUri, setAvatarUri] = useState<string>('');
   const [isKycVerified, setIsKycVerified] = useState(false);
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
+  const [selectedTx, setSelectedTx] = useState<TransactionsApi.ZCryptTransaction | null>(null);
   const [activeBanner, setActiveBanner] = useState<AlertsStorage.StatusAlertItem | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -489,21 +502,14 @@ export default function WalletHomeScreen() {
             <TouchableOpacity
               key={tx.id}
               style={styles.activityCard}
-              onPress={() => router.push('/transactions')}
+              activeOpacity={0.78}
+              onPress={() => setSelectedTx(tx)}
             >
               <View style={styles.assetLeftRow}>
                 <CoinIcon symbol={tx.coin} size={32} />
                 <View>
-                  <Text style={styles.activityTitle}>
-                    {tx.type === 'BUY_CRYPTO'
-                      ? `Buy ${tx.coin}`
-                      : tx.type === 'SELL_CRYPTO'
-                      ? `Sell ${tx.coin} -> NGN`
-                      : `${tx.type} • ${tx.coin}`}
-                  </Text>
-                  <Text style={styles.activitySub}>
-                    {tx.status === 'pending_payment' ? 'Pending Payment' : 'Completed'}
-                  </Text>
+                  <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
+                  <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
                 </View>
               </View>
               <Text style={styles.activityAmount}>
@@ -553,6 +559,91 @@ export default function WalletHomeScreen() {
           );
         })}
       </ScrollView>
+
+      <Modal
+        visible={Boolean(selectedTx)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedTx(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            {selectedTx && (
+              <>
+                <View style={styles.rowBetween}>
+                  <View style={styles.assetLeftRow}>
+                    <CoinIcon symbol={selectedTx.coin} size={34} />
+                    <Text style={styles.modalTitle}>{formatTxLabel(selectedTx)}</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setSelectedTx(null)}>
+                    <X size={20} color={Theme.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.txStatusBadgeRow}>
+                  <Text style={styles.txDetailLabel}>STATUS</Text>
+                  <Text style={styles.txStatusValue}>{formatTxStatus(selectedTx.status)}</Text>
+                </View>
+
+                <View style={styles.txDetailList}>
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Asset</Text>
+                    <Text style={styles.txDetailValue}>{selectedTx.coin}</Text>
+                  </View>
+
+                  {selectedTx.cryptoAmount != null && (
+                    <View style={styles.txDetailRow}>
+                      <Text style={styles.txDetailLabel}>Crypto Amount</Text>
+                      <Text style={styles.txDetailValue}>
+                        {selectedTx.cryptoAmount} {selectedTx.coin}
+                      </Text>
+                    </View>
+                  )}
+
+                  {selectedTx.amountNgn != null && (
+                    <View style={styles.txDetailRow}>
+                      <Text style={styles.txDetailLabel}>NGN Value</Text>
+                      <Text style={styles.txDetailValue}>
+                        ₦{Number(selectedTx.amountNgn).toLocaleString('en-NG')}
+                      </Text>
+                    </View>
+                  )}
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Type</Text>
+                    <Text style={styles.txDetailValue}>{selectedTx.type}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Reference / ID</Text>
+                    <Text style={styles.txDetailMono} numberOfLines={1}>
+                      {selectedTx.id}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.txModalActions}>
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      setSelectedTx(null);
+                      router.push('/transactions');
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Open Full History</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => setSelectedTx(null)}
+                  >
+                    <Text style={styles.actionBtnText}>Done</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={drawerVisible}
@@ -963,6 +1054,45 @@ const styles = StyleSheet.create({
   activityTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
   activitySub: { color: Theme.neonCyan, fontSize: 11, marginTop: 2, fontWeight: '700' },
   activityAmount: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
+  txStatusBadgeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginTop: 14,
+  },
+  txStatusValue: { color: Theme.neonCyan, fontSize: 12, fontWeight: '900' },
+  txDetailList: {
+    marginTop: 12,
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    paddingHorizontal: 12,
+  },
+  txDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.border,
+    gap: 12,
+  },
+  txDetailLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
+  txDetailValue: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
+  txDetailMono: {
+    color: Theme.textPrimary,
+    fontSize: 11,
+    fontFamily: 'monospace',
+    maxWidth: 190,
+  },
+  txModalActions: { flexDirection: 'row', gap: 10, marginTop: 18, marginBottom: 8 },
   assetCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
