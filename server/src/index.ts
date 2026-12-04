@@ -229,6 +229,47 @@ app.get('/api/buy/verify/:reference', async (req: Request, res: Response) => {
   }
 });
 
+app.get('/api/buy/callback', async (req: Request, res: Response) => {
+  const reference = String(req.query.reference || req.query.trxref || '');
+  let verifiedPaid = false;
+
+  if (reference) {
+    try {
+      const response = await fetch(
+        `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+        { headers: paystackHeaders() }
+      );
+      const data: any = await response.json();
+      verifiedPaid = Boolean(data?.status && data?.data?.status === 'success');
+      if (verifiedPaid) {
+        const existing = txStore.get(reference) || {};
+        txStore.set(reference, {
+          ...existing,
+          settled: true,
+          status: 'completed',
+          paidAt: data.data?.paid_at,
+        });
+      }
+    } catch (_err) {
+      verifiedPaid = false;
+    }
+  }
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(200).send(`<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Z-Crypt Payment Status</title>
+  </head>
+  <body style="font-family: -apple-system, sans-serif; padding: 28px; text-align: center;">
+    <h2>${verifiedPaid ? 'Payment Confirmed' : 'Payment Processing'}</h2>
+    <p>Reference: <strong>${reference || 'N/A'}</strong></p>
+    <p>Return to the <strong>Z-Crypt</strong> app and tap <strong>Verify Card Payment &amp; Receive USDC</strong>.</p>
+  </body>
+</html>`);
+});
+
 // ============================================================================
 // 2. SELL CRYPTO / OFF-RAMP (PAYSTACK BANK RESOLVE & TRANSFER PAYOUT)
 // ============================================================================
