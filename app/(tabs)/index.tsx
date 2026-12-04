@@ -84,6 +84,37 @@ function formatTxStatus(status?: string): string {
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatCreatedAt(raw?: unknown): string {
+  if (!raw) return '—';
+  const date = new Date(String(raw));
+  if (Number.isNaN(date.getTime())) return String(raw);
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getTxExtraMeta(tx: TransactionsApi.ZCryptTransaction): {
+  txHash: string;
+  network: string;
+  createdAt: string;
+} {
+  const record = tx as Record<string, unknown>;
+  const rawHash = record.txHash ?? record.tx_hash ?? record.hash;
+  const rawNetwork = record.network ?? record.chain;
+  const rawCreatedAt =
+    record.createdAt ?? record.created_at ?? record.timestamp;
+
+  return {
+    txHash: rawHash ? String(rawHash) : '—',
+    network: rawNetwork ? String(rawNetwork) : '—',
+    createdAt: formatCreatedAt(rawCreatedAt),
+  };
+}
+
 async function loadSavedNickname(): Promise<string> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
@@ -181,6 +212,7 @@ export default function WalletHomeScreen() {
   const activeDisplayName = cryptoNickname || ninDisplayName || '';
   const portfolioHeading = formatPortfolioTitle(activeDisplayName, chainLive);
   const drawerAvatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
+  const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
 
   const loadMarketData = useCallback(async () => {
     try {
@@ -568,7 +600,7 @@ export default function WalletHomeScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            {selectedTx && (
+            {selectedTx && selectedTxMeta && (
               <>
                 <View style={styles.rowBetween}>
                   <View style={styles.assetLeftRow}>
@@ -589,6 +621,11 @@ export default function WalletHomeScreen() {
                   <View style={styles.txDetailRow}>
                     <Text style={styles.txDetailLabel}>Asset</Text>
                     <Text style={styles.txDetailValue}>{selectedTx.coin}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Network</Text>
+                    <Text style={styles.txDetailValue}>{selectedTxMeta.network}</Text>
                   </View>
 
                   {selectedTx.cryptoAmount != null && (
@@ -612,6 +649,18 @@ export default function WalletHomeScreen() {
                   <View style={styles.txDetailRow}>
                     <Text style={styles.txDetailLabel}>Type</Text>
                     <Text style={styles.txDetailValue}>{selectedTx.type}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Created At</Text>
+                    <Text style={styles.txDetailValue}>{selectedTxMeta.createdAt}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Tx Hash</Text>
+                    <Text style={styles.txDetailMono} numberOfLines={1}>
+                      {selectedTxMeta.txHash}
+                    </Text>
                   </View>
 
                   <View style={styles.txDetailRow}>
