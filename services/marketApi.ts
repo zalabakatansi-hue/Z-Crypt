@@ -1,4 +1,6 @@
 export interface LivePrices {
+  usdcUsd: number;
+  usdcChange: number;
   btcUsd: number;
   btcChange: number;
   solUsd: number;
@@ -11,6 +13,8 @@ export interface LivePrices {
 }
 
 const FALLBACK_PRICES: LivePrices = {
+  usdcUsd: 1.0,
+  usdcChange: 0.01,
   btcUsd: 92400,
   btcChange: 2.4,
   solUsd: 215.2,
@@ -24,7 +28,7 @@ const FALLBACK_PRICES: LivePrices = {
 
 async function fetchFromCoinGecko(): Promise<LivePrices | null> {
   const url =
-    'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,solana,binancecoin,tether&vs_currencies=usd,ngn&include_24hr_change=true';
+    'https://api.coingecko.com/api/v3/simple/price?ids=usd-coin,bitcoin,solana,binancecoin,tether&vs_currencies=usd,ngn&include_24hr_change=true';
   const res = await fetch(url);
   if (!res.ok) return null;
 
@@ -34,6 +38,8 @@ async function fetchFromCoinGecko(): Promise<LivePrices | null> {
   }
 
   return {
+    usdcUsd: Number(data['usd-coin']?.usd ?? FALLBACK_PRICES.usdcUsd),
+    usdcChange: Number((data['usd-coin']?.usd_24h_change ?? FALLBACK_PRICES.usdcChange).toFixed(2)),
     btcUsd: Number(data.bitcoin.usd),
     btcChange: Number((data.bitcoin.usd_24h_change ?? 0).toFixed(2)),
     solUsd: Number(data.solana.usd),
@@ -48,7 +54,7 @@ async function fetchFromCoinGecko(): Promise<LivePrices | null> {
 
 async function fetchFromCryptoCompare(): Promise<LivePrices | null> {
   const url =
-    'https://min-api.cryptocompare.com/data/pricemultifull?fsyms=BTC,SOL,BNB,USDT&tsyms=USD,NGN';
+    'https://min-api.cryptocompare.com/data/pricemultifull?fsyms=USDC,BTC,SOL,BNB,USDT&tsyms=USD,NGN';
   const res = await fetch(url);
   if (!res.ok) return null;
 
@@ -59,6 +65,8 @@ async function fetchFromCryptoCompare(): Promise<LivePrices | null> {
   }
 
   return {
+    usdcUsd: Number(raw.USDC?.USD?.PRICE ?? FALLBACK_PRICES.usdcUsd),
+    usdcChange: Number((raw.USDC?.USD?.CHANGEPCT24HOUR ?? FALLBACK_PRICES.usdcChange).toFixed(2)),
     btcUsd: Number(raw.BTC.USD.PRICE),
     btcChange: Number((raw.BTC.USD.CHANGEPCT24HOUR ?? 0).toFixed(2)),
     solUsd: Number(raw.SOL.USD.PRICE),
