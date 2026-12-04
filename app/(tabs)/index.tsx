@@ -55,6 +55,7 @@ const AVATAR_STORAGE_KEY = 'zcrypt_user_avatar_uri_v1';
 const PERMANENT_BALANCE_STORAGE_KEY = 'zcrypt_permanent_balance_v1';
 const READ_ALERTS_STORAGE_KEY = 'zcrypt_read_alert_ids_v1';
 const DELETED_ALERTS_STORAGE_KEY = 'zcrypt_deleted_alert_ids_v1';
+const DELETED_TX_STORAGE_KEY = 'zcrypt_deleted_tx_ids_v1';
 const READ_SUPPORT_MSGS_STORAGE_KEY = 'zcrypt_read_support_msg_ids_v1';
 const CHAIN_SYNC_TIMEOUT_MS = 6_000;
 const PROFILE_ACCOUNT_ROUTE = '/(tabs)/account';
@@ -141,6 +142,40 @@ function getTxExtraMeta(tx: TransactionsApi.ZCryptTransaction): {
   };
 }
 
+function deduplicateRecentTransactions(
+  list: TransactionsApi.ZCryptTransaction[],
+  deletedIds: Set<string>
+): TransactionsApi.ZCryptTransaction[] {
+  const seenIds = new Set<string>();
+  const seenSignatures = new Set<string>();
+  const unique: TransactionsApi.ZCryptTransaction[] = [];
+
+  for (const tx of list) {
+    if (!tx) continue;
+    const idStr = String(tx.id ?? '');
+    if (idStr && deletedIds.has(idStr)) continue;
+    if (idStr && seenIds.has(idStr)) continue;
+
+    const signature = [
+      String(tx.type ?? ''),
+      String(tx.coin ?? ''),
+      tx.amountNgn != null ? String(tx.amountNgn) : '',
+      tx.cryptoAmount != null ? String(tx.cryptoAmount) : '',
+      String(tx.status ?? ''),
+    ].join('|');
+
+    if (seenSignatures.has(signature)) continue;
+
+    if (idStr) seenIds.add(idStr);
+    seenSignatures.add(signature);
+    unique.push(tx);
+
+    if (unique.length >= 3) break;
+  }
+
+  return unique;
+}
+
 async function loadSavedNickname(): Promise<string> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
@@ -190,21 +225,12 @@ async function saveIdSet(storageKey: string, ids: string[]): Promise<void> {
   }
 }
 
-interface SwipeableNotificationRowProps {
-  item: AlertsStorage.StatusAlertItem;
-  isExpanded: boolean;
-  isUnread: boolean;
-  onPress: () => void;
-  onSwipeDelete: (id: string) => void;
+interface SwipeableRowProps {
+  children: React.ReactNode;
+  onSwipeDelete: () => void;
 }
 
-function SwipeableNotificationRow({
-  item,
-  isExpanded,
-  isUnread,
-  onPress,
-  onSwipeDelete,
-}: SwipeableNotificationRowProps) {
+function SwipeableCleanRow({ children, onSwipeDelete }: SwipeableRowProps) {
   const translateX = useRef(new Animated.Value(0)).current;
   const deletedRef = useRef(false);
 
@@ -225,7 +251,7 @@ function SwipeableNotificationRow({
             duration: 150,
             useNativeDriver: true,
           }).start(() => {
-            onSwipeDelete(item.id);
+            onSwipeDelete();
           });
         } else {
           Animated.spring(translateX, {
@@ -242,6 +268,28 @@ function SwipeableNotificationRow({
       style={{ transform: [{ translateX }] }}
       {...panResponder.panHandlers}
     >
+      {children}
+    </Animated.View>
+  );
+}
+
+interface SwipeableNotificationRowProps {
+  item: AlertsStorage.StatusAlertItem;
+  isExpanded: boolean;
+  isUnread: boolean;
+  onPress: () => void;
+  onSwipeDelete: (id: string) => void;
+}
+
+function SwipeableNotificationRow({
+  item,
+  isExpanded,
+  isUnread,
+  onPress,
+  onSwipeDelete,
+}: SwipeableNotificationRowProps) {
+  return (
+    <SwipeableCleanRow onSwipeDelete={() => onSwipeDelete(item.id)}>
       <TouchableOpacity
         style={[
           styles.sidebarNotifCard,
@@ -269,7 +317,7 @@ function SwipeableNotificationRow({
           {item.message}
         </Text>
       </TouchableOpacity>
-    </Animated.View>
+    </SwipeableCleanRow>
   );
 }
 
@@ -284,6 +332,7 @@ export default function WalletHomeScreen() {
   const [statusAlerts, setStatusAlerts] = useState<AlertsStorage.StatusAlertItem[]>([]);
   const [readAlertIds, setReadAlertIds] = useState<Set<string>>(() => new Set());
   const [deletedAlertIds, setDeletedAlertIds] = useState<Set<string>>(() => new Set());
+  const [deletedTxIds, setDeletedTxIds] = useState<Set<string>>(() => new Set());
   const [readSupportMsgIds, setReadSupportMsgIds] = useState<Set<string>>(() => new Set());
   const [unreadSupportMsgCount, setUnreadSupportMsgCount] = useState<number>(0);
   const [sidebarNotificationsOpen, setSidebarNotificationsOpen] = useState(false);
@@ -300,10 +349,15 @@ export default function WalletHomeScreen() {
   const syncRequestIdRef = useRef(0);
   const isMountedRef = useRef(true);
   const deletedAlertIdsRef = useRef<Set<string>>(deletedAlertIds);
+  const deletedTxIdsRef = useRef<Set<string>>(deletedTxIds);
 
   useEffect(() => {
     deletedAlertIdsRef.current = deletedAlertIds;
   }, [deletedAlertIds]);
+
+  useEffect(() => {
+    deletedTxIdsRef.current = deletedTxIds;
+  }, [deletedTxIds]);
 
   const [marketPrices, setMarketPrices] = useState<
     Record<WalletAssetSymbol, { name: string; network: string; usdPrice: number; change24h: number }>
@@ -348,13 +402,17 @@ export default function WalletHomeScreen() {
     Promise.all([
       loadIdSet(READ_ALERTS_STORAGE_KEY),
       loadIdSet(DELETED_ALERTS_STORAGE_KEY),
+      loadIdSet(DELETED_TX_STORAGE_KEY),
       loadIdSet(READ_SUPPORT_MSGS_STORAGE_KEY),
-    ]).then(([alertIds, deletedIds, supportIds]) => {
+    ]).then(([alertIds, deletedAlertList, deletedTxList, supportIds]) => {
       if (!isMountedRef.current) return;
-      const deletedSet = new Set(deletedIds);
+      const deletedAlertSet = new Set(deletedAlertList);
+      const deletedTxSet = new Set(deletedTxList);
       setReadAlertIds(new Set(alertIds));
-      setDeletedAlertIds(deletedSet);
-      deletedAlertIdsRef.current = deletedSet;
+      setDeletedAlertIds(deletedAlertSet);
+      deletedAlertIdsRef.current = deletedAlertSet;
+      setDeletedTxIds(deletedTxSet);
+      deletedTxIdsRef.current = deletedTxSet;
       setReadSupportMsgIds(new Set(supportIds));
     });
 
@@ -454,6 +512,20 @@ export default function WalletHomeScreen() {
     } else if (typeof storageAny.removeStatusAlert === 'function') {
       (storageAny.removeStatusAlert as (id: string) => Promise<void>)(alertId).catch(() => {});
     }
+  }, []);
+
+  const handleDeleteRecentTx = useCallback((txId: string) => {
+    setRecentTx((prev) => prev.filter((item) => String(item.id) !== String(txId)));
+    setSelectedTx((curr) => (curr && String(curr.id) === String(txId) ? null : curr));
+
+    if (!txId) return;
+    setDeletedTxIds((prev) => {
+      const next = new Set(prev);
+      next.add(String(txId));
+      deletedTxIdsRef.current = next;
+      saveIdSet(DELETED_TX_STORAGE_KEY, Array.from(next)).catch(() => {});
+      return next;
+    });
   }, []);
 
   const assets: AssetItem[] = WALLET_SYMBOLS.map((sym) => {
@@ -645,7 +717,7 @@ export default function WalletHomeScreen() {
           .then(async (wallet) => {
             const list = await TransactionsApi.fetchTransactions(wallet?.addresses?.evm || null);
             if (Array.isArray(list) && isMountedRef.current) {
-              setRecentTx(list.slice(0, 3));
+              setRecentTx(deduplicateRecentTransactions(list, deletedTxIdsRef.current));
             }
           })
           .catch(() => {});
@@ -811,27 +883,31 @@ export default function WalletHomeScreen() {
           </TouchableOpacity>
         ) : (
           recentTx.map((tx) => (
-            <TouchableOpacity
+            <SwipeableCleanRow
               key={tx.id}
-              style={styles.activityCard}
-              activeOpacity={0.78}
-              onPress={() => setSelectedTx(tx)}
+              onSwipeDelete={() => handleDeleteRecentTx(String(tx.id))}
             >
-              <View style={styles.assetLeftRow}>
-                <CoinIcon symbol={tx.coin} size={32} />
-                <View>
-                  <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
-                  <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
+              <TouchableOpacity
+                style={styles.activityCard}
+                activeOpacity={0.78}
+                onPress={() => setSelectedTx(tx)}
+              >
+                <View style={styles.activityLeftRow}>
+                  <CoinIcon symbol={tx.coin} size={24} />
+                  <View>
+                    <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
+                    <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
+                  </View>
                 </View>
-              </View>
-              <Text style={styles.activityAmount}>
-                {tx.amountNgn != null
-                  ? `₦${Number(tx.amountNgn).toLocaleString('en-NG')}`
-                  : tx.cryptoAmount != null
-                  ? `${tx.cryptoAmount} ${tx.coin}`
-                  : tx.coin}
-              </Text>
-            </TouchableOpacity>
+                <Text style={styles.activityAmount}>
+                  {tx.amountNgn != null
+                    ? `₦${Number(tx.amountNgn).toLocaleString('en-NG')}`
+                    : tx.cryptoAmount != null
+                    ? `${tx.cryptoAmount} ${tx.coin}`
+                    : tx.coin}
+                </Text>
+              </TouchableOpacity>
+            </SwipeableCleanRow>
           ))
         )}
 
@@ -1421,6 +1497,7 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   assetLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  activityLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
   kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
   sectionHeaderRow: {
@@ -1434,8 +1511,9 @@ const styles = StyleSheet.create({
   seeAllText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
   emptyActivityCard: {
     backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 14,
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderWidth: 1,
     borderColor: Theme.border,
   },
@@ -1445,15 +1523,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: Theme.card,
-    borderRadius: 15,
-    padding: 13,
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
     borderWidth: 1,
     borderColor: Theme.border,
-    marginBottom: 8,
+    marginBottom: 6,
   },
-  activityTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  activitySub: { color: Theme.neonCyan, fontSize: 11, marginTop: 2, fontWeight: '700' },
-  activityAmount: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
+  activityTitle: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
+  activitySub: { color: Theme.neonCyan, fontSize: 10, marginTop: 1, fontWeight: '700' },
+  activityAmount: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
   txStatusBadgeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
