@@ -1,148 +1,325 @@
 import * as MarketApi from './marketApi';
 
-export type SupportedSymbol = 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB';
+export type MarketSymbol = 'BTC' | 'ETH' | 'SOL' | 'TON' | 'BNB' | 'USDC' | 'USDT';
 
 export interface SyncedMarketToken {
-  symbol: SupportedSymbol;
+  id: string;
+  symbol: MarketSymbol;
   name: string;
   network: string;
   usdPrice: number;
   change24h: number;
+  high24h: number;
+  low24h: number;
+  sparkline: number[];
   balance: number;
 }
 
-type Listener = (state: {
+export interface MarketSyncSnapshot {
   tokens: SyncedMarketToken[];
-  ngnPerUsd: number;
+  ngnRate: number;
   isLive: boolean;
-  source: string;
-  lastUpdated: number;
   isSyncing: boolean;
-}) => void;
+  lastUpdated: number;
+}
+
+type Listener = (snapshot: MarketSyncSnapshot) => void;
 
 const DEFAULT_TOKENS: SyncedMarketToken[] = [
-  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 1.0, change24h: 0.01, balance: 0 },
-  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0, change24h: 0.0, balance: 0 },
-  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 92400, change24h: 2.4, balance: 0 },
-  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 215.2, change24h: 4.8, balance: 0 },
-  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 645.0, change24h: 1.2, balance: 0 },
+  {
+    id: 'bitcoin',
+    symbol: 'BTC',
+    name: 'Bitcoin',
+    network: 'Bitcoin Native',
+    usdPrice: 92450,
+    change24h: 2.45,
+    high24h: 93200,
+    low24h: 90100,
+    sparkline: [89400, 90100, 89850, 90900, 91500, 91200, 92100, 92450],
+    balance: 0,
+  },
+  {
+    id: 'ethereum',
+    symbol: 'ETH',
+    name: 'Ethereum',
+    network: 'Ethereum Mainnet',
+    usdPrice: 3260,
+    change24h: 1.82,
+    high24h: 3310,
+    low24h: 3180,
+    sparkline: [3150, 3190, 3175, 3210, 3240, 3220, 3255, 3260],
+    balance: 0,
+  },
+  {
+    id: 'solana',
+    symbol: 'SOL',
+    name: 'Solana',
+    network: 'Solana Mainnet',
+    usdPrice: 215.2,
+    change24h: 4.8,
+    high24h: 219.0,
+    low24h: 205.4,
+    sparkline: [204, 206.5, 205.8, 209.1, 211.4, 212.8, 214.0, 215.2],
+    balance: 0,
+  },
+  {
+    id: 'the-open-network',
+    symbol: 'TON',
+    name: 'Toncoin',
+    network: 'TON Mainnet',
+    usdPrice: 5.42,
+    change24h: -1.14,
+    high24h: 5.58,
+    low24h: 5.35,
+    sparkline: [5.56, 5.52, 5.54, 5.49, 5.46, 5.48, 5.44, 5.42],
+    balance: 0,
+  },
+  {
+    id: 'binancecoin',
+    symbol: 'BNB',
+    name: 'BNB',
+    network: 'BNB Smart Chain',
+    usdPrice: 645.0,
+    change24h: 1.2,
+    high24h: 651.0,
+    low24h: 632.0,
+    sparkline: [631, 634, 633, 637, 640, 641, 643, 645],
+    balance: 0,
+  },
+  {
+    id: 'usd-coin',
+    symbol: 'USDC',
+    name: 'USD Coin',
+    network: 'BNB / Base / SOL',
+    usdPrice: 1.0,
+    change24h: 0.01,
+    high24h: 1.001,
+    low24h: 0.999,
+    sparkline: [1.0, 1.0002, 0.9998, 1.0001, 1.0, 0.9999, 1.0001, 1.0],
+    balance: 0,
+  },
+  {
+    id: 'tether',
+    symbol: 'USDT',
+    name: 'Tether USD',
+    network: 'BNB / Tron / SOL',
+    usdPrice: 1.0,
+    change24h: 0.0,
+    high24h: 1.001,
+    low24h: 0.999,
+    sparkline: [1.0, 0.9999, 1.0001, 1.0, 1.0001, 0.9999, 1.0, 1.0],
+    balance: 0,
+  },
 ];
 
 class MarketSyncStore {
-  private tokens: SyncedMarketToken[] = DEFAULT_TOKENS.map((t) => ({ ...t }));
-  private ngnPerUsd = 1620;
+  private tokens: SyncedMarketToken[] = DEFAULT_TOKENS.map((t) => ({
+    ...t,
+    sparkline: [...t.sparkline],
+  }));
+  private ngnRate = 1620;
   private isLive = false;
-  private source = 'Cached Baseline';
-  private lastUpdated = 0;
   private isSyncing = false;
+  private lastUpdated = 0;
   private listeners = new Set<Listener>();
-  private inflight: Promise<void> | null = null;
+  private inflight: Promise<MarketSyncSnapshot> | null = null;
+  private intervalHandle: ReturnType<typeof setInterval> | null = null;
 
-  subscribe(listener: Listener) {
+  subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     listener(this.getSnapshot());
+    this.ensureAutoRefresh();
+
     return () => {
       this.listeners.delete(listener);
+      if (this.listeners.size === 0 && this.intervalHandle) {
+        clearInterval(this.intervalHandle);
+        this.intervalHandle = null;
+      }
     };
   }
 
-  getSnapshot() {
+  getSnapshot(): MarketSyncSnapshot {
     return {
-      tokens: this.tokens.map((t) => ({ ...t })),
-      ngnPerUsd: this.ngnPerUsd,
+      tokens: this.tokens.map((t) => ({ ...t, sparkline: [...t.sparkline] })),
+      ngnRate: this.ngnRate,
       isLive: this.isLive,
-      source: this.source,
-      lastUpdated: this.lastUpdated,
       isSyncing: this.isSyncing,
+      lastUpdated: this.lastUpdated,
     };
   }
 
-  setUsdcBalance(usdcBalance: number) {
+  /**
+   * Enforces that ONLY USDC can ever carry a non-zero balance.
+   * All non-USDC tokens are strictly locked to balance = 0.
+   */
+  setUsdcBalance(usdcBalance: number): void {
     const safeUsdc =
-      Number.isFinite(usdcBalance) && usdcBalance > 0 ? Number(usdcBalance.toFixed(6)) : 0;
-    this.tokens = this.tokens.map((t) => ({
-      ...t,
-      balance: t.symbol === 'USDC' ? safeUsdc : 0,
+      typeof usdcBalance === 'number' && Number.isFinite(usdcBalance) && usdcBalance > 0
+        ? Number(usdcBalance.toFixed(6))
+        : 0;
+
+    this.tokens = this.tokens.map((item) => ({
+      ...item,
+      balance: item.symbol === 'USDC' ? safeUsdc : 0,
     }));
     this.emit();
   }
 
-  async syncNow(force = false): Promise<void> {
-    if (this.inflight && !force) return this.inflight;
+  private ensureAutoRefresh(): void {
+    if (this.intervalHandle) return;
+    this.intervalHandle = setInterval(() => {
+      this.syncNow(false).catch(() => {});
+    }, 30_000);
+  }
+
+  async syncNow(force = false): Promise<MarketSyncSnapshot> {
+    if (this.inflight && !force) {
+      return this.inflight;
+    }
 
     this.isSyncing = true;
     this.emit();
 
     this.inflight = (async () => {
       try {
-        if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
-          const live = await MarketApi.fetchLiveMarketPrices();
-          if (live) {
-            if (typeof live.ngnPerUsd === 'number' && live.ngnPerUsd > 0) {
-              this.ngnPerUsd = live.ngnPerUsd;
-            }
-            this.isLive = Boolean(live.isLive);
-            this.source = live.source || this.source;
+        const ids = DEFAULT_TOKENS.map((t) => t.id).join(',');
+        const [cgRes, fxRes, quickLive] = await Promise.all([
+          fetch(
+            `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}&sparkline=true&price_change_percentage=24h`
+          ).catch(() => null),
+          fetch('https://open.er-api.com/v6/latest/USD').catch(() => null),
+          typeof MarketApi.fetchLiveMarketPrices === 'function'
+            ? MarketApi.fetchLiveMarketPrices().catch(() => null)
+            : Promise.resolve(null),
+        ]);
 
+        if (fxRes && fxRes.ok) {
+          const fxJson = await fxRes.json().catch(() => null);
+          const rate = fxJson?.rates?.NGN;
+          if (typeof rate === 'number' && rate > 100) {
+            this.ngnRate = Math.round(rate);
+          }
+        } else if (quickLive && typeof quickLive.ngnPerUsd === 'number' && quickLive.ngnPerUsd > 100) {
+          this.ngnRate = Math.round(quickLive.ngnPerUsd);
+        }
+
+        let updatedFromCg = false;
+        if (cgRes && cgRes.ok) {
+          const rows = await cgRes.json().catch(() => null);
+          if (Array.isArray(rows) && rows.length > 0) {
             this.tokens = this.tokens.map((item) => {
-              if (item.symbol === 'USDC') {
-                return {
-                  ...item,
-                  usdPrice: live.usdcUsd > 0 ? live.usdcUsd : item.usdPrice,
-                  change24h: typeof live.usdcChange === 'number' ? live.usdcChange : item.change24h,
-                };
+              const match = rows.find((r: any) => r?.id === item.id);
+              if (!match) {
+                return { ...item, balance: item.symbol === 'USDC' ? item.balance : 0 };
               }
-              if (item.symbol === 'USDT') {
-                return {
-                  ...item,
-                  usdPrice: live.usdcUsd > 0 ? Number(live.usdcUsd.toFixed(4)) : 1.0,
-                  balance: 0,
-                };
-              }
-              if (item.symbol === 'BTC') {
-                return {
-                  ...item,
-                  usdPrice: live.btcUsd > 0 ? live.btcUsd : item.usdPrice,
-                  change24h: typeof live.btcChange === 'number' ? live.btcChange : item.change24h,
-                  balance: 0,
-                };
-              }
-              if (item.symbol === 'SOL') {
-                return {
-                  ...item,
-                  usdPrice: live.solUsd > 0 ? live.solUsd : item.usdPrice,
-                  change24h: typeof live.solChange === 'number' ? live.solChange : item.change24h,
-                  balance: 0,
-                };
-              }
-              if (item.symbol === 'BNB') {
-                return {
-                  ...item,
-                  usdPrice: live.bnbUsd > 0 ? live.bnbUsd : item.usdPrice,
-                  change24h: typeof live.bnbChange === 'number' ? live.bnbChange : item.change24h,
-                  balance: 0,
-                };
-              }
-              return { ...item, balance: 0 };
+
+              const rawSpark: number[] = Array.isArray(match?.sparkline_in_7d?.price)
+                ? match.sparkline_in_7d.price
+                : [];
+              const sampled =
+                rawSpark.length > 28
+                  ? rawSpark.filter((_, idx) => idx % Math.ceil(rawSpark.length / 28) === 0)
+                  : rawSpark;
+
+              const nextPrice =
+                typeof match.current_price === 'number' && match.current_price > 0
+                  ? match.current_price
+                  : item.usdPrice;
+              const nextChange =
+                typeof match.price_change_percentage_24h === 'number'
+                  ? Number(match.price_change_percentage_24h.toFixed(2))
+                  : item.change24h;
+
+              return {
+                ...item,
+                usdPrice: nextPrice,
+                change24h: nextChange,
+                high24h:
+                  typeof match.high_24h === 'number' && match.high_24h > 0
+                    ? match.high_24h
+                    : Math.max(item.high24h, nextPrice),
+                low24h:
+                  typeof match.low_24h === 'number' && match.low_24h > 0
+                    ? match.low_24h
+                    : Math.min(item.low24h, nextPrice),
+                sparkline: sampled.length >= 2 ? sampled : item.sparkline,
+                balance: item.symbol === 'USDC' ? item.balance : 0,
+              };
             });
+            this.isLive = true;
+            updatedFromCg = true;
           }
         }
+
+        if (!updatedFromCg && quickLive) {
+          this.tokens = this.tokens.map((item) => {
+            if (item.symbol === 'USDC') {
+              return {
+                ...item,
+                usdPrice: quickLive.usdcUsd > 0 ? quickLive.usdcUsd : item.usdPrice,
+                change24h:
+                  typeof quickLive.usdcChange === 'number'
+                    ? quickLive.usdcChange
+                    : item.change24h,
+              };
+            }
+            if (item.symbol === 'USDT') {
+              return {
+                ...item,
+                usdPrice: quickLive.usdcUsd > 0 ? Number(quickLive.usdcUsd.toFixed(4)) : 1.0,
+                balance: 0,
+              };
+            }
+            if (item.symbol === 'BTC') {
+              return {
+                ...item,
+                usdPrice: quickLive.btcUsd > 0 ? quickLive.btcUsd : item.usdPrice,
+                change24h:
+                  typeof quickLive.btcChange === 'number' ? quickLive.btcChange : item.change24h,
+                balance: 0,
+              };
+            }
+            if (item.symbol === 'SOL') {
+              return {
+                ...item,
+                usdPrice: quickLive.solUsd > 0 ? quickLive.solUsd : item.usdPrice,
+                change24h:
+                  typeof quickLive.solChange === 'number' ? quickLive.solChange : item.change24h,
+                balance: 0,
+              };
+            }
+            if (item.symbol === 'BNB') {
+              return {
+                ...item,
+                usdPrice: quickLive.bnbUsd > 0 ? quickLive.bnbUsd : item.usdPrice,
+                change24h:
+                  typeof quickLive.bnbChange === 'number' ? quickLive.bnbChange : item.change24h,
+                balance: 0,
+              };
+            }
+            return { ...item, balance: 0 };
+          });
+          this.isLive = Boolean(quickLive.isLive);
+        }
+
         this.lastUpdated = Date.now();
       } catch {
-        // Keep last synced figures
+        // Keep last synced state
       } finally {
         this.isSyncing = false;
         this.inflight = null;
         this.emit();
       }
+      return this.getSnapshot();
     })();
 
     return this.inflight;
   }
 
-  private emit() {
+  private emit(): void {
     const snap = this.getSnapshot();
-    this.listeners.forEach((fn) => fn(snap));
+    this.listeners.forEach((listener) => listener(snap));
   }
 }
 
