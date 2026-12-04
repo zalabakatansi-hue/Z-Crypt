@@ -20,6 +20,16 @@ export interface ZCryptTransaction {
   createdAt: string;
 }
 
+export interface BankTransferDetails {
+  reference: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  amountNgn: number;
+  expiresAt: string;
+  status: string;
+}
+
 async function readLocalTransactions(): Promise<ZCryptTransaction[]> {
   try {
     const raw = await SecureStore.getItemAsync(LOCAL_TX_KEY);
@@ -121,4 +131,196 @@ export async function recordTransaction(
   } catch {
     return fallbackTx;
   }
+}
+
+// --- BUY CRYPTO (BANK TRANSFER & CARD) ---
+
+export async function startBankTransferBuy(params: {
+  email?: string;
+  amountNgn: number;
+  coin: string;
+  cryptoAmount: number;
+  usdValue?: number | null;
+  walletAddress?: string | null;
+}): Promise<BankTransferDetails> {
+  const res = await fetch(`${API_BASE}/api/buy/bank-transfer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok || !data?.transfer) {
+    throw new Error(data?.error || 'Failed to generate Nigerian bank transfer details.');
+  }
+
+  const transfer: BankTransferDetails = data.transfer;
+  await recordTransaction({
+    id: transfer.reference,
+    type: 'BUY_CRYPTO',
+    status: 'pending_payment',
+    coin: params.coin,
+    cryptoAmount: params.cryptoAmount,
+    amountNgn: params.amountNgn,
+    usdValue: params.usdValue ?? null,
+    bankName: transfer.bankName,
+    accountNumber: transfer.accountNumber,
+    accountName: transfer.accountName,
+    walletAddress: params.walletAddress ?? null,
+  });
+
+  return transfer;
+}
+
+export async function startCardBuyCheckout(params: {
+  email?: string;
+  amountNgn: number;
+  coin: string;
+  cryptoAmount: number;
+  usdValue?: number | null;
+  walletAddress?: string | null;
+}): Promise<{ reference: string; authorizationUrl: string }> {
+  const res = await fetch(`${API_BASE}/api/buy/card`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok || !data?.authorizationUrl) {
+    throw new Error(data?.error || 'Failed to start card payment.');
+  }
+
+  await recordTransaction({
+    id: data.reference,
+    type: 'BUY_CRYPTO',
+    status: 'pending_payment',
+    coin: params.coin,
+    cryptoAmount: params.cryptoAmount,
+    amountNgn: params.amountNgn,
+    usdValue: params.usdValue ?? null,
+    counterparty: 'Paystack Card',
+    walletAddress: params.walletAddress ?? null,
+  });
+
+  return {
+    reference: data.reference,
+    authorizationUrl: data.authorizationUrl,
+  };
+}
+
+export async function confirmBuyPayment(params: {
+  reference: string;
+  coin: string;
+  cryptoAmount: number;
+  amountNgn: number;
+  usdValue?: number | null;
+  walletAddress?: string | null;
+}): Promise<{ paid: boolean; status: string; gatewayResponse?: string }> {
+  const res = await fetch(
+    `${API_BASE}/api/buy/verify/${encodeURIComponent(params.reference)}`
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Could not verify payment status.');
+  }
+
+  if (data.paid) {
+    await recordTransaction({
+      id: params.reference,
+      type: 'BUY_CRYPTO',
+      status: 'completed',
+      coin: params.coin,
+      cryptoAmount: params.cryptoAmount,
+      amountNgn: params.amountNgn,
+      usdValue: params.usdValue ?? null,
+      walletAddress: params.walletAddress ?? null,
+    });
+  }
+
+  return {
+    paid: Boolean(data.paid),
+    status: data.status || 'pending',
+    gatewayResponse: data.gatewayResponse,
+  };
+}
+
+// --- SELL / OFF-RAMP (RESOLVE BANK & RELEASE NGN) ---
+
+export async function resolveNigerianBankAccount(
+  accountNumber: string,
+  bankCode: string
+): Promise<string> {
+  const url = `${API_BASE}/api/banks/resolve?account_number=${encodeURIComponent(
+    accountNumber
+  )}&bank_code=${encodeURIComponent(bankCode)}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok || !data?.account_name) {
+    throw new Error(data?.error || 'Could not resolve bank account name.');
+  }
+  return data.account_name;
+}
+
+export async function releaseOfframpNgnPayout(params: {
+  coin: string;
+  cryptoAmount: number;
+  amountNgn: number;
+  usdValue?: number | null;
+  bankName: string;
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+  walletAddress?: string | null;
+  txHash?: string | null;
+}): Promise<ZCryptTransaction> {
+  const res = await fetch(`${API_BASE}/api/offramp/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || 'Failed to initiate NGN payout.');
+  }
+
+  const order = data.order;
+  const txStatus =
+    order.status === 'success' || order.status === 'completed'
+      ? 'completed'
+      : 'processing';
+
+  const saved = await recordTransaction({
+    id: order.id,
+    type: 'SELL_CRYPTO',
+    status: txStatus,
+    coin: params.coin,
+    cryptoAmount: params.cryptoAmount,
+    amountNgn: params.amountNgn,
+    usdValue: params.usdValue ?? null,
+    bankName: params.bankName,
+    accountNumber: params.accountNumber,
+    accountName: params.accountName,
+    counterparty: `${params.bankName} • ${params.accountNumber}`,
+    txHash: params.txHash ?? null,
+    walletAddress: params.walletAddress ?? null,
+    createdAt:
+      typeof order.createdAt === 'string'
+        ? order.createdAt
+        : new Date().toISOString(),
+  });
+
+  return (
+    saved || {
+      id: order.id,
+      type: 'SELL_CRYPTO',
+      status: txStatus,
+      coin: params.coin,
+      cryptoAmount: params.cryptoAmount,
+      amountNgn: params.amountNgn,
+      bankName: params.bankName,
+      accountNumber: params.accountNumber,
+      accountName: params.accountName,
+      walletAddress: params.walletAddress ?? null,
+      createdAt: new Date().toISOString(),
+    }
+  );
 }
