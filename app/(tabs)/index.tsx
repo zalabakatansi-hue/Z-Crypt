@@ -77,14 +77,10 @@ interface AssetItem {
 
 const WALLET_SYMBOLS: WalletAssetSymbol[] = ['USDC', 'USDT', 'BTC', 'SOL', 'BNB'];
 
-function formatPortfolioTitle(rawName: string, chainLive: boolean): string {
+function formatPortfolioTitle(rawName: string): string {
   const cleaned = rawName.trim().toUpperCase();
-  const base = cleaned
-    ? cleaned.endsWith('S')
-      ? `${cleaned}’ PORTFOLIO`
-      : `${cleaned}’S PORTFOLIO`
-    : 'PORTFOLIO';
-  return chainLive ? `${base} • ON-CHAIN SYNCED` : base;
+  if (!cleaned) return 'PORTFOLIO';
+  return cleaned.endsWith('S') ? `${cleaned}’ PORTFOLIO` : `${cleaned}’S PORTFOLIO`;
 }
 
 function formatTxLabel(tx: TransactionsApi.ZCryptTransaction): string {
@@ -97,6 +93,16 @@ function formatTxStatus(status?: string): string {
   if (!status) return 'Completed';
   if (status === 'pending_payment') return 'Pending Payment';
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatTxAmount(tx: TransactionsApi.ZCryptTransaction): string {
+  if (tx.amountNgn != null) {
+    return `₦${Number(tx.amountNgn).toLocaleString('en-NG')}`;
+  }
+  if (tx.cryptoAmount != null) {
+    return `${tx.cryptoAmount} ${tx.coin}`;
+  }
+  return tx.coin;
 }
 
 function formatCreatedAt(raw?: unknown): string {
@@ -157,7 +163,7 @@ function getTxIdentifier(tx: TransactionsApi.ZCryptTransaction): string {
   return rawId || getTxSignature(tx);
 }
 
-function deduplicateRecentTransactions(
+function filterUniqueNonDeletedTx(
   list: TransactionsApi.ZCryptTransaction[],
   deletedIds: Set<string>
 ): TransactionsApi.ZCryptTransaction[] {
@@ -176,8 +182,6 @@ function deduplicateRecentTransactions(
     seenIds.add(txKey);
     seenSignatures.add(signature);
     unique.push(tx);
-
-    if (unique.length >= 3) break;
   }
 
   return unique;
@@ -334,6 +338,7 @@ export default function WalletHomeScreen() {
   const [cryptoNickname, setCryptoNickname] = useState<string>('');
   const [avatarUri, setAvatarUri] = useState<string>('');
   const [isKycVerified, setIsKycVerified] = useState(false);
+  const [allTx, setAllTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [selectedTx, setSelectedTx] = useState<TransactionsApi.ZCryptTransaction | null>(null);
   const [statusAlerts, setStatusAlerts] = useState<AlertsStorage.StatusAlertItem[]>([]);
@@ -349,7 +354,6 @@ export default function WalletHomeScreen() {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [assetsModalVisible, setAssetsModalVisible] = useState(false);
   const [syncingChain, setSyncingChain] = useState(false);
-  const [chainLive, setChainLive] = useState(false);
   const [permanentBalance, setPermanentBalance] = useState<number>(PERMANENT_BALANCE_VALUE);
 
   const shownAlertIdsRef = useRef<Set<string>>(new Set());
@@ -561,9 +565,15 @@ export default function WalletHomeScreen() {
 
   const fundedAssets = assets.filter((item) => item.balance > 0);
   const activeDisplayName = cryptoNickname || ninDisplayName || '';
-  const portfolioHeading = formatPortfolioTitle(activeDisplayName, chainLive);
+  const portfolioHeading = formatPortfolioTitle(activeDisplayName);
   const drawerAvatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
   const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
+
+  const selectedAssetRecentTx = selectedAsset
+    ? allTx
+        .filter((tx) => String(tx.coin || '').toUpperCase() === selectedAsset.symbol)
+        .slice(0, 3)
+    : [];
 
   const syncOnChainBalances = useCallback(
     async (walletObj?: PasskeyWallet.PasskeyWalletAccount | null) => {
@@ -589,16 +599,12 @@ export default function WalletHomeScreen() {
           timeoutHandle = setTimeout(() => resolve(null), CHAIN_SYNC_TIMEOUT_MS);
         });
 
-        const chain = await Promise.race([
+        await Promise.race([
           ChainBalances.fetchOnChainBalances(activeWallet.addresses),
           timeoutPromise,
         ]);
 
         if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
-
-        if (chain) {
-          setChainLive(Boolean(chain.isLive));
-        }
         await enforceZeroBalance();
       } catch {
         await enforceZeroBalance();
@@ -747,7 +753,9 @@ export default function WalletHomeScreen() {
             }
             const list = await TransactionsApi.fetchTransactions(wallet?.addresses?.evm || null);
             if (Array.isArray(list) && isMountedRef.current) {
-              setRecentTx(deduplicateRecentTransactions(list, mergedDeleted));
+              const uniqueNonDeleted = filterUniqueNonDeletedTx(list, mergedDeleted);
+              setAllTx(uniqueNonDeleted);
+              setRecentTx(uniqueNonDeleted.slice(0, 3));
             }
           })
           .catch(() => {});
@@ -895,53 +903,43 @@ export default function WalletHomeScreen() {
           </TouchableOpacity>
         )}
 
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.rowGap}>
-            <History size={15} color={Theme.textSecondary} />
-            <Text style={styles.sectionTitle}>RECENT ACTIVITY</Text>
-          </View>
-          <TouchableOpacity onPress={() => router.push('/transactions')}>
-            <Text style={styles.seeAllText}>See All</Text>
-          </TouchableOpacity>
-        </View>
-
-        {recentTx.length === 0 ? (
-          <TouchableOpacity style={styles.emptyActivityCard} onPress={() => router.push('/transactions')}>
-            <Text style={styles.emptyActivityText}>
-              No recent orders yet. Buy or sell crypto to track live activity.
-            </Text>
-          </TouchableOpacity>
-        ) : (
-          recentTx.map((tx) => (
-            <SwipeableCleanRow
-              key={getTxIdentifier(tx)}
-              onSwipeDelete={() => handleDeleteRecentTx(tx)}
-            >
-              <TouchableOpacity
-                style={styles.activityCard}
-                activeOpacity={0.78}
-                onPress={() => setSelectedTx(tx)}
-              >
-                <View style={styles.activityLeftRow}>
-                  <CoinIcon symbol={tx.coin} size={24} />
-                  <View>
-                    <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
-                    <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
-                  </View>
-                </View>
-                <Text style={styles.activityAmount}>
-                  {tx.amountNgn != null
-                    ? `₦${Number(tx.amountNgn).toLocaleString('en-NG')}`
-                    : tx.cryptoAmount != null
-                    ? `${tx.cryptoAmount} ${tx.coin}`
-                    : tx.coin}
-                </Text>
+        {recentTx.length > 0 && (
+          <>
+            <View style={styles.sectionHeaderRow}>
+              <View style={styles.rowGap}>
+                <History size={15} color={Theme.textSecondary} />
+                <Text style={styles.sectionTitle}>RECENT ACTIVITY</Text>
+              </View>
+              <TouchableOpacity onPress={() => router.push('/transactions')}>
+                <Text style={styles.seeAllText}>See All</Text>
               </TouchableOpacity>
-            </SwipeableCleanRow>
-          ))
+            </View>
+
+            {recentTx.map((tx) => (
+              <SwipeableCleanRow
+                key={getTxIdentifier(tx)}
+                onSwipeDelete={() => handleDeleteRecentTx(tx)}
+              >
+                <TouchableOpacity
+                  style={styles.activityCard}
+                  activeOpacity={0.78}
+                  onPress={() => setSelectedTx(tx)}
+                >
+                  <View style={styles.activityLeftRow}>
+                    <CoinIcon symbol={tx.coin} size={24} />
+                    <View>
+                      <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
+                      <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.activityAmount}>{formatTxAmount(tx)}</Text>
+                </TouchableOpacity>
+              </SwipeableCleanRow>
+            ))}
+          </>
         )}
 
-        <View style={[styles.sectionHeader, { marginTop: 14 }]}>
+        <View style={[styles.sectionHeader, { marginTop: recentTx.length > 0 ? 14 : 4 }]}>
           <Wallet size={15} color={Theme.textSecondary} />
           <Text style={styles.sectionTitle}>MULTI-CHAIN BALANCES (TAP AN ASSET)</Text>
         </View>
@@ -1133,6 +1131,17 @@ export default function WalletHomeScreen() {
                 <View style={styles.rowGap}>
                   <ShieldCheck size={18} color={Theme.neonGreen} />
                   <Text style={styles.drawerItemText}>KYC (NIN Verification)</Text>
+                </View>
+                <ChevronRight size={16} color={Theme.textSecondary} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.drawerItem}
+                onPress={() => handleDrawerNavigate('/transactions')}
+              >
+                <View style={styles.rowGap}>
+                  <History size={18} color={Theme.neonCyan} />
+                  <Text style={styles.drawerItemText}>Transaction History</Text>
                 </View>
                 <ChevronRight size={16} color={Theme.textSecondary} />
               </TouchableOpacity>
@@ -1401,6 +1410,55 @@ export default function WalletHomeScreen() {
                     <Text style={styles.secondaryBtnText}>Swap</Text>
                   </TouchableOpacity>
                 </View>
+
+                <View style={styles.assetModalHistorySection}>
+                  <View style={styles.assetModalHistoryHeader}>
+                    <Text style={styles.assetModalHistoryTitle}>
+                      RECENT {selectedAsset.symbol} TRANSACTIONS
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setSelectedAsset(null);
+                        router.push('/transactions');
+                      }}
+                    >
+                      <Text style={styles.seeAllText}>Full History</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {selectedAssetRecentTx.length === 0 ? (
+                    <Text style={styles.assetModalEmptyTx}>
+                      No recent {selectedAsset.symbol} transactions yet.
+                    </Text>
+                  ) : (
+                    selectedAssetRecentTx.map((tx) => (
+                      <TouchableOpacity
+                        key={getTxIdentifier(tx)}
+                        style={styles.assetModalTxRow}
+                        onPress={() => {
+                          setSelectedAsset(null);
+                          setSelectedTx(tx);
+                        }}
+                      >
+                        <View>
+                          <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
+                          <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
+                        </View>
+                        <Text style={styles.activityAmount}>{formatTxAmount(tx)}</Text>
+                      </TouchableOpacity>
+                    ))
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.fullHistoryBtn}
+                    onPress={() => {
+                      setSelectedAsset(null);
+                      router.push('/transactions');
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>View Full Transaction History</Text>
+                  </TouchableOpacity>
+                </View>
               </>
             )}
           </View>
@@ -1539,15 +1597,6 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
   sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
   seeAllText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  emptyActivityCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  emptyActivityText: { color: Theme.textSecondary, fontSize: 12 },
   activityCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1746,5 +1795,50 @@ const styles = StyleSheet.create({
   modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 8 },
   modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
   modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
-  modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 20, marginBottom: 10 },
+  modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18, marginBottom: 14 },
+  assetModalHistorySection: {
+    borderTopWidth: 1,
+    borderTopColor: Theme.border,
+    paddingTop: 14,
+    marginBottom: 6,
+  },
+  assetModalHistoryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  assetModalHistoryTitle: {
+    color: Theme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  assetModalEmptyTx: {
+    color: Theme.textSecondary,
+    fontSize: 12,
+    paddingVertical: 6,
+  },
+  assetModalTxRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 11,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    marginBottom: 6,
+  },
+  fullHistoryBtn: {
+    marginTop: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Theme.cardElevated,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    paddingVertical: 11,
+    borderRadius: 13,
+  },
 });
