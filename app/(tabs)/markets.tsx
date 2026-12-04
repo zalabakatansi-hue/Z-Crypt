@@ -18,167 +18,42 @@ import {
   Landmark,
   ArrowLeftRight,
 } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
 import { CoinIcon } from '../../components/CoinIcon';
 import { SparklineChart } from '../../components/SparklineChart';
-
-type MarketSymbol = 'BTC' | 'ETH' | 'SOL' | 'TON' | 'BNB' | 'USDC' | 'USDT';
-
-interface MarketToken {
-  id: string;
-  symbol: MarketSymbol;
-  name: string;
-  usdPrice: number;
-  change24h: number;
-  high24h: number;
-  low24h: number;
-  sparkline: number[];
-}
-
-const DEFAULT_TOKENS: MarketToken[] = [
-  {
-    id: 'bitcoin',
-    symbol: 'BTC',
-    name: 'Bitcoin',
-    usdPrice: 92450,
-    change24h: 2.45,
-    high24h: 93200,
-    low24h: 90100,
-    sparkline: [89400, 90100, 89850, 90900, 91500, 91200, 92100, 92450],
-  },
-  {
-    id: 'ethereum',
-    symbol: 'ETH',
-    name: 'Ethereum',
-    usdPrice: 3260,
-    change24h: 1.82,
-    high24h: 3310,
-    low24h: 3180,
-    sparkline: [3150, 3190, 3175, 3210, 3240, 3220, 3255, 3260],
-  },
-  {
-    id: 'solana',
-    symbol: 'SOL',
-    name: 'Solana',
-    usdPrice: 186.4,
-    change24h: 4.18,
-    high24h: 189.0,
-    low24h: 177.5,
-    sparkline: [176, 178.5, 177.2, 180.4, 182.9, 184.1, 185.7, 186.4],
-  },
-  {
-    id: 'the-open-network',
-    symbol: 'TON',
-    name: 'Toncoin',
-    usdPrice: 5.42,
-    change24h: -1.14,
-    high24h: 5.58,
-    low24h: 5.35,
-    sparkline: [5.56, 5.52, 5.54, 5.49, 5.46, 5.48, 5.44, 5.42],
-  },
-  {
-    id: 'binancecoin',
-    symbol: 'BNB',
-    name: 'BNB',
-    usdPrice: 642.0,
-    change24h: 1.35,
-    high24h: 648.5,
-    low24h: 631.0,
-    sparkline: [630, 633, 631.5, 636, 639, 638, 641, 642],
-  },
-  {
-    id: 'usd-coin',
-    symbol: 'USDC',
-    name: 'USD Coin',
-    usdPrice: 1.0,
-    change24h: 0.01,
-    high24h: 1.001,
-    low24h: 0.999,
-    sparkline: [1.0, 1.0002, 0.9998, 1.0001, 1.0, 0.9999, 1.0001, 1.0],
-  },
-  {
-    id: 'tether',
-    symbol: 'USDT',
-    name: 'Tether USD',
-    usdPrice: 1.0,
-    change24h: 0.0,
-    high24h: 1.001,
-    low24h: 0.999,
-    sparkline: [1.0, 0.9999, 1.0001, 1.0, 1.0001, 0.9999, 1.0, 1.0],
-  },
-];
+import { marketSync, SyncedMarketToken } from '../../services/marketSync';
 
 export default function MarketsScreen() {
   const router = useRouter();
-  const [tokens, setTokens] = useState<MarketToken[]>(DEFAULT_TOKENS);
-  const [ngnRate, setNgnRate] = useState<number>(1580);
-  const [refreshing, setRefreshing] = useState(false);
-  const [isLive, setIsLive] = useState(false);
-  const [selectedToken, setSelectedToken] = useState<MarketToken | null>(null);
-
-  const loadLiveCharts = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const ids = DEFAULT_TOKENS.map((t) => t.id).join(',');
-      const [cgRes, fxRes] = await Promise.all([
-        fetch(
-          `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}&sparkline=true&price_change_percentage=24h`
-        ),
-        fetch('https://open.er-api.com/v6/latest/USD').catch(() => null),
-      ]);
-
-      if (fxRes && fxRes.ok) {
-        const fxJson = await fxRes.json();
-        const rate = fxJson?.rates?.NGN;
-        if (typeof rate === 'number' && rate > 100) {
-          setNgnRate(Math.round(rate));
-        }
-      }
-
-      if (cgRes.ok) {
-        const rows = await cgRes.json();
-        if (Array.isArray(rows) && rows.length > 0) {
-          setTokens((prev) =>
-            prev.map((item) => {
-              const match = rows.find((r: any) => r.id === item.id);
-              if (!match) return item;
-              const rawSpark: number[] = match?.sparkline_in_7d?.price || [];
-              // Downsample 168 hourly points to ~28 points for crisp rendering
-              const sampled =
-                rawSpark.length > 28
-                  ? rawSpark.filter((_, idx) => idx % Math.ceil(rawSpark.length / 28) === 0)
-                  : rawSpark;
-
-              return {
-                ...item,
-                usdPrice:
-                  typeof match.current_price === 'number' ? match.current_price : item.usdPrice,
-                change24h:
-                  typeof match.price_change_percentage_24h === 'number'
-                    ? match.price_change_percentage_24h
-                    : item.change24h,
-                high24h: typeof match.high_24h === 'number' ? match.high_24h : item.high24h,
-                low24h: typeof match.low_24h === 'number' ? match.low_24h : item.low24h,
-                sparkline: sampled.length >= 2 ? sampled : item.sparkline,
-              };
-            })
-          );
-          setIsLive(true);
-        }
-      }
-    } catch {
-      // Retain cached/default chart data gracefully
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+  const initialSnap = marketSync.getSnapshot();
+  const [tokens, setTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
+  const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
+  const [refreshing, setRefreshing] = useState<boolean>(initialSnap.isSyncing);
+  const [isLive, setIsLive] = useState<boolean>(initialSnap.isLive);
+  const [selectedToken, setSelectedToken] = useState<SyncedMarketToken | null>(null);
 
   useEffect(() => {
-    loadLiveCharts();
-    const interval = setInterval(loadLiveCharts, 45_000);
-    return () => clearInterval(interval);
-  }, [loadLiveCharts]);
+    const unsubscribe = marketSync.subscribe((snap) => {
+      setTokens(snap.tokens);
+      setNgnRate(snap.ngnRate);
+      setIsLive(snap.isLive);
+      setRefreshing(snap.isSyncing);
+    });
+
+    marketSync.syncNow(false).catch(() => {});
+    return unsubscribe;
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      marketSync.syncNow(false).catch(() => {});
+    }, [])
+  );
+
+  const handleManualRefresh = useCallback(() => {
+    marketSync.syncNow(true).catch(() => {});
+  }, []);
 
   const formatUsd = (val: number) =>
     val >= 100
@@ -192,7 +67,7 @@ export default function MarketsScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={loadLiveCharts}
+            onRefresh={handleManualRefresh}
             tintColor={Theme.neonGreen}
           />
         }
@@ -208,7 +83,7 @@ export default function MarketsScreen() {
             </View>
           </View>
 
-          <TouchableOpacity style={styles.refreshBtn} onPress={loadLiveCharts}>
+          <TouchableOpacity style={styles.refreshBtn} onPress={handleManualRefresh}>
             <RefreshCw size={16} color={Theme.neonCyan} />
           </TouchableOpacity>
         </View>
@@ -216,13 +91,14 @@ export default function MarketsScreen() {
         {tokens.map((token) => {
           const isUp = token.change24h >= 0;
           const ngnPrice = token.usdPrice * ngnRate;
+          const displayBalance = token.symbol === 'USDC' ? token.balance : 0;
 
           return (
             <TouchableOpacity
               key={token.symbol}
               style={styles.marketCard}
               activeOpacity={0.78}
-              onPress={() => setSelectedToken(token)}
+              onPress={() => setSelectedToken({ ...token, balance: displayBalance })}
             >
               <View style={styles.leftCol}>
                 <CoinIcon symbol={token.symbol} size={38} />
@@ -290,7 +166,11 @@ export default function MarketsScreen() {
                       <Text style={styles.modalTitle}>
                         {selectedToken.name} ({selectedToken.symbol})
                       </Text>
-                      <Text style={styles.modalSub}>7-Day Live Trend • NGN & USD</Text>
+                      <Text style={styles.modalSub}>
+                        {selectedToken.symbol === 'USDC'
+                          ? `Balance: ${selectedToken.balance} USDC`
+                          : `Balance: 0 ${selectedToken.symbol} • 7D Live Trend`}
+                      </Text>
                     </View>
                   </View>
                   <TouchableOpacity onPress={() => setSelectedToken(null)}>
