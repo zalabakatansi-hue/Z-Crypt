@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
@@ -27,14 +26,13 @@ import {
   RefreshCw,
   Bell,
   Menu,
+  User,
   UserPlus,
   Headphones,
   HelpCircle,
   MessageSquarePlus,
   ChevronRight,
   Layers,
-  AtSign,
-  Pencil,
 } from 'lucide-react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -61,6 +59,16 @@ interface AssetItem {
   change24h: number;
 }
 
+function formatPortfolioTitle(rawName: string, chainLive: boolean): string {
+  const cleaned = rawName.trim().toUpperCase();
+  const base = cleaned
+    ? cleaned.endsWith('S')
+      ? `${cleaned}’ PORTFOLIO`
+      : `${cleaned}’S PORTFOLIO`
+    : 'PORTFOLIO';
+  return chainLive ? `${base} • ON-CHAIN SYNCED` : base;
+}
+
 async function loadSavedNickname(): Promise<string> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
@@ -71,23 +79,6 @@ async function loadSavedNickname(): Promise<string> {
     // Ignore storage read error
   }
   return '';
-}
-
-async function persistNickname(value: string): Promise<void> {
-  try {
-    const clean = value.trim();
-    if (!clean) {
-      if (typeof SecureStore.deleteItemAsync === 'function') {
-        await SecureStore.deleteItemAsync(NICKNAME_STORAGE_KEY);
-      }
-      return;
-    }
-    if (typeof SecureStore.setItemAsync === 'function') {
-      await SecureStore.setItemAsync(NICKNAME_STORAGE_KEY, clean);
-    }
-  } catch {
-    // Ignore storage write error
-  }
 }
 
 async function getStoredBalanceCredits(): Promise<Record<string, number>> {
@@ -109,8 +100,6 @@ export default function WalletHomeScreen() {
   const router = useRouter();
   const [ninDisplayName, setNinDisplayName] = useState<string>('');
   const [cryptoNickname, setCryptoNickname] = useState<string>('');
-  const [nicknameModalVisible, setNicknameModalVisible] = useState(false);
-  const [nicknameDraft, setNicknameDraft] = useState('');
   const [isKycVerified, setIsKycVerified] = useState(false);
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [activeBanner, setActiveBanner] = useState<AlertsStorage.StatusAlertItem | null>(null);
@@ -160,7 +149,8 @@ export default function WalletHomeScreen() {
   }, []);
 
   const fundedAssets = assets.filter((item) => Number(item.balance ?? 0) > 0);
-  const resolvedHeaderName = cryptoNickname || ninDisplayName || 'Set Nickname';
+  const activeDisplayName = cryptoNickname || ninDisplayName || '';
+  const portfolioHeading = formatPortfolioTitle(activeDisplayName, chainLive);
 
   const loadMarketData = useCallback(async () => {
     try {
@@ -329,19 +319,6 @@ export default function WalletHomeScreen() {
     }, [recomputeAssets])
   );
 
-  const openNicknameModal = () => {
-    setDrawerVisible(false);
-    setNicknameDraft(cryptoNickname);
-    setNicknameModalVisible(true);
-  };
-
-  const handleSaveNickname = async () => {
-    const cleaned = nicknameDraft.replace(/\s+/g, ' ').trim();
-    setCryptoNickname(cleaned);
-    setNicknameModalVisible(false);
-    await persistNickname(cleaned);
-  };
-
   const totalUsd = assets.reduce((sum, item) => sum + item.balance * item.usdPrice, 0);
 
   const handleDrawerNavigate = (route: string) => {
@@ -368,25 +345,13 @@ export default function WalletHomeScreen() {
             <Text style={styles.brandTitle}>Z-CRYPT</Text>
           </View>
 
-          <View style={styles.rightHeaderGroup}>
-            <TouchableOpacity
-              style={styles.namePill}
-              onPress={openNicknameModal}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.userNameText} numberOfLines={1}>
-                {resolvedHeaderName}
-              </Text>
-              <Pencil size={11} color={Theme.neonCyan} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.menuBtn}
-              onPress={() => setDrawerVisible(true)}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Menu size={20} color={Theme.textPrimary} />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            style={styles.menuBtn}
+            onPress={() => setDrawerVisible(true)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Menu size={20} color={Theme.textPrimary} />
+          </TouchableOpacity>
         </View>
 
         {activeBanner && (
@@ -417,9 +382,7 @@ export default function WalletHomeScreen() {
 
         <View style={styles.balanceCard}>
           <View style={styles.rowBetween}>
-            <Text style={styles.balanceLabel}>
-              PORTFOLIO {chainLive ? '• ON-CHAIN SYNCED' : ''}
-            </Text>
+            <Text style={styles.balanceLabel}>{portfolioHeading}</Text>
             <TouchableOpacity
               onPress={() => syncOnChainBalances()}
               disabled={syncingChain}
@@ -569,59 +532,6 @@ export default function WalletHomeScreen() {
       </ScrollView>
 
       <Modal
-        visible={nicknameModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setNicknameModalVisible(false)}
-      >
-        <View style={styles.centerModalBackdrop}>
-          <View style={styles.nicknameModalCard}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.modalTitle}>Your Crypto Nickname</Text>
-              <TouchableOpacity onPress={() => setNicknameModalVisible(false)}>
-                <X size={20} color={Theme.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.nicknameHelper}>
-              {ninDisplayName
-                ? `Verified NIN Name: ${ninDisplayName}. Set a custom crypto nickname below or leave blank to use your NIN name.`
-                : 'Create a custom crypto nickname for your Z-Crypt header, or complete NIN verification to display your verified name.'}
-            </Text>
-
-            <TextInput
-              style={styles.nicknameInput}
-              value={nicknameDraft}
-              onChangeText={setNicknameDraft}
-              placeholder="e.g. @satoshi_ng or CryptoKing"
-              placeholderTextColor={Theme.textSecondary}
-              maxLength={24}
-              autoCapitalize="none"
-            />
-
-            <View style={styles.nicknameActions}>
-              {Boolean(cryptoNickname) && (
-                <TouchableOpacity
-                  style={styles.secondaryBtn}
-                  onPress={async () => {
-                    setNicknameDraft('');
-                    setCryptoNickname('');
-                    setNicknameModalVisible(false);
-                    await persistNickname('');
-                  }}
-                >
-                  <Text style={styles.secondaryBtnText}>Clear</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity style={styles.actionBtn} onPress={handleSaveNickname}>
-                <Text style={styles.actionBtnText}>Save Nickname</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal
         visible={drawerVisible}
         transparent
         animationType="fade"
@@ -638,7 +548,7 @@ export default function WalletHomeScreen() {
                 />
                 <View style={{ maxWidth: 185 }}>
                   <Text style={styles.drawerTitle} numberOfLines={1}>
-                    {resolvedHeaderName}
+                    {activeDisplayName || 'Z-CRYPT'}
                   </Text>
                   <Text style={styles.drawerSub}>
                     {ninDisplayName ? `NIN: ${ninDisplayName}` : 'Z-Crypt Menu'}
@@ -650,10 +560,10 @@ export default function WalletHomeScreen() {
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity style={styles.drawerItem} onPress={openNicknameModal}>
+            <TouchableOpacity style={styles.drawerItem} onPress={() => handleDrawerNavigate('/profile')}>
               <View style={styles.rowGap}>
-                <AtSign size={18} color={Theme.neonCyan} />
-                <Text style={styles.drawerItemText}>Create / Edit Crypto Nickname</Text>
+                <User size={18} color={Theme.neonCyan} />
+                <Text style={styles.drawerItemText}>Profile</Text>
               </View>
               <ChevronRight size={16} color={Theme.textSecondary} />
             </TouchableOpacity>
@@ -907,29 +817,6 @@ const styles = StyleSheet.create({
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   brandLogo: { width: 26, height: 26, borderRadius: 6 },
   brandTitle: { color: Theme.textPrimary, fontSize: 19, fontWeight: '900', letterSpacing: 1 },
-  rightHeaderGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    maxWidth: '58%',
-  },
-  namePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  userNameText: {
-    color: Theme.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-    maxWidth: 115,
-  },
   menuBtn: {
     backgroundColor: Theme.card,
     borderWidth: 1,
@@ -1066,42 +953,6 @@ const styles = StyleSheet.create({
   assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
   assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
   assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
-  centerModalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  nicknameModalCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  nicknameHelper: {
-    color: Theme.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 10,
-    marginBottom: 14,
-  },
-  nicknameInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  nicknameActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
-  },
   drawerBackdrop: {
     flex: 1,
     flexDirection: 'row',
