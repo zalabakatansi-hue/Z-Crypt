@@ -63,7 +63,7 @@ export default function OfframpSellScreen() {
     SOL: 185,
     BNB: 640,
   });
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
     let mounted = true;
@@ -110,15 +110,18 @@ export default function OfframpSellScreen() {
 
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (typeof (TransactionsApi as any).resolveNigerianBankAccount !== 'function') {
+      if (typeof (TransactionsApi as { resolveNigerianBankAccount?: unknown })
+        .resolveNigerianBankAccount !== 'function') {
         return;
       }
       setResolvingBank(true);
       try {
-        const resolvedName = await (TransactionsApi as any).resolveNigerianBankAccount(
-          cleanAcct,
-          resolvedBankCode
-        );
+        const resolver = (
+          TransactionsApi as unknown as {
+            resolveNigerianBankAccount: (acct: string, code: string) => Promise<string>;
+          }
+        ).resolveNigerianBankAccount;
+        const resolvedName = await resolver(cleanAcct, resolvedBankCode);
         if (!cancelled && resolvedName) {
           setAccountName(resolvedName);
         }
@@ -174,9 +177,24 @@ export default function OfframpSellScreen() {
     try {
       setSubmitting(true);
 
-      let payoutOrder: TransactionsApi.ZCryptTransaction | null = null;
-      if (typeof (TransactionsApi as any).releaseOfframpNgnPayout === 'function') {
-        payoutOrder = await (TransactionsApi as any).releaseOfframpNgnPayout({
+      let orderId = '';
+      const payoutFn = (
+        TransactionsApi as unknown as {
+          releaseOfframpNgnPayout?: (p: {
+            coin: string;
+            cryptoAmount: number;
+            amountNgn: number;
+            usdValue: number;
+            bankName: string;
+            bankCode: string;
+            accountNumber: string;
+            accountName: string;
+          }) => Promise<{ id?: string } | null>;
+        }
+      ).releaseOfframpNgnPayout;
+
+      if (typeof payoutFn === 'function') {
+        const payoutOrder = await payoutFn({
           coin: activeCoin.symbol,
           cryptoAmount: numericAmount,
           amountNgn: roundedNgn,
@@ -186,8 +204,9 @@ export default function OfframpSellScreen() {
           accountNumber: cleanAccount,
           accountName: accountName.trim(),
         });
+        orderId = payoutOrder?.id || '';
       } else if (typeof TransactionsApi.recordTransaction === 'function') {
-        payoutOrder = await TransactionsApi.recordTransaction({
+        const recorded = await TransactionsApi.recordTransaction({
           type: 'SELL_CRYPTO',
           status: 'processing',
           coin: activeCoin.symbol,
@@ -198,6 +217,7 @@ export default function OfframpSellScreen() {
           accountNumber: cleanAccount,
           accountName: accountName.trim(),
         });
+        orderId = recorded?.id || '';
       }
 
       if (typeof AlertsStorage.pushStatusAlert === 'function') {
@@ -212,12 +232,13 @@ export default function OfframpSellScreen() {
         `Selling ${numericAmount} ${activeCoin.symbol} for ₦${roundedNgn.toLocaleString(
           'en-NG'
         )} to ${accountName.trim()} • ${resolvedBankName} (${cleanAccount}).${
-          payoutOrder?.id ? `\nRef: ${payoutOrder.id}` : ''
+          orderId ? `\nRef: ${orderId}` : ''
         }`,
         [{ text: 'Done', onPress: () => router.back() }]
       );
-    } catch (err: any) {
-      Alert.alert('Payout Failed', err?.message || 'Could not release NGN bank payout.');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Could not release NGN bank payout.';
+      Alert.alert('Payout Failed', message);
     } finally {
       setSubmitting(false);
     }
