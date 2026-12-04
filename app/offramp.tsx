@@ -26,6 +26,17 @@ const SELL_COINS = [
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 640 },
 ] as const;
 
+const POPULAR_BANKS = [
+  'GTBank',
+  'Access Bank',
+  'OPay',
+  'Kuda',
+  'Zenith Bank',
+  'FirstBank',
+] as const;
+
+const BANK_OPTIONS = [...POPULAR_BANKS, 'Other'] as const;
+
 const DEFAULT_NGN_PER_USD = 1620;
 
 export default function OfframpSellScreen() {
@@ -38,7 +49,8 @@ export default function OfframpSellScreen() {
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(initialCoin);
   const [amount, setAmount] = useState<string>('0');
-  const [bankName, setBankName] = useState<string>('GTBank');
+  const [selectedBank, setSelectedBank] = useState<string>('GTBank');
+  const [customBankName, setCustomBankName] = useState<string>('');
   const [accountNumber, setAccountNumber] = useState<string>('');
   const [accountName, setAccountName] = useState<string>('');
   const [prices, setPrices] = useState<Record<string, number>>({
@@ -81,9 +93,26 @@ export default function OfframpSellScreen() {
   const estimatedUsd = numericAmount * unitUsd;
   const estimatedNgn = estimatedUsd * DEFAULT_NGN_PER_USD;
 
+  const isOtherBank = selectedBank === 'Other';
+  const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
+
+  const handleSelectBank = (bank: string) => {
+    setSelectedBank(bank);
+    if (bank !== 'Other') {
+      setCustomBankName('');
+    }
+  };
+
   const handleSubmitSell = async () => {
     if (numericAmount <= 0) {
       Alert.alert('Enter Amount', `Enter a ${activeCoin.symbol} amount greater than 0 to sell.`);
+      return;
+    }
+    if (!resolvedBankName) {
+      Alert.alert(
+        'Bank Name Required',
+        isOtherBank ? 'Type your bank name to continue.' : 'Select a bank to continue.'
+      );
       return;
     }
     if (accountNumber.trim().length < 10) {
@@ -105,7 +134,7 @@ export default function OfframpSellScreen() {
       if (typeof AlertsStorage.pushStatusAlert === 'function') {
         await AlertsStorage.pushStatusAlert(
           `Sell ${activeCoin.symbol} Order Created`,
-          `Estimated payout: ₦${Math.round(estimatedNgn).toLocaleString('en-NG')} to ${bankName}`
+          `Estimated payout: ₦${Math.round(estimatedNgn).toLocaleString('en-NG')} to ${resolvedBankName}`
         );
       }
 
@@ -113,7 +142,7 @@ export default function OfframpSellScreen() {
         'Sell Order Created',
         `Selling ${numericAmount} ${activeCoin.symbol} (~₦${Math.round(
           estimatedNgn
-        ).toLocaleString('en-NG')}) to ${bankName} (${accountNumber.trim()}).`,
+        ).toLocaleString('en-NG')}) to ${resolvedBankName} (${accountNumber.trim()}).`,
         [{ text: 'Done', onPress: () => router.back() }]
       );
     } catch (err: any) {
@@ -142,195 +171,3 @@ export default function OfframpSellScreen() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>SELECT ASSET TO SELL</Text>
-          <View style={styles.chipRow}>
-            {SELL_COINS.map((coin) => {
-              const active = coin.symbol === activeCoin.symbol;
-              return (
-                <TouchableOpacity
-                  key={coin.symbol}
-                  style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setSelectedSymbol(coin.symbol)}
-                >
-                  <CoinIcon symbol={coin.symbol} size={20} />
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {coin.symbol}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT ({activeCoin.symbol})</Text>
-          <TextInput
-            style={styles.input}
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="decimal-pad"
-            placeholder="0.00"
-            placeholderTextColor={Theme.textSecondary}
-          />
-
-          <View style={styles.quoteBox}>
-            <Text style={styles.quoteSub}>
-              Rate: ~₦{DEFAULT_NGN_PER_USD.toLocaleString('en-NG')}/USD • 1 {activeCoin.symbol} ≈ $
-              {unitUsd.toLocaleString('en-US', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </Text>
-            <Text style={styles.ngnOutput}>
-              ₦
-              {estimatedNgn.toLocaleString('en-NG', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </Text>
-            <Text style={styles.quoteSub}>
-              Estimated value: $
-              {estimatedUsd.toLocaleString('en-US', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.label}>NGN PAYOUT BANK DETAILS</Text>
-
-          <Text style={styles.fieldLabel}>Bank Name</Text>
-          <TextInput
-            style={styles.smallInput}
-            value={bankName}
-            onChangeText={setBankName}
-            placeholder="e.g. GTBank, Access Bank, OPay"
-            placeholderTextColor={Theme.textSecondary}
-          />
-
-          <Text style={styles.fieldLabel}>10-Digit Account Number</Text>
-          <TextInput
-            style={styles.smallInput}
-            value={accountNumber}
-            onChangeText={setAccountNumber}
-            keyboardType="number-pad"
-            maxLength={10}
-            placeholder="0123456789"
-            placeholderTextColor={Theme.textSecondary}
-          />
-
-          <Text style={styles.fieldLabel}>Account Name</Text>
-          <TextInput
-            style={styles.smallInput}
-            value={accountName}
-            onChangeText={setAccountName}
-            placeholder="Account holder name"
-            placeholderTextColor={Theme.textSecondary}
-          />
-        </View>
-
-        <TouchableOpacity
-          style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
-          onPress={handleSubmitSell}
-          disabled={submitting}
-        >
-          {submitting ? (
-            <CheckCircle2 size={18} color={Theme.darkTextOnNeon} />
-          ) : (
-            <Landmark size={18} color={Theme.darkTextOnNeon} />
-          )}
-          <Text style={styles.submitBtnText}>
-            {submitting ? 'Creating Order...' : `Sell ${activeCoin.symbol} for NGN`}
-          </Text>
-        </TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 28 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  backBtn: {
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    padding: 9,
-    borderRadius: 12,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 21, fontWeight: '900' },
-  subTitle: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  label: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
-  chipTextActive: { color: Theme.neonGreen },
-  input: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  quoteBox: {
-    marginTop: 14,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  quoteSub: { color: Theme.textSecondary, fontSize: 12 },
-  ngnOutput: { color: Theme.neonGreen, fontSize: 24, fontWeight: '900', marginVertical: 4 },
-  fieldLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
-  smallInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
-  },
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 15,
-    borderRadius: 16,
-  },
-  submitBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
-});
