@@ -802,12 +802,7 @@ export default function WalletHomeScreen() {
 
               <TouchableOpacity
                 style={styles.drawerItem}
-                onPress={() =>
-                  handleDrawerInfo(
-                    'Customer Support',
-                    'Need help with an order or NIN verification? Reach Z-Crypt Support in the Account tab.'
-                  )
-                }
+                onPress={() => handleDrawerNavigate('/support')}
               >
                 <View style={styles.rowGap}>
                   <Headphones size={18} color={Theme.neonCyan} />
