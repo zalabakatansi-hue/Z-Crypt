@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,8 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
-  Linking,
   Share,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
@@ -16,21 +16,23 @@ import * as Clipboard from 'expo-clipboard';
 import {
   ArrowLeft,
   Headphones,
-  Mail,
   Copy,
   CheckCircle2,
   Send,
   RotateCcw,
   Bot,
   UserCheck,
+  Clock,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../constants/theme';
 import * as KycStorage from '../services/kycStorage';
+import * as SupportApi from '../services/supportApi';
 
-const SUPPORT_EMAIL = 'support@zcrypt.app';
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
+const LIVE_POLL_INTERVAL_MS = 6_000;
 
 type IssueTopicId = 'ORDER_PAYOUT' | 'NIN_KYC' | 'WALLET_BALANCE' | 'APP_BUG';
 
@@ -49,7 +51,7 @@ interface IssueFlowConfig {
 
 interface ChatEntry {
   id: string;
-  sender: 'assistant' | 'user';
+  sender: 'assistant' | 'user' | 'agent' | 'system';
   title?: string;
   body: string;
 }
@@ -59,7 +61,7 @@ const ISSUE_FLOWS: IssueFlowConfig[] = [
     id: 'ORDER_PAYOUT',
     label: 'Buy / Sell / NGN Payout',
     introReply:
-      'Got it—let’s check your order or NGN bank settlement before handing you over to a Z-Crypt support agent.',
+      'Got it—let’s check your order or NGN bank settlement before connecting you to a Z-Crypt support agent.',
     questions: [
       {
         id: 'q_order_stage',
@@ -116,7 +118,7 @@ const ISSUE_FLOWS: IssueFlowConfig[] = [
     id: 'WALLET_BALANCE',
     label: 'Passkey & Balances',
     introReply:
-      'Let’s check your passkey wallet and multi-chain balance details before escalating to human support.',
+      'Let’s check your passkey wallet and multi-chain balance details before queuing human support.',
     questions: [
       {
         id: 'q_bal_issue',
@@ -138,7 +140,7 @@ const ISSUE_FLOWS: IssueFlowConfig[] = [
     id: 'APP_BUG',
     label: 'Bug / App Issue',
     introReply:
-      'Sorry about that—answer these two quick prompts and we’ll package the details for Z-Crypt support.',
+      'Sorry about that—answer these two quick prompts and we’ll route your session to Z-Crypt support.',
     questions: [
       {
         id: 'q_bug_where',
@@ -171,10 +173,14 @@ export default function SystemSupportScreen() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [answerColumnInput, setAnswerColumnInput] = useState('');
   const [referenceInput, setReferenceInput] = useState('');
+  const [liveReplyInput, setLiveReplyInput] = useState('');
   const [displayName, setDisplayName] = useState('Z-Crypt Member');
   const [kycStatus, setKycStatus] = useState('Unverified');
   const [fxMode, setFxMode] = useState('NGN');
   const [copiedBrief, setCopiedBrief] = useState(false);
+  const [submittingQueue, setSubmittingQueue] = useState(false);
+  const [refreshingQueue, setRefreshingQueue] = useState(false);
+  const [liveSession, setLiveSession] = useState<SupportApi.SupportTicketSession | null>(null);
 
   const activeFlow = useMemo(
     () => ISSUE_FLOWS.find((f) => f.id === selectedTopicId) || ISSUE_FLOWS[0],
@@ -216,8 +222,42 @@ export default function SystemSupportScreen() {
           })
           .catch(() => {});
       }
+
+      SupportApi.getActiveSupportSession()
+        .then((existing) => {
+          if (existing) {
+            setLiveSession(existing);
+            setTicketId(existing.ticketId);
+            setReferenceInput(existing.referenceId === 'None provided' ? '' : existing.referenceId);
+            const matchedFlow = ISSUE_FLOWS.find((f) => f.label === existing.category);
+            if (matchedFlow) {
+              setSelectedTopicId(matchedFlow.id);
+              const restoredAnswers: Record<string, string> = {};
+              existing.answers.forEach((item) => {
+                restoredAnswers[item.questionId] = item.answer;
+              });
+              setAnswers(restoredAnswers);
+              setQuestionIndex(matchedFlow.questions.length);
+            }
+          }
+        })
+        .catch(() => {});
     }, [])
   );
+
+  useEffect(() => {
+    if (!liveSession || liveSession.status === 'resolved') return;
+
+    const interval = setInterval(() => {
+      SupportApi.fetchSupportTicketUpdates(liveSession)
+        .then((updated) => {
+          setLiveSession(updated);
+        })
+        .catch(() => {});
+    }, LIVE_POLL_INTERVAL_MS);
+
+    return () => clearInterval(interval);
+  }, [liveSession]);
 
   const chatMessages = useMemo<ChatEntry[]>(() => {
     const items: ChatEntry[] = [
@@ -225,7 +265,7 @@ export default function SystemSupportScreen() {
         id: 'welcome',
         sender: 'assistant',
         title: 'Z-Crypt Guided Triage',
-        body: 'Pick an issue category and answer the guided questions below. Your answers will be passed directly to a Z-Crypt human support agent so you do not have to repeat yourself.',
+        body: 'Pick an issue category and answer the guided questions below. Your answers go straight into the Z-Crypt live support queue so a human agent steps in with full context.',
       },
       {
         id: `topic-${activeFlow.id}`,
@@ -257,29 +297,59 @@ export default function SystemSupportScreen() {
       }
     });
 
-    if (isTriageComplete) {
+    if (liveSession) {
+      liveSession.messages.forEach((m) => {
+        items.push({
+          id: m.id,
+          sender: m.sender,
+          title:
+            m.sender === 'agent'
+              ? m.senderName || 'Z-Crypt Support Agent'
+              : m.sender === 'system'
+              ? 'Live Queue Status'
+              : undefined,
+          body: m.body,
+        });
+      });
+    } else if (isTriageComplete) {
       items.push({
         id: 'handoff-ready',
         sender: 'assistant',
-        title: 'Ready for Z-Crypt Support Agent',
-        body: 'Your guided answers are summarized below. Add an order ID or tx hash if you have one, then send or copy the handoff brief for the human support team.',
+        title: 'Ready to Join Live Queue',
+        body: 'Your guided answers are ready. Add an order ID or tx hash if you have one, then tap Join Live Support Queue below.',
       });
     }
 
     return items;
-  }, [activeFlow, answers, questionIndex, isTriageComplete]);
+  }, [activeFlow, answers, questionIndex, isTriageComplete, liveSession]);
 
   const selectTopic = (topicId: IssueTopicId) => {
+    if (liveSession) {
+      Alert.alert(
+        'Active Support Ticket',
+        'Reset the current ticket first if you want to start a new triage topic.'
+      );
+      return;
+    }
     setSelectedTopicId(topicId);
     setQuestionIndex(0);
     setAnswers({});
     setAnswerColumnInput('');
   };
 
-  const resetChat = () => {
+  const resetChat = async () => {
+    if (liveSession) {
+      await SupportApi.upsertLocalSupportSession({
+        ...liveSession,
+        status: 'resolved',
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    setLiveSession(null);
     setQuestionIndex(0);
     setAnswers({});
     setAnswerColumnInput('');
+    setLiveReplyInput('');
     setReferenceInput('');
     setTicketId(createTicketId());
   };
@@ -303,7 +373,7 @@ export default function SystemSupportScreen() {
     });
 
     return [
-      `Z-CRYPT HUMAN SUPPORT HANDOFF`,
+      `Z-CRYPT LIVE SUPPORT HANDOFF`,
       `Ticket ID: ${ticketId}`,
       `Issue Category: ${activeFlow.label}`,
       `Order ID / Tx Hash: ${referenceInput.trim() || 'None provided'}`,
@@ -331,12 +401,20 @@ export default function SystemSupportScreen() {
     }
   };
 
-  const handleConnectHumanSupport = async () => {
-    const answeredCount = Object.values(answers).filter(
+  const handleJoinLiveQueue = async () => {
+    const finalAnswers: Record<string, string> = { ...answers };
+    if (currentQuestion && answerColumnInput.trim()) {
+      finalAnswers[currentQuestion.id] = answerColumnInput.trim();
+      setAnswers(finalAnswers);
+      setAnswerColumnInput('');
+      setQuestionIndex(activeFlow.questions.length);
+    }
+
+    const answeredCount = Object.values(finalAnswers).filter(
       (v) => v && v.trim().length > 0
     ).length;
 
-    if (answeredCount === 0 && !answerColumnInput.trim()) {
+    if (answeredCount === 0) {
       Alert.alert(
         'Answer At Least One Question',
         'Choose an option or type a reply in the answer box so the Z-Crypt support agent already has context.'
@@ -344,57 +422,49 @@ export default function SystemSupportScreen() {
       return;
     }
 
-    const finalAnswers: Record<string, string> = { ...answers };
-    if (currentQuestion && answerColumnInput.trim()) {
-      finalAnswers[currentQuestion.id] = answerColumnInput.trim();
-    }
-
-    const qaLines = activeFlow.questions.map((q) => {
-      const val = finalAnswers[q.id] || '(Not answered)';
-      return `- ${q.prompt}\n  Answer: ${val}`;
-    });
-
-    const brief = [
-      `Z-CRYPT HUMAN SUPPORT HANDOFF`,
-      `Ticket ID: ${ticketId}`,
-      `Issue Category: ${activeFlow.label}`,
-      `Order ID / Tx Hash: ${referenceInput.trim() || 'None provided'}`,
-      `Member: ${displayName}`,
-      `KYC Status: ${kycStatus}`,
-      `Display FX: ${fxMode}`,
-      ``,
-      `Guided Q&A Summary:`,
-      ...qaLines,
-    ].join('\n');
-
-    const subject = encodeURIComponent(
-      `[${ticketId}] ${activeFlow.label} — Z-Crypt Support`
-    );
-    const body = encodeURIComponent(brief);
-    const mailtoUrl = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
-
+    setSubmittingQueue(true);
     try {
-      const supported = await Linking.canOpenURL(mailtoUrl);
-      if (!supported) {
-        Alert.alert(
-          'Handoff Prepared',
-          `Send Ticket ${ticketId} to ${SUPPORT_EMAIL} with your pre-filled answers.`,
-          [
-            { text: 'Copy Handoff Brief', onPress: handleCopyBrief },
-            { text: 'OK' },
-          ]
-        );
-        return;
-      }
-
-      await Linking.openURL(mailtoUrl);
-      setTicketId(createTicketId());
-    } catch {
-      Alert.alert(
-        'Could Not Open Mail',
-        `Email ${SUPPORT_EMAIL} with Ticket ${ticketId} and your answers.`
+      const structuredAnswers: SupportApi.SupportAnswerItem[] = activeFlow.questions.map(
+        (q) => ({
+          questionId: q.id,
+          question: q.prompt,
+          answer: finalAnswers[q.id] || '(Not answered)',
+        })
       );
+
+      const session = await SupportApi.submitSupportTicket({
+        ticketId,
+        category: activeFlow.label,
+        referenceId: referenceInput.trim() || 'None provided',
+        memberName: displayName,
+        kycStatus,
+        fxMode,
+        answers: structuredAnswers,
+      });
+
+      setLiveSession(session);
+    } finally {
+      setSubmittingQueue(false);
     }
+  };
+
+  const handleRefreshQueue = async () => {
+    if (!liveSession) return;
+    setRefreshingQueue(true);
+    try {
+      const updated = await SupportApi.fetchSupportTicketUpdates(liveSession);
+      setLiveSession(updated);
+    } finally {
+      setRefreshingQueue(false);
+    }
+  };
+
+  const handleSendLiveReply = async () => {
+    if (!liveSession || !liveReplyInput.trim()) return;
+    const text = liveReplyInput.trim();
+    setLiveReplyInput('');
+    const updated = await SupportApi.sendSupportLiveReply(liveSession, text);
+    setLiveSession(updated);
   };
 
   return (
@@ -415,23 +485,58 @@ export default function SystemSupportScreen() {
 
         <View style={styles.ticketStrip}>
           <View>
-            <Text style={styles.miniLabel}>HANDOFF TICKET</Text>
+            <Text style={styles.miniLabel}>LIVE QUEUE TICKET</Text>
             <Text style={styles.ticketValue}>{ticketId}</Text>
           </View>
-          <TouchableOpacity style={styles.copyBtn} onPress={handleCopyBrief}>
-            {copiedBrief ? (
-              <CheckCircle2 size={14} color={Theme.neonGreen} />
-            ) : (
-              <Copy size={14} color={Theme.neonCyan} />
+          <View style={styles.rowGap}>
+            {liveSession && (
+              <TouchableOpacity
+                style={styles.copyBtn}
+                onPress={handleRefreshQueue}
+                disabled={refreshingQueue}
+              >
+                {refreshingQueue ? (
+                  <ActivityIndicator size="small" color={Theme.neonCyan} />
+                ) : (
+                  <RefreshCw size={14} color={Theme.neonCyan} />
+                )}
+              </TouchableOpacity>
             )}
-            <Text style={[styles.copyBtnText, copiedBrief && { color: Theme.neonGreen }]}>
-              {copiedBrief ? 'Copied Brief' : 'Copy Brief'}
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.copyBtn} onPress={handleCopyBrief}>
+              {copiedBrief ? (
+                <CheckCircle2 size={14} color={Theme.neonGreen} />
+              ) : (
+                <Copy size={14} color={Theme.neonCyan} />
+              )}
+              <Text style={[styles.copyBtnText, copiedBrief && { color: Theme.neonGreen }]}>
+                {copiedBrief ? 'Copied' : 'Copy Brief'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
+        {liveSession && (
+          <View style={styles.queueBanner}>
+            <View style={styles.rowGap}>
+              <Clock size={15} color={Theme.neonGreen} />
+              <Text style={styles.queueBannerTitle}>
+                {liveSession.status === 'assigned'
+                  ? `Connected with ${liveSession.assignedAgentName || 'Z-Crypt Agent'}`
+                  : `In Live Support Queue${
+                      liveSession.queuePosition ? ` • Position #${liveSession.queuePosition}` : ''
+                    }`}
+              </Text>
+            </View>
+            <Text style={styles.queueBannerSub}>
+              {liveSession.syncedWithBackend
+                ? 'Synced with Z-Crypt live support endpoint. Replies appear below automatically.'
+                : 'Ticket queued locally with full triage context. Connect EXPO_PUBLIC_SUPPORT_API_URL to stream live agent replies.'}
+            </Text>
+          </View>
+        )}
+
         <View style={styles.card}>
-          <Text style={styles.miniLabel}>1. CHOOSE WHAT YOU NEED HELP WITH</Text>
+          <Text style={styles.miniLabel}>1. ISSUE CATEGORY</Text>
           <View style={styles.topicWrap}>
             {ISSUE_FLOWS.map((flow) => {
               const active = flow.id === selectedTopicId;
@@ -453,22 +558,36 @@ export default function SystemSupportScreen() {
         <View style={styles.chatBox}>
           {chatMessages.map((msg) => {
             const isUser = msg.sender === 'user';
+            const isAgent = msg.sender === 'agent';
             return (
               <View
                 key={msg.id}
                 style={[
                   styles.bubble,
-                  isUser ? styles.userBubble : styles.assistantBubble,
+                  isUser
+                    ? styles.userBubble
+                    : isAgent
+                    ? styles.agentBubble
+                    : styles.assistantBubble,
                 ]}
               >
                 {msg.title && (
                   <View style={styles.bubbleHeaderRow}>
                     {isUser ? (
                       <UserCheck size={13} color={Theme.neonCyan} />
+                    ) : isAgent ? (
+                      <Headphones size={14} color={Theme.neonCyan} />
                     ) : (
                       <Bot size={14} color={Theme.neonGreen} />
                     )}
-                    <Text style={styles.bubbleTitle}>{msg.title}</Text>
+                    <Text
+                      style={[
+                        styles.bubbleTitle,
+                        isAgent && { color: Theme.neonCyan },
+                      ]}
+                    >
+                      {msg.title}
+                    </Text>
                   </View>
                 )}
                 <Text style={styles.bubbleText}>{msg.body}</Text>
@@ -477,76 +596,107 @@ export default function SystemSupportScreen() {
           })}
         </View>
 
-        {currentQuestion ? (
+        {liveSession ? (
           <View style={styles.card}>
-            <Text style={styles.miniLabel}>
-              GUIDED QUESTION ({questionIndex + 1} OF {activeFlow.questions.length})
-            </Text>
-            <Text style={styles.questionPrompt}>{currentQuestion.prompt}</Text>
-
-            <View style={styles.optionsCol}>
-              {currentQuestion.options.map((opt) => (
-                <TouchableOpacity
-                  key={opt}
-                  style={styles.optionBtn}
-                  activeOpacity={0.8}
-                  onPress={() => submitAnswerForCurrentQuestion(opt)}
-                >
-                  <Text style={styles.optionBtnText}>{opt}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={[styles.miniLabel, { marginTop: 14 }]}>
-              OR TYPE YOUR ANSWER IN THIS COLUMN
-            </Text>
+            <Text style={styles.miniLabel}>LIVE CHAT WITH Z-CRYPT SUPPORT</Text>
             <View style={styles.answerColumnRow}>
               <TextInput
                 style={styles.answerInput}
-                value={answerColumnInput}
-                onChangeText={setAnswerColumnInput}
-                placeholder="Write your answer here..."
+                value={liveReplyInput}
+                onChangeText={setLiveReplyInput}
+                placeholder="Send a follow-up message to the agent..."
                 placeholderTextColor={Theme.textSecondary}
-                onSubmitEditing={() => submitAnswerForCurrentQuestion(answerColumnInput)}
+                onSubmitEditing={handleSendLiveReply}
               />
-              <TouchableOpacity
-                style={styles.sendSmallBtn}
-                onPress={() => submitAnswerForCurrentQuestion(answerColumnInput)}
-              >
+              <TouchableOpacity style={styles.sendSmallBtn} onPress={handleSendLiveReply}>
                 <Send size={16} color={Theme.darkTextOnNeon} />
               </TouchableOpacity>
             </View>
           </View>
         ) : (
-          <View style={styles.card}>
-            <Text style={styles.miniLabel}>PRE-FILLED CONTEXT FOR Z-CRYPT AGENT</Text>
-            {activeFlow.questions.map((q) => (
-              <View key={q.id} style={styles.summaryRow}>
-                <Text style={styles.summaryQ}>{q.prompt}</Text>
-                <Text style={styles.summaryA}>{answers[q.id] || '—'}</Text>
+          <>
+            {currentQuestion ? (
+              <View style={styles.card}>
+                <Text style={styles.miniLabel}>
+                  GUIDED QUESTION ({questionIndex + 1} OF {activeFlow.questions.length})
+                </Text>
+                <Text style={styles.questionPrompt}>{currentQuestion.prompt}</Text>
+
+                <View style={styles.optionsCol}>
+                  {currentQuestion.options.map((opt) => (
+                    <TouchableOpacity
+                      key={opt}
+                      style={styles.optionBtn}
+                      activeOpacity={0.8}
+                      onPress={() => submitAnswerForCurrentQuestion(opt)}
+                    >
+                      <Text style={styles.optionBtnText}>{opt}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={[styles.miniLabel, { marginTop: 14 }]}>
+                  OR TYPE YOUR ANSWER IN THIS COLUMN
+                </Text>
+                <View style={styles.answerColumnRow}>
+                  <TextInput
+                    style={styles.answerInput}
+                    value={answerColumnInput}
+                    onChangeText={setAnswerColumnInput}
+                    placeholder="Write your answer here..."
+                    placeholderTextColor={Theme.textSecondary}
+                    onSubmitEditing={() => submitAnswerForCurrentQuestion(answerColumnInput)}
+                  />
+                  <TouchableOpacity
+                    style={styles.sendSmallBtn}
+                    onPress={() => submitAnswerForCurrentQuestion(answerColumnInput)}
+                  >
+                    <Send size={16} color={Theme.darkTextOnNeon} />
+                  </TouchableOpacity>
+                </View>
               </View>
-            ))}
-          </View>
+            ) : (
+              <View style={styles.card}>
+                <Text style={styles.miniLabel}>PRE-FILLED CONTEXT FOR Z-CRYPT AGENT</Text>
+                {activeFlow.questions.map((q) => (
+                  <View key={q.id} style={styles.summaryRow}>
+                    <Text style={styles.summaryQ}>{q.prompt}</Text>
+                    <Text style={styles.summaryA}>{answers[q.id] || '—'}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            <View style={styles.card}>
+              <Text style={styles.miniLabel}>ORDER ID OR TX HASH (OPTIONAL)</Text>
+              <TextInput
+                style={styles.refInput}
+                value={referenceInput}
+                onChangeText={setReferenceInput}
+                placeholder="e.g. ord_12345 or 0xabc..."
+                placeholderTextColor={Theme.textSecondary}
+                autoCapitalize="none"
+              />
+
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={handleJoinLiveQueue}
+                disabled={submittingQueue}
+              >
+                {submittingQueue ? (
+                  <ActivityIndicator size="small" color={Theme.darkTextOnNeon} />
+                ) : (
+                  <Headphones size={16} color={Theme.darkTextOnNeon} />
+                )}
+                <Text style={styles.primaryBtnText}>
+                  {submittingQueue
+                    ? 'Joining Support Queue...'
+                    : 'Join Live Support Queue'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </>
         )}
-
-        <View style={styles.card}>
-          <Text style={styles.miniLabel}>ORDER ID OR TX HASH (OPTIONAL)</Text>
-          <TextInput
-            style={styles.refInput}
-            value={referenceInput}
-            onChangeText={setReferenceInput}
-            placeholder="e.g. ord_12345 or 0xabc..."
-            placeholderTextColor={Theme.textSecondary}
-            autoCapitalize="none"
-          />
-
-          <TouchableOpacity style={styles.primaryBtn} onPress={handleConnectHumanSupport}>
-            <Mail size={16} color={Theme.darkTextOnNeon} />
-            <Text style={styles.primaryBtnText}>
-              Send Answers to Z-Crypt Support ({SUPPORT_EMAIL})
-            </Text>
-          </TouchableOpacity>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -610,6 +760,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   copyBtnText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
+  queueBanner: {
+    backgroundColor: '#07291E',
+    borderRadius: 16,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: Theme.neonGreen,
+    marginBottom: 12,
+  },
+  queueBannerTitle: { color: Theme.neonGreen, fontSize: 13, fontWeight: '900' },
+  queueBannerSub: { color: Theme.textPrimary, fontSize: 11, marginTop: 4, lineHeight: 16 },
   card: {
     backgroundColor: Theme.card,
     borderRadius: 18,
@@ -649,6 +809,12 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.cardElevated,
     borderWidth: 1,
     borderColor: Theme.border,
+  },
+  agentBubble: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#071F29',
+    borderWidth: 1,
+    borderColor: Theme.neonCyan,
   },
   userBubble: {
     alignSelf: 'flex-end',
