@@ -5,13 +5,13 @@ const cors = require('cors');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY;
+const PAYSTACK_SIGNING_SECRET = process.env.PAYSTACK_SIGNING_SECRET;
 const QUIDAX_SECRET_KEY = process.env.QUIDAX_SECRET_KEY;
 const QUIDAX_BASE_URL = (
   process.env.QUIDAX_BASE_URL || 'https://www.quidax.com/api/v1'
 ).replace(/\/+$/, '');
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'tansi@zcrypt.ng';
 
-// Keep rawBody on webhook route so HMAC-SHA512 signature verification works
 app.use(
   express.json({
     limit: '10mb',
@@ -24,8 +24,81 @@ app.use(
 );
 app.use(cors());
 
-// In-memory transaction ledger (replace with Postgres/Supabase for production persistence)
+// In-memory transaction ledger & webhook idempotency cache (use DB/Redis for multi-instance prod)
 const txStore = new Map();
+const processedWebhookEvents = new Map();
+const WEBHOOK_TTL_MS = 24 * 60 * 60 * 1000;
+
+function isDuplicateWebhook(eventKey) {
+  if (!eventKey) return false;
+  const seenAt = processedWebhookEvents.get(eventKey);
+  if (!seenAt) return false;
+  if (Date.now() - seenAt > WEBHOOK_TTL_MS) {
+    processedWebhookEvents.delete(eventKey);
+    return false;
+  }
+  return true;
+}
+
+function markWebhookProcessed(eventKey) {
+  if (eventKey) {
+    processedWebhookEvents.set(eventKey, Date.now());
+  }
+}
+
+function safeHexEqual(a, b) {
+  if (!a || !b || typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+function verifyPaystackWebhookRequest(req) {
+  if (!req.rawBody) return false;
+  const rawBuf = Buffer.isBuffer(req.rawBody)
+    ? req.rawBody
+    : Buffer.from(String(req.rawBody), 'utf8');
+
+  const v1Header = req.headers['paystack-signature'];
+  if (v1Header && typeof v1Header === 'string' && PAYSTACK_SIGNING_SECRET) {
+    let ts = null;
+    const sigs = [];
+    for (const part of v1Header.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith('t=')) {
+        ts = Number(trimmed.slice(2));
+      } else if (trimmed.startsWith('v1=')) {
+        const val = trimmed.slice(3);
+        const colonIdx = val.indexOf(':');
+        sigs.push(colonIdx > -1 ? val.slice(colonIdx + 1) : val);
+      }
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!ts || !Number.isFinite(ts) || Math.abs(nowSec - ts) > 300 || sigs.length === 0) {
+      return false;
+    }
+    const payload = Buffer.concat([Buffer.from(`${ts}.`, 'utf8'), rawBuf]);
+    const expected = crypto
+      .createHmac('sha512', PAYSTACK_SIGNING_SECRET)
+      .update(payload)
+      .digest('hex');
+    return sigs.some((s) => safeHexEqual(s, expected));
+  }
+
+  const legacySig = req.headers['x-paystack-signature'];
+  if (legacySig && typeof legacySig === 'string' && PAYSTACK_SECRET) {
+    const expected = crypto
+      .createHmac('sha512', PAYSTACK_SECRET)
+      .update(rawBuf)
+      .digest('hex');
+    return safeHexEqual(String(legacySig), expected);
+  }
+
+  return false;
+}
 
 function paystackHeaders() {
   return {
@@ -109,7 +182,7 @@ app.post('/api/buy/bank-transfer', async (req, res) => {
     const { email, amountNgn, coin, cryptoAmount, walletAddress, platformFeeNgn } =
       req.body || {};
     const numericNgn = Number(amountNgn);
-    if (!numericNgn || numericNgn < 100) {
+    if (!Number.isFinite(numericNgn) || numericNgn < 100) {
       return res.status(400).json({ ok: false, error: 'Minimum buy amount is ₦100.' });
     }
 
@@ -121,7 +194,7 @@ app.post('/api/buy/bank-transfer', async (req, res) => {
       method: 'POST',
       headers: paystackHeaders(),
       body: JSON.stringify({
-        email: email || 'customer@zcrypt.app',
+        email: email || `support@${SUPPORT_EMAIL.split('@')[1] || 'zcrypt.ng'}`,
         amount: String(amountKobo),
         reference,
         bank_transfer: {
@@ -190,7 +263,7 @@ app.post('/api/buy/card', async (req, res) => {
       platformFeeNgn,
     } = req.body || {};
     const numericNgn = Number(amountNgn);
-    if (!numericNgn || numericNgn < 100) {
+    if (!Number.isFinite(numericNgn) || numericNgn < 100) {
       return res.status(400).json({ ok: false, error: 'Minimum buy amount is ₦100.' });
     }
 
@@ -201,7 +274,7 @@ app.post('/api/buy/card', async (req, res) => {
       method: 'POST',
       headers: paystackHeaders(),
       body: JSON.stringify({
-        email: email || 'customer@zcrypt.app',
+        email: email || `support@${SUPPORT_EMAIL.split('@')[1] || 'zcrypt.ng'}`,
         amount: amountKobo,
         reference,
         channels: ['card'],
@@ -335,13 +408,14 @@ app.post('/api/offramp/create', async (req, res) => {
     } = req.body || {};
 
     const numericNgn = Number(amountNgn);
-    if (!numericNgn || numericNgn < 100) {
+    const cleanAccount = String(accountNumber || '').trim();
+    if (!Number.isFinite(numericNgn) || numericNgn < 100) {
       return res.status(400).json({ ok: false, error: 'Minimum payout amount is ₦100.' });
     }
-    if (!bankCode || !accountNumber || !accountName) {
+    if (!bankCode || !/^\d{10}$/.test(cleanAccount) || !accountName) {
       return res.status(400).json({
         ok: false,
-        error: 'bankCode, accountNumber, and accountName are required for payout.',
+        error: 'Valid 10-digit accountNumber, bankCode, and accountName are required.',
       });
     }
 
@@ -351,7 +425,7 @@ app.post('/api/offramp/create', async (req, res) => {
       body: JSON.stringify({
         type: 'nuban',
         name: accountName,
-        account_number: String(accountNumber).trim(),
+        account_number: cleanAccount,
         bank_code: String(bankCode).trim(),
         currency: 'NGN',
       }),
@@ -400,9 +474,9 @@ app.post('/api/offramp/create', async (req, res) => {
       platformFeeNgn: platformFeeNgn ?? null,
       bankName,
       bankCode,
-      accountNumber,
+      accountNumber: cleanAccount,
       accountName,
-      counterparty: `${bankName} • ${accountNumber}`,
+      counterparty: `${bankName} • ${cleanAccount}`,
       walletAddress,
       txHash: txHash || null,
       status: transferData.data?.status || 'pending',
@@ -446,7 +520,7 @@ app.get('/api/v1/rates/ask', async (req, res) => {
       });
       const json = await r.json();
       const ask = Number(json?.data?.ticker?.sell || json?.data?.ticker?.last);
-      if (ask > 0) return res.json({ baseAskRate: ask });
+      if (Number.isFinite(ask) && ask > 0) return res.json({ baseAskRate: ask });
     } catch {
       // Fall through to reference rate
     }
@@ -463,7 +537,7 @@ app.get('/api/v1/rates/bid', async (req, res) => {
       });
       const json = await r.json();
       const bid = Number(json?.data?.ticker?.buy || json?.data?.ticker?.last);
-      if (bid > 0) return res.json({ baseBidRate: bid });
+      if (Number.isFinite(bid) && bid > 0) return res.json({ baseBidRate: bid });
     } catch {
       // Fall through to reference rate
     }
@@ -579,22 +653,17 @@ app.post('/api/v1/kyc/sync', (req, res) => {
 // 4. PAYSTACK WEBHOOK (ASYNC CONFIRMATION FOR BOTH BUY & SELL)
 // ============================================================================
 app.post('/api/paystack/webhook', (req, res) => {
-  const signature = req.headers['x-paystack-signature'];
-  if (!PAYSTACK_SECRET || !signature || !req.rawBody) {
-    return res.sendStatus(401);
-  }
-
-  const expectedHash = crypto
-    .createHmac('sha512', PAYSTACK_SECRET)
-    .update(req.rawBody)
-    .digest('hex');
-
-  if (expectedHash !== signature) {
+  if (!verifyPaystackWebhookRequest(req)) {
     return res.sendStatus(401);
   }
 
   const event = req.body || {};
   const ref = event.data?.reference;
+  const eventKey = `paystack:${event.event || 'unknown'}:${ref || event.data?.id || ''}`;
+
+  if (isDuplicateWebhook(eventKey)) {
+    return res.sendStatus(200);
+  }
 
   if (event.event === 'charge.success' && ref) {
     upsertTransaction({
@@ -603,18 +672,21 @@ app.post('/api/paystack/webhook', (req, res) => {
       status: 'completed',
       paidAt: event.data.paid_at,
     });
+    markWebhookProcessed(eventKey);
     console.log('[Paystack Webhook] Buy payment confirmed:', ref);
   } else if (event.event === 'transfer.success' && ref) {
     upsertTransaction({
       id: ref,
       status: 'completed',
     });
+    markWebhookProcessed(eventKey);
     console.log('[Paystack Webhook] Off-ramp payout completed:', ref);
   } else if ((event.event === 'transfer.failed' || event.event === 'transfer.reversed') && ref) {
     upsertTransaction({
       id: ref,
       status: 'failed',
     });
+    markWebhookProcessed(eventKey);
     console.log('[Paystack Webhook] Off-ramp payout failed/reversed:', ref);
   }
 
