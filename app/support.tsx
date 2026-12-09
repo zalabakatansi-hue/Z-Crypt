@@ -9,6 +9,7 @@ import {
   Alert,
   Share,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
@@ -23,6 +24,7 @@ import {
   UserCheck,
   Clock,
   RefreshCw,
+  Mail,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../constants/theme';
@@ -32,6 +34,7 @@ import * as SupportApi from '../services/supportApi';
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
 const LIVE_POLL_INTERVAL_MS = 6_000;
+const SUPPORT_EMAIL = 'tansi@zcrypt.ng';
 
 type IssueTopicId = 'ORDER_PAYOUT' | 'NIN_KYC' | 'WALLET_BALANCE' | 'APP_BUG';
 
@@ -374,6 +377,7 @@ export default function SystemSupportScreen() {
     return [
       `Z-CRYPT LIVE SUPPORT HANDOFF`,
       `Ticket ID: ${ticketId}`,
+      `Support Desk: ${SUPPORT_EMAIL}`,
       `Issue Category: ${activeFlow.label}`,
       `Order ID / Tx Hash: ${referenceInput.trim() || 'None provided'}`,
       `Member: ${displayName}`,
@@ -393,6 +397,17 @@ export default function SystemSupportScreen() {
       setTimeout(() => setCopiedBrief(false), 2000);
     } catch {
       Alert.alert('Share Failed', 'Could not share or copy the support summary right now.');
+    }
+  };
+
+  const handleEmailSupport = async () => {
+    const subject = encodeURIComponent(`Z-Crypt Support [${ticketId}] - ${activeFlow.label}`);
+    const body = encodeURIComponent(buildSupportHandoffBrief());
+    const mailtoUrl = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
+    try {
+      await Linking.openURL(mailtoUrl);
+    } catch {
+      Alert.alert('Email Client Unavailable', `Send your ticket details to ${SUPPORT_EMAIL}.`);
     }
   };
 
@@ -484,6 +499,10 @@ export default function SystemSupportScreen() {
             <Text style={styles.ticketValue}>{ticketId}</Text>
           </View>
           <View style={styles.rowGap}>
+            <TouchableOpacity style={styles.copyBtn} onPress={handleEmailSupport}>
+              <Mail size={14} color={Theme.neonCyan} />
+              <Text style={styles.copyBtnText}>Email</Text>
+            </TouchableOpacity>
             {liveSession && (
               <TouchableOpacity
                 style={styles.copyBtn}
@@ -524,8 +543,8 @@ export default function SystemSupportScreen() {
             </View>
             <Text style={styles.queueBannerSub}>
               {liveSession.syncedWithBackend
-                ? 'Synced with Z-Crypt live support endpoint. Replies appear below automatically.'
-                : 'Ticket queued locally with full triage context. Connect EXPO_PUBLIC_SUPPORT_API_URL to stream live agent replies.'}
+                ? `Synced with Z-Crypt live support endpoint (${SUPPORT_EMAIL}). Replies appear below automatically.`
+                : `Ticket queued locally with full triage context. You can also reach ${SUPPORT_EMAIL} directly via Email.`}
             </Text>
           </View>
         )}
