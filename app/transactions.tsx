@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,16 @@ import { Theme } from '../constants/theme';
 import { CoinIcon } from '../components/CoinIcon';
 import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 import { fetchTransactions, ZCryptTransaction } from '../services/transactionsApi';
+
+type TxFilterKey = 'ALL' | 'BUY' | 'SELL' | 'SWAP' | 'SEND';
+
+const FILTERS: { key: TxFilterKey; label: string }[] = [
+  { key: 'ALL', label: 'All' },
+  { key: 'BUY', label: 'Buy' },
+  { key: 'SELL', label: 'Sell' },
+  { key: 'SWAP', label: 'Swap' },
+  { key: 'SEND', label: 'Send' },
+];
 
 function formatTxTitle(tx: ZCryptTransaction): string {
   if (tx.type === 'BUY_CRYPTO') return `Buy ${tx.coin} with NGN`;
@@ -44,12 +54,25 @@ function getTxExtraMeta(tx: ZCryptTransaction): {
   txHash: string;
   network: string;
   createdAt: string;
+  feeSummary: string;
 } {
   const record = tx as Record<string, unknown>;
   const rawHash = record.txHash ?? record.tx_hash ?? record.hash;
   const rawNetwork = record.network ?? record.chain;
   const rawCreatedAt =
     record.createdAt ?? record.created_at ?? record.timestamp;
+  const rawFeeNgn = record.platformFeeNgn ?? record.feeNgn;
+  const rawFeeUsd = record.platformFeeUsd ?? record.feeUsd;
+  const rawFeeAmount = record.platformFeeAmount ?? record.feeAmount;
+
+  let feeSummary = 'Included in quote';
+  if (rawFeeNgn != null && Number(rawFeeNgn) > 0) {
+    feeSummary = `₦${Number(rawFeeNgn).toLocaleString('en-NG')}`;
+  } else if (rawFeeUsd != null && Number(rawFeeUsd) > 0) {
+    feeSummary = `$${Number(rawFeeUsd).toFixed(2)}`;
+  } else if (rawFeeAmount != null && Number(rawFeeAmount) > 0) {
+    feeSummary = `${rawFeeAmount} ${tx.coin}`;
+  }
 
   return {
     txHash: rawHash ? String(rawHash) : '—',
@@ -57,12 +80,24 @@ function getTxExtraMeta(tx: ZCryptTransaction): {
     createdAt: rawCreatedAt
       ? formatDate(rawCreatedAt as number | string)
       : '—',
+    feeSummary,
   };
+}
+
+function matchesFilter(tx: ZCryptTransaction, filter: TxFilterKey): boolean {
+  if (filter === 'ALL') return true;
+  const t = String(tx.type || '').toUpperCase();
+  if (filter === 'BUY') return t.includes('BUY');
+  if (filter === 'SELL') return t.includes('SELL') || t.includes('OFFRAMP');
+  if (filter === 'SWAP') return t.includes('SWAP');
+  if (filter === 'SEND') return t.includes('SEND') || t.includes('WITHDRAW');
+  return true;
 }
 
 export default function TransactionsHistoryScreen() {
   const router = useRouter();
   const [transactions, setTransactions] = useState<ZCryptTransaction[]>([]);
+  const [activeFilter, setActiveFilter] = useState<TxFilterKey>('ALL');
   const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -83,6 +118,11 @@ export default function TransactionsHistoryScreen() {
     useCallback(() => {
       loadOrders();
     }, [loadOrders])
+  );
+
+  const filteredTransactions = useMemo(
+    () => transactions.filter((tx) => matchesFilter(tx, activeFilter)),
+    [transactions, activeFilter]
   );
 
   const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
@@ -107,20 +147,41 @@ export default function TransactionsHistoryScreen() {
           <View style={{ width: 38 }} />
         </View>
 
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterStrip}
+        >
+          {FILTERS.map((f) => {
+            const active = f.key === activeFilter;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setActiveFilter(f.key)}
+              >
+                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeader}>
             <History size={14} color={Theme.neonCyan} />
             <Text style={styles.sectionTitle}>ON-RAMP, OFF-RAMP & ON-CHAIN ORDERS</Text>
           </View>
 
-          {transactions.length === 0 ? (
+          {filteredTransactions.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyText}>
                 No orders recorded yet. Your buys, sells, swaps, and sends will appear here.
               </Text>
             </View>
           ) : (
-            transactions.map((tx) => {
+            filteredTransactions.map((tx) => {
               const isPending = tx.status === 'pending_payment';
               return (
                 <TouchableOpacity
@@ -225,6 +286,11 @@ export default function TransactionsHistoryScreen() {
                   )}
 
                   <View style={styles.txDetailRow}>
+                    <Text style={styles.txDetailLabel}>Z-Crypt Fee</Text>
+                    <Text style={styles.txDetailValue}>{selectedTxMeta.feeSummary}</Text>
+                  </View>
+
+                  <View style={styles.txDetailRow}>
                     <Text style={styles.txDetailLabel}>Type</Text>
                     <Text style={styles.txDetailValue}>{selectedTx.type}</Text>
                   </View>
@@ -271,7 +337,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   backBtn: {
     width: 38,
@@ -284,6 +350,19 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  filterStrip: { marginBottom: 14 },
+  filterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: Theme.card,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    marginRight: 8,
+  },
+  filterChipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
+  filterChipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
+  filterChipTextActive: { color: Theme.neonGreen },
   sectionBlock: { marginBottom: 18 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
