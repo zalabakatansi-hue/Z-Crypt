@@ -121,8 +121,9 @@ export default function SwapScreen() {
 
       const breakdown = res?.breakdown as Record<string, unknown> | undefined;
       const isServerLive =
-        Boolean(res?.quotationId) &&
-        !String(res.quotationId).startsWith('local_quote_');
+        Boolean(res?.isLiveMarket) ||
+        (Boolean(res?.quotationId) &&
+          !String(res.quotationId).startsWith('local_quote_'));
 
       const rawNet =
         breakdown?.netUserReceives ??
@@ -223,7 +224,8 @@ export default function SwapScreen() {
       const isLocalQuote =
         !activeQuote.quotationId ||
         activeQuote.quotationId === 'preview' ||
-        activeQuote.quotationId.startsWith('local_quote_');
+        activeQuote.quotationId.startsWith('local_quote_') ||
+        activeQuote.quotationId.startsWith('live_spot_');
 
       if (!isLocalQuote) {
         const confirmed = await quidaxApi.confirmSwap({
