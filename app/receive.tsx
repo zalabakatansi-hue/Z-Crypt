@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   ScrollView,
   Share,
   Clipboard,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -16,6 +17,7 @@ import {
   Share2,
   ShieldAlert,
   QrCode,
+  RefreshCw,
 } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Theme } from '../constants/theme';
@@ -25,6 +27,8 @@ import {
   enrollOrUnlockPasskeyWallet,
   PasskeyWalletAccount,
 } from '../services/passkeyWallet';
+import { SupportedAsset } from '../services/feeEngine';
+import { quidaxApi } from '../services/quidaxApi';
 
 const RECEIVE_ASSETS = [
   { symbol: 'USDC', name: 'USD Coin', network: 'BNB Smart Chain / Base / EVM', chainKey: 'evm' },
@@ -41,33 +45,76 @@ export default function ReceiveCryptoScreen() {
   const params = useLocalSearchParams<{ coin?: string }>();
   const [selectedSymbol, setSelectedSymbol] = useState<string>(params.coin || 'USDC');
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
+  const [quidaxAddress, setQuidaxAddress] = useState<string>('');
+  const [loadingAddress, setLoadingAddress] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    getStoredPasskeyWallet().then((stored) => {
-      if (stored) setWallet(stored);
-    });
-  }, []);
 
   const currentAsset =
     RECEIVE_ASSETS.find((a) => a.symbol === selectedSymbol) || RECEIVE_ASSETS[0];
 
-  const getAddressForChain = (): string => {
-    if (!wallet?.addresses) return 'Tap below to activate your Passkey Wallet address';
-    if (currentAsset.chainKey === 'bitcoin') return wallet.addresses.bitcoin;
-    if (currentAsset.chainKey === 'solana') return wallet.addresses.solana;
-    if (currentAsset.chainKey === 'ton') {
-      return (wallet.addresses as any).ton || wallet.addresses.solana;
-    }
-    return wallet.addresses.evm;
-  };
+  const getPasskeyAddressForChain = useCallback(
+    (acct: PasskeyWalletAccount | null): string => {
+      if (!acct?.addresses) return '';
+      if (currentAsset.chainKey === 'bitcoin') return acct.addresses.bitcoin || '';
+      if (currentAsset.chainKey === 'solana') return acct.addresses.solana || '';
+      if (currentAsset.chainKey === 'ton') {
+        return (acct.addresses as Record<string, string | undefined>).ton || acct.addresses.solana || '';
+      }
+      return acct.addresses.evm || '';
+    },
+    [currentAsset.chainKey]
+  );
 
-  const activeAddress = getAddressForChain();
+  const loadDepositAddress = useCallback(
+    async (acct: PasskeyWalletAccount | null) => {
+      const fallbackAddr = getPasskeyAddressForChain(acct);
+      setLoadingAddress(true);
+      try {
+        const depositInfo = await quidaxApi.getDepositAddress(
+          currentAsset.symbol as SupportedAsset
+        );
+        const resolved = String(depositInfo?.address || '').trim();
+        setQuidaxAddress(resolved || fallbackAddr);
+      } catch {
+        setQuidaxAddress(fallbackAddr);
+      } finally {
+        setLoadingAddress(false);
+      }
+    },
+    [currentAsset.symbol, getPasskeyAddressForChain]
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    getStoredPasskeyWallet()
+      .then((stored) => {
+        if (!mounted) return;
+        if (stored) setWallet(stored);
+        loadDepositAddress(stored || null).catch(() => {});
+      })
+      .catch(() => {
+        if (mounted) loadDepositAddress(null).catch(() => {});
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [loadDepositAddress]);
+
+  const activeAddress =
+    quidaxAddress ||
+    getPasskeyAddressForChain(wallet) ||
+    'Tap below to activate your Passkey Wallet address';
+
+  const hasUsableAddress = Boolean(
+    quidaxAddress || getPasskeyAddressForChain(wallet)
+  );
 
   const handleCopy = async () => {
-    if (!wallet) {
+    if (!hasUsableAddress) {
       const created = await enrollOrUnlockPasskeyWallet('Generate Z-Crypt Deposit Addresses');
       setWallet(created);
+      await loadDepositAddress(created);
       return;
     }
     Clipboard.setString(activeAddress);
@@ -76,7 +123,7 @@ export default function ReceiveCryptoScreen() {
   };
 
   const handleShare = async () => {
-    if (!wallet) return;
+    if (!hasUsableAddress) return;
     await Share.share({
       message: `My Z-Crypt ${currentAsset.symbol} (${currentAsset.network}) address:\n${activeAddress}`,
     });
@@ -90,7 +137,13 @@ export default function ReceiveCryptoScreen() {
             <ArrowLeft size={20} color={Theme.textPrimary} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Receive Crypto</Text>
-          <View style={{ width: 38 }} />
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => loadDepositAddress(wallet)}
+            disabled={loadingAddress}
+          >
+            <RefreshCw size={17} color={Theme.neonCyan} />
+          </TouchableOpacity>
         </View>
 
         <Text style={styles.sectionLabel}>SELECT ASSET & NETWORK</Text>
@@ -127,8 +180,16 @@ export default function ReceiveCryptoScreen() {
           </View>
 
           <View style={styles.qrFrame}>
-            <QrCode size={150} color={Theme.neonGreen} />
-            <Text style={styles.qrHint}>SELF-CUSTODIAL MPC DEPOSIT ADDRESS</Text>
+            {loadingAddress ? (
+              <ActivityIndicator size="large" color={Theme.neonGreen} />
+            ) : (
+              <QrCode size={150} color={Theme.neonGreen} />
+            )}
+            <Text style={styles.qrHint}>
+              {quidaxAddress
+                ? 'QUIDAX & SELF-CUSTODIAL DEPOSIT ADDRESS'
+                : 'SELF-CUSTODIAL MPC DEPOSIT ADDRESS'}
+            </Text>
           </View>
 
           <View style={styles.addressBox}>
@@ -148,7 +209,7 @@ export default function ReceiveCryptoScreen() {
                 <>
                   <Copy size={16} color={Theme.darkTextOnNeon} />
                   <Text style={styles.copyBtnText}>
-                    {wallet ? 'Copy Address' : 'Activate Wallet'}
+                    {hasUsableAddress ? 'Copy Address' : 'Activate Wallet'}
                   </Text>
                 </>
               )}
@@ -157,7 +218,7 @@ export default function ReceiveCryptoScreen() {
             <TouchableOpacity
               style={styles.shareBtn}
               onPress={handleShare}
-              disabled={!wallet}
+              disabled={!hasUsableAddress}
             >
               <Share2 size={16} color={Theme.neonCyan} />
               <Text style={styles.shareBtnText}>Share</Text>
