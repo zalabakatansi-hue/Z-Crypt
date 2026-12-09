@@ -37,6 +37,7 @@ import {
   HeadPoseDirection,
 } from '../services/kycStorage';
 import { pushStatusAlert } from '../services/alertsStorage';
+import { quidaxApi } from '../services/quidaxApi';
 
 const API_BASE = 'https://z-crypt-server.onrender.com';
 
@@ -282,12 +283,14 @@ export default function NinKycScreen() {
 
     setSubmittingFinal(true);
     try {
+      const cleanFullName = fullName.trim();
+      const verifiedAt = new Date().toISOString();
       const payload = {
         nin,
-        fullName: fullName.trim(),
+        fullName: cleanFullName,
         documentSource: ninDocSource,
         livenessPoses: ['left', 'right', 'down', 'up'] as HeadPoseDirection[],
-        verifiedAt: new Date().toISOString(),
+        verifiedAt,
       };
 
       await fetch(`${API_BASE}/api/kyc/verify`, {
@@ -296,21 +299,28 @@ export default function NinKycScreen() {
         body: JSON.stringify(payload),
       }).catch(() => null);
 
+      const quidaxAny = quidaxApi as unknown as Record<string, unknown>;
+      if (typeof quidaxAny.syncKycStatus === 'function') {
+        await (quidaxAny.syncKycStatus as (data: Record<string, unknown>) => Promise<unknown>)(
+          payload
+        ).catch(() => null);
+      }
+
       await saveVerifiedNinProfile({
         nin,
-        fullName: fullName.trim(),
+        fullName: cleanFullName,
         ninDocumentUri: ninDocUri,
         selfieUri,
         livenessPoses: ['left', 'right', 'down', 'up'],
-        verifiedAt: payload.verifiedAt,
+        verifiedAt,
         status: 'verified',
       });
 
-      setExistingVerifiedName(fullName.trim());
+      setExistingVerifiedName(cleanFullName);
 
       await pushStatusAlert(
         'NIN & Biometric KYC Verified',
-        `${fullName.trim()} • NGN on/off-ramp limits active`
+        `${cleanFullName} • NGN on/off-ramp limits active`
       );
 
       Alert.alert(
@@ -670,97 +680,4 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   docThumb: { width: 64, height: 44, borderRadius: 8 },
-  selfieThumb: { width: 48, height: 48, borderRadius: 24 },
-  previewTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  previewSub: { color: Theme.neonGreen, fontSize: 11, marginTop: 2 },
-  secondaryActionBtn: {
-    backgroundColor: '#07291E',
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  secondaryActionText: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
-  editLinkBtn: { alignItems: 'center', marginTop: 10 },
-  editLinkText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  helperText: { color: Theme.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 8 },
-  biometricOpenBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonCyan,
-    borderRadius: 14,
-    paddingVertical: 13,
-    marginTop: 12,
-  },
-  biometricOpenText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    borderRadius: 16,
-    paddingVertical: 15,
-    marginTop: 4,
-  },
-  submitBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
-  disabledBtn: { opacity: 0.45 },
-  modalContainer: { flex: 1, backgroundColor: Theme.bg, padding: 16 },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  posePillsRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
-  posePill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    alignItems: 'center',
-  },
-  posePillActive: { borderColor: Theme.neonCyan, backgroundColor: '#071F29' },
-  posePillDone: { borderColor: Theme.neonGreen, backgroundColor: '#07291E' },
-  posePillText: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800' },
-  posePillTextActive: { color: Theme.neonCyan },
-  posePillTextDone: { color: Theme.neonGreen },
-  cameraWrapper: {
-    flex: 1,
-    borderRadius: 22,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  instructionCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  instructionTop: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
-  instructionTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', flex: 1 },
-  poseCheckBtn: {
-    backgroundColor: Theme.neonCyan,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  poseCheckBtnText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
-  capturePhotoBtn: {
-    backgroundColor: Theme.neonGreen,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  capturePhotoBtnText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
-});
+  selfieThumb: { width: 48, height: 48,
