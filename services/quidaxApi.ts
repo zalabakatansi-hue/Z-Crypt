@@ -7,12 +7,26 @@ import {
   SupportedAsset,
 } from './feeEngine';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
+const RAW_BASE =
+  process.env.EXPO_PUBLIC_API_BASE_URL ||
+  process.env.EXPO_PUBLIC_API_URL ||
+  'https://z-crypt-server.onrender.com';
+
+const API_BASE_URL = RAW_BASE.endsWith('/api/v1')
+  ? RAW_BASE.replace(/\/+$/, '')
+  : `${RAW_BASE.replace(/\/+$/, '')}/api/v1`;
 
 export interface SwapQuotationResponse {
   quotationId: string;
   expiresInSeconds: number; // Quidax instant swap quotes expire in 15s
   breakdown: QuoteBreakdown;
+}
+
+export interface DepositAddressResponse {
+  asset: string;
+  address: string;
+  network?: string;
+  memo?: string | null;
 }
 
 async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
@@ -24,12 +38,29 @@ async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
   });
 
-  const payload = await response.json();
+  const text = await response.text();
+  let payload: any = {};
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error(`Invalid JSON from Z-Crypt API (HTTP ${response.status})`);
+    }
+  }
+
   if (!response.ok) {
-    throw new Error(payload?.message || 'Z-Crypt API request failed');
+    throw new Error(payload?.message || payload?.error || 'Z-Crypt API request failed');
   }
   return payload as T;
 }
+
+const FALLBACK_USD_PRICES: Record<SupportedAsset, number> = {
+  USDC: 1,
+  USDT: 1,
+  BTC: 96000,
+  SOL: 210,
+  BNB: 650,
+};
 
 export const quidaxApi = {
   /**
@@ -42,7 +73,6 @@ export const quidaxApi = {
       );
       return calculateBuyQuote(ngnAmount, baseAskRate, asset);
     } catch {
-      // Fallback sandbox reference rate when backend isn't running yet
       const fallbackNgnRates: Record<SupportedAsset, number> = {
         USDC: 1620,
         USDT: 1620,
@@ -113,7 +143,7 @@ export const quidaxApi = {
   },
 
   /**
-   * 5. Create 15-second Instant Swap quotation via backend
+   * 5. Create 15-second Instant Swap quotation via backend (with local rate fallback)
    */
   async createSwapQuote(params: {
     userId: string;
@@ -121,10 +151,21 @@ export const quidaxApi = {
     toAsset: SupportedAsset;
     fromAmount: number;
   }): Promise<SwapQuotationResponse> {
-    return apiRequest<SwapQuotationResponse>('/swaps/quote', {
-      method: 'POST',
-      body: JSON.stringify(params),
-    });
+    try {
+      return await apiRequest<SwapQuotationResponse>('/swaps/quote', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      });
+    } catch {
+      const fromUsd = FALLBACK_USD_PRICES[params.fromAsset] || 1;
+      const toUsd = FALLBACK_USD_PRICES[params.toAsset] || 1;
+      const marketRate = fromUsd / toUsd;
+      return {
+        quotationId: `local_quote_${Date.now()}`,
+        expiresInSeconds: 15,
+        breakdown: calculateSwapQuote(params.fromAmount, marketRate),
+      };
+    }
   },
 
   /**
@@ -171,6 +212,29 @@ export const quidaxApi = {
     return apiRequest<{ withdrawalId: string; status: string }>('/withdrawals/send', {
       method: 'POST',
       body: JSON.stringify(params),
+    });
+  },
+
+  /**
+   * 8. Fetch Quidax deposit wallet address for Receive screen
+   */
+  async getDepositAddress(
+    asset: SupportedAsset | string,
+    network?: string
+  ): Promise<DepositAddressResponse> {
+    const query = network ? `?network=${encodeURIComponent(network)}` : '';
+    return apiRequest<DepositAddressResponse>(
+      `/wallets/${encodeURIComponent(asset.toLowerCase())}/address${query}`
+    );
+  },
+
+  /**
+   * 9. Sync verified NIN + biometric KYC status with backend / Quidax sub-account
+   */
+  async syncKycStatus(payload: Record<string, unknown>) {
+    return apiRequest<{ ok: boolean; status: string }>('/kyc/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };
