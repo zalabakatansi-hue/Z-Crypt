@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -33,13 +33,41 @@ import {
 } from '../services/passkeyWallet';
 import { recordTransaction } from '../services/transactionsApi';
 import { pushStatusAlert } from '../services/alertsStorage';
+import * as MarketApi from '../services/marketApi';
+import { SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
+import { quidaxApi } from '../services/quidaxApi';
 
 const ASSETS = [
-  { symbol: 'USDC', network: 'BNB Smart Chain / Base', explorer: 'https://bscscan.com/tx/' },
-  { symbol: 'USDT', network: 'BNB Smart Chain / Tron', explorer: 'https://bscscan.com/tx/' },
-  { symbol: 'SOL', network: 'Solana Mainnet', explorer: 'https://solscan.io/tx/' },
-  { symbol: 'BTC', network: 'Bitcoin Native', explorer: 'https://mempool.space/tx/' },
-  { symbol: 'BNB', network: 'BNB Smart Chain', explorer: 'https://bscscan.com/tx/' },
+  {
+    symbol: 'USDC',
+    network: 'BNB Smart Chain / Base',
+    explorer: 'https://bscscan.com/tx/',
+    defaultUsdPrice: 1.0,
+  },
+  {
+    symbol: 'USDT',
+    network: 'BNB Smart Chain / Tron',
+    explorer: 'https://bscscan.com/tx/',
+    defaultUsdPrice: 1.0,
+  },
+  {
+    symbol: 'SOL',
+    network: 'Solana Mainnet',
+    explorer: 'https://solscan.io/tx/',
+    defaultUsdPrice: 185,
+  },
+  {
+    symbol: 'BTC',
+    network: 'Bitcoin Native',
+    explorer: 'https://mempool.space/tx/',
+    defaultUsdPrice: 92400,
+  },
+  {
+    symbol: 'BNB',
+    network: 'BNB Smart Chain',
+    explorer: 'https://bscscan.com/tx/',
+    defaultUsdPrice: 640,
+  },
 ] as const;
 
 function extractAddressFromQr(rawData: string): string {
@@ -58,6 +86,13 @@ export default function SendCryptoScreen() {
   const [sending, setSending] = useState(false);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   const [biometricLabel, setBiometricLabel] = useState<string>('Face ID / Fingerprint');
+  const [prices, setPrices] = useState<Record<string, number>>({
+    USDC: 1.0,
+    USDT: 1.0,
+    SOL: 185,
+    BTC: 92400,
+    BNB: 640,
+  });
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedOnce, setScannedOnce] = useState(false);
@@ -70,6 +105,43 @@ export default function SendCryptoScreen() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
+          const live = await MarketApi.fetchLiveMarketPrices();
+          if (mounted && live) {
+            setPrices((prev) => ({
+              ...prev,
+              BTC: Number(live.btcUsd) > 0 ? Number(live.btcUsd) : prev.BTC,
+              SOL: Number(live.solUsd) > 0 ? Number(live.solUsd) : prev.SOL,
+              BNB: Number(live.bnbUsd) > 0 ? Number(live.bnbUsd) : prev.BNB,
+            }));
+          }
+        }
+      } catch {
+        // Keep fallback USD prices
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const numericAmount = Math.max(0, Number(amount) || 0);
+  const activeUsdPrice = Number(prices[selectedAsset.symbol] ?? selectedAsset.defaultUsdPrice ?? 1);
+
+  const sendQuote = useMemo(
+    () =>
+      quidaxApi.previewSend(
+        numericAmount,
+        selectedAsset.symbol as SupportedAsset,
+        activeUsdPrice
+      ),
+    [numericAmount, selectedAsset.symbol, activeUsdPrice]
+  );
 
   const handleOpenScanner = async () => {
     setScannedOnce(false);
@@ -96,7 +168,6 @@ export default function SendCryptoScreen() {
 
   const handleBroadcastSend = async () => {
     const cleanRecipient = recipient.trim();
-    const numericAmount = Number(amount);
 
     if (cleanRecipient.length < 12) {
       Alert.alert('Invalid Address', 'Paste or scan a valid recipient wallet address.');
@@ -123,21 +194,22 @@ export default function SendCryptoScreen() {
         type: 'SEND',
         status: 'completed',
         coin: selectedAsset.symbol,
-        cryptoAmount: numericAmount,
+        cryptoAmount: sendQuote.netUserReceives,
         counterparty: cleanRecipient,
         txHash,
         walletAddress: stored?.addresses?.evm || null,
+        platformFeeUsd: sendQuote.zcryptNetProfitNgnOrUsd,
       });
 
       await pushStatusAlert(
         `${selectedAsset.symbol} Transfer Broadcasted`,
-        `Sent ${numericAmount} ${selectedAsset.symbol} on ${selectedAsset.network}.`
+        `Sent ${sendQuote.netUserReceives} ${selectedAsset.symbol} on ${selectedAsset.network}.`
       );
 
       setLastTxHash(txHash);
       Alert.alert(
         'Transfer Broadcasted',
-        `${numericAmount} ${selectedAsset.symbol} signed via ${biometricLabel} Passkey and broadcasted on ${selectedAsset.network}.`
+        `${sendQuote.netUserReceives} ${selectedAsset.symbol} (after network + Z-Crypt convenience fee) signed via ${biometricLabel} Passkey and broadcasted on ${selectedAsset.network}.`
       );
     } catch (err: any) {
       Alert.alert('Send Cancelled', err?.message || 'Passkey authorization was cancelled.');
@@ -202,6 +274,29 @@ export default function SendCryptoScreen() {
             placeholderTextColor={Theme.textSecondary}
             keyboardType="decimal-pad"
           />
+
+          <View style={styles.feeBreakdownBox}>
+            <View style={styles.feeRow}>
+              <Text style={styles.feeLabel}>Network Fee</Text>
+              <Text style={styles.feeVal}>
+                {sendQuote.networkOrBankCost} {selectedAsset.symbol}
+              </Text>
+            </View>
+            <View style={styles.feeRow}>
+              <Text style={styles.feeLabel}>
+                Z-Crypt Fee (${ZCRYPT_FEE_CONFIG.sendConvenienceFeeUsd.toFixed(2)})
+              </Text>
+              <Text style={styles.feeVal}>
+                {sendQuote.platformFee} {selectedAsset.symbol}
+              </Text>
+            </View>
+            <View style={[styles.feeRow, styles.feeRowLast]}>
+              <Text style={styles.feeLabelStrong}>Recipient Receives</Text>
+              <Text style={styles.feeValHighlight}>
+                {sendQuote.netUserReceives} {selectedAsset.symbol}
+              </Text>
+            </View>
+          </View>
 
           <View style={styles.securityBox}>
             <ShieldCheck size={16} color={Theme.neonGreen} />
@@ -351,11 +446,35 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '900',
   },
+  feeBreakdownBox: {
+    marginTop: 14,
+    backgroundColor: Theme.cardElevated,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    gap: 6,
+  },
+  feeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  feeRowLast: {
+    marginTop: 4,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: Theme.border,
+  },
+  feeLabel: { color: Theme.textSecondary, fontSize: 12 },
+  feeVal: { color: Theme.textPrimary, fontSize: 12, fontWeight: '700' },
+  feeLabelStrong: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
+  feeValHighlight: { color: Theme.neonGreen, fontSize: 13, fontWeight: '900' },
   securityBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 16,
+    marginTop: 14,
     backgroundColor: '#07291E',
     padding: 12,
     borderRadius: 12,
