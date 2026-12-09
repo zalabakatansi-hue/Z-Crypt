@@ -48,6 +48,8 @@ import * as ChainBalances from '../../services/chainBalances';
 import * as AlertsStorage from '../../services/alertsStorage';
 import * as SupportApi from '../../services/supportApi';
 import { marketSync, MarketSymbol } from '../../services/marketSync';
+import { SupportedAsset, ZCRYPT_FEE_CONFIG } from '../../services/feeEngine';
+import { quidaxApi } from '../../services/quidaxApi';
 
 const BANNER_DURATION_MS = 8_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
@@ -588,21 +590,24 @@ export default function WalletHomeScreen() {
         const activeWallet =
           walletObj ?? (typeof getStored === 'function' ? await getStored() : null);
 
-        if (!activeWallet?.addresses || typeof ChainBalances.fetchOnChainBalances !== 'function') {
-          setSyncingChain(false);
-          return;
-        }
-
-        setSyncingChain(true);
-
         const timeoutPromise = new Promise<null>((resolve) => {
           timeoutHandle = setTimeout(() => resolve(null), CHAIN_SYNC_TIMEOUT_MS);
         });
 
-        await Promise.race([
-          ChainBalances.fetchOnChainBalances(activeWallet.addresses),
-          timeoutPromise,
-        ]);
+        const syncTasks: Promise<unknown>[] = [];
+
+        if (activeWallet?.addresses && typeof ChainBalances.fetchOnChainBalances === 'function') {
+          syncTasks.push(ChainBalances.fetchOnChainBalances(activeWallet.addresses));
+        }
+
+        if (typeof quidaxApi.getBalances === 'function') {
+          syncTasks.push(quidaxApi.getBalances().catch(() => null));
+        }
+
+        if (syncTasks.length > 0) {
+          setSyncingChain(true);
+          await Promise.race([Promise.allSettled(syncTasks), timeoutPromise]);
+        }
 
         if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
         await enforceZeroBalance();
@@ -779,6 +784,20 @@ export default function WalletHomeScreen() {
   const handleDrawerInfo = (title: string, message: string) => {
     closeDrawer();
     Alert.alert(title, message);
+  };
+
+  const handleInspectAssetFeeRule = (symbol: SupportedAsset) => {
+    const sampleSend = quidaxApi.previewSend(100, symbol, marketPrices[symbol]?.usdPrice ?? 1);
+    Alert.alert(
+      `${symbol} Liquidity & Fee Schedule`,
+      `Buy Spread: ${(ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1)}%\nSell Spread: ${(
+        ZCRYPT_FEE_CONFIG.sellSpreadPct * 100
+      ).toFixed(1)}% + ₦${ZCRYPT_FEE_CONFIG.sellFlatPayoutFeeNgn} payout fee\nSwap Fee: ${(
+        ZCRYPT_FEE_CONFIG.swapFeePct * 100
+      ).toFixed(1)}%\nSend Convenience Fee: $${ZCRYPT_FEE_CONFIG.sendConvenienceFeeUsd.toFixed(
+        2
+      )} (sample 100 ${symbol} net send: ${sampleSend.netUserReceives} ${symbol})`
+    );
   };
 
   return (
@@ -1353,9 +1372,11 @@ export default function WalletHomeScreen() {
                 </View>
 
                 <Text style={styles.modalNet}>{selectedAsset.network}</Text>
-                <Text style={styles.modalPrice}>
-                  Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} • 24h: {selectedAsset.change24h >= 0 ? '+' : ''}{selectedAsset.change24h.toFixed(2)}%
-                </Text>
+                <TouchableOpacity onPress={() => handleInspectAssetFeeRule(selectedAsset.symbol)}>
+                  <Text style={styles.modalPrice}>
+                    Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} • 24h: {selectedAsset.change24h >= 0 ? '+' : ''}{selectedAsset.change24h.toFixed(2)}% • Fees
+                  </Text>
+                </TouchableOpacity>
                 <Text style={styles.modalBal}>
                   Balance: {selectedAsset.balance} {selectedAsset.symbol}
                 </Text>
