@@ -20,6 +20,7 @@ export interface SwapQuotationResponse {
   quotationId: string;
   expiresInSeconds: number; // Quidax instant swap quotes expire in 15s
   breakdown: QuoteBreakdown;
+  isLiveMarket?: boolean;
 }
 
 export interface DepositAddressResponse {
@@ -54,13 +55,72 @@ async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-const FALLBACK_USD_PRICES: Record<SupportedAsset, number> = {
+const FALLBACK_USD_PRICES: Record<string, number> = {
   USDC: 1,
   USDT: 1,
-  BTC: 96000,
-  SOL: 210,
-  BNB: 650,
+  BTC: 90000,
+  SOL: 135,
+  BNB: 620,
+  ETH: 2050,
+  TON: 3.5,
 };
+
+const COINGECKO_IDS: Record<string, string> = {
+  USDC: 'usd-coin',
+  USDT: 'tether',
+  BTC: 'bitcoin',
+  SOL: 'solana',
+  BNB: 'binancecoin',
+  ETH: 'ethereum',
+  TON: 'the-open-network',
+};
+
+let cachedSpotPrices: Record<string, number> | null = null;
+let cachedSpotFetchedAt = 0;
+
+async function fetchLiveUsdPrices(): Promise<{
+  prices: Record<string, number>;
+  isLive: boolean;
+}> {
+  const now = Date.now();
+  if (cachedSpotPrices && now - cachedSpotFetchedAt < 12_000) {
+    return { prices: cachedSpotPrices, isLive: true };
+  }
+
+  try {
+    const ids = Object.values(COINGECKO_IDS).join(',');
+    const res = await fetch(
+      `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd`
+    );
+    if (!res.ok) throw new Error('CoinGecko spot fetch failed');
+    const data = await res.json();
+
+    const liveMap: Record<string, number> = { ...FALLBACK_USD_PRICES };
+    let updatedCount = 0;
+
+    for (const [symbol, cgId] of Object.entries(COINGECKO_IDS)) {
+      const usdVal = Number(data?.[cgId]?.usd);
+      if (Number.isFinite(usdVal) && usdVal > 0) {
+        liveMap[symbol] = usdVal;
+        updatedCount++;
+      }
+    }
+
+    if (updatedCount > 0) {
+      cachedSpotPrices = liveMap;
+      cachedSpotFetchedAt = now;
+      return { prices: liveMap, isLive: true };
+    }
+  } catch {
+    // Fall through to cached or static fallback prices
+  }
+
+  if (cachedSpotPrices) {
+    return { prices: cachedSpotPrices, isLive: true };
+  }
+
+  return { prices: FALLBACK_USD_PRICES, isLive: false };
+}
 
 export const quidaxApi = {
   /**
@@ -143,27 +203,37 @@ export const quidaxApi = {
   },
 
   /**
-   * 5. Create 15-second Instant Swap quotation via backend (with local rate fallback)
+   * 5. Create 15-second Instant Swap quotation via backend (with live CoinGecko spot fallback)
    */
   async createSwapQuote(params: {
     userId: string;
-    fromAsset: SupportedAsset;
-    toAsset: SupportedAsset;
+    fromAsset: SupportedAsset | string;
+    toAsset: SupportedAsset | string;
     fromAmount: number;
   }): Promise<SwapQuotationResponse> {
     try {
-      return await apiRequest<SwapQuotationResponse>('/swaps/quote', {
+      const serverQuote = await apiRequest<SwapQuotationResponse>('/swaps/quote', {
         method: 'POST',
         body: JSON.stringify(params),
       });
+      if (serverQuote?.quotationId && serverQuote?.breakdown) {
+        return { ...serverQuote, isLiveMarket: true };
+      }
+      throw new Error('Incomplete swap quote from server');
     } catch {
-      const fromUsd = FALLBACK_USD_PRICES[params.fromAsset] || 1;
-      const toUsd = FALLBACK_USD_PRICES[params.toAsset] || 1;
+      const { prices, isLive } = await fetchLiveUsdPrices();
+      const fromUsd = prices[params.fromAsset] || 1;
+      const toUsd = prices[params.toAsset] || 1;
       const marketRate = fromUsd / toUsd;
       return {
-        quotationId: `local_quote_${Date.now()}`,
+        quotationId: `${isLive ? 'live_spot' : 'local_quote'}_${Date.now()}`,
         expiresInSeconds: 15,
-        breakdown: calculateSwapQuote(params.fromAmount, marketRate),
+        breakdown: calculateSwapQuote(
+          params.fromAmount,
+          marketRate,
+          params.toAsset as SupportedAsset
+        ),
+        isLiveMarket: isLive,
       };
     }
   },
