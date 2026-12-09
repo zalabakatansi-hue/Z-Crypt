@@ -10,9 +10,15 @@ export interface ZCryptTransaction {
   type: 'BUY_CRYPTO' | 'SELL_CRYPTO' | 'SEND' | 'SWAP' | string;
   status: 'pending_payment' | 'processing' | 'completed' | string;
   coin: string;
+  network?: string | null;
   cryptoAmount?: number | null;
   amountNgn?: number | null;
   usdValue?: number | null;
+  platformFeeNgn?: number | null;
+  platformFeeUsd?: number | null;
+  platformFeeAmount?: number | null;
+  quidaxOrderId?: string | null;
+  quidaxQuoteId?: string | null;
   bankName?: string | null;
   accountNumber?: string | null;
   accountName?: string | null;
@@ -30,6 +36,7 @@ export interface BankTransferDetails {
   amountNgn: number;
   expiresAt: string;
   status: string;
+  quidaxOrderId?: string;
 }
 
 async function parseJsonSafe(res: Response): Promise<any> {
@@ -118,9 +125,15 @@ export async function recordTransaction(
     type: payload.type || 'BUY_CRYPTO',
     status: payload.status || 'pending_payment',
     coin: payload.coin || 'USDC',
+    network: payload.network ?? null,
     cryptoAmount: payload.cryptoAmount ?? null,
     amountNgn: payload.amountNgn ?? null,
     usdValue: payload.usdValue ?? null,
+    platformFeeNgn: payload.platformFeeNgn ?? null,
+    platformFeeUsd: payload.platformFeeUsd ?? null,
+    platformFeeAmount: payload.platformFeeAmount ?? null,
+    quidaxOrderId: payload.quidaxOrderId ?? null,
+    quidaxQuoteId: payload.quidaxQuoteId ?? null,
     bankName: payload.bankName ?? null,
     accountNumber: payload.accountNumber ?? null,
     accountName: payload.accountName ?? null,
@@ -150,6 +163,51 @@ export async function recordTransaction(
   }
 }
 
+export async function recordSwapTransaction(params: {
+  fromCoin: string;
+  toCoin: string;
+  netToAmount: number;
+  swapFeeToAmount?: number | null;
+  quidaxQuoteId?: string | null;
+  walletAddress?: string | null;
+  status?: string;
+}): Promise<ZCryptTransaction | null> {
+  return recordTransaction({
+    type: 'SWAP',
+    status: params.status || 'completed',
+    coin: `${params.fromCoin}→${params.toCoin}`,
+    cryptoAmount: params.netToAmount,
+    platformFeeAmount: params.swapFeeToAmount ?? null,
+    quidaxQuoteId: params.quidaxQuoteId ?? null,
+    walletAddress: params.walletAddress ?? null,
+  });
+}
+
+export async function recordSendTransaction(params: {
+  coin: string;
+  network?: string | null;
+  netAmount: number;
+  feeAmount?: number | null;
+  feeUsd?: number | null;
+  recipientAddress: string;
+  txHash?: string | null;
+  walletAddress?: string | null;
+  status?: string;
+}): Promise<ZCryptTransaction | null> {
+  return recordTransaction({
+    type: 'SEND',
+    status: params.status || 'completed',
+    coin: params.coin,
+    network: params.network ?? null,
+    cryptoAmount: params.netAmount,
+    platformFeeAmount: params.feeAmount ?? null,
+    platformFeeUsd: params.feeUsd ?? null,
+    counterparty: params.recipientAddress,
+    txHash: params.txHash ?? null,
+    walletAddress: params.walletAddress ?? null,
+  });
+}
+
 // --- BUY CRYPTO (BANK TRANSFER & CARD) ---
 
 export async function startBankTransferBuy(params: {
@@ -158,6 +216,7 @@ export async function startBankTransferBuy(params: {
   coin: string;
   cryptoAmount: number;
   usdValue?: number | null;
+  platformFeeNgn?: number | null;
   walletAddress?: string | null;
 }): Promise<BankTransferDetails> {
   const res = await fetch(`${API_BASE}/api/buy/bank-transfer`, {
@@ -181,6 +240,8 @@ export async function startBankTransferBuy(params: {
     cryptoAmount: params.cryptoAmount,
     amountNgn: params.amountNgn,
     usdValue: params.usdValue ?? null,
+    platformFeeNgn: params.platformFeeNgn ?? null,
+    quidaxOrderId: transfer.quidaxOrderId ?? null,
     bankName: transfer.bankName,
     accountNumber: transfer.accountNumber,
     accountName: transfer.accountName,
@@ -196,6 +257,7 @@ export async function startCardBuyCheckout(params: {
   coin: string;
   cryptoAmount: number;
   usdValue?: number | null;
+  platformFeeNgn?: number | null;
   walletAddress?: string | null;
 }): Promise<{ reference: string; authorizationUrl: string }> {
   const res = await fetch(`${API_BASE}/api/buy/card`, {
@@ -216,6 +278,7 @@ export async function startCardBuyCheckout(params: {
     cryptoAmount: params.cryptoAmount,
     amountNgn: params.amountNgn,
     usdValue: params.usdValue ?? null,
+    platformFeeNgn: params.platformFeeNgn ?? null,
     counterparty: 'Paystack Card',
     walletAddress: params.walletAddress ?? null,
   });
@@ -232,6 +295,7 @@ export async function confirmBuyPayment(params: {
   cryptoAmount: number;
   amountNgn: number;
   usdValue?: number | null;
+  platformFeeNgn?: number | null;
   walletAddress?: string | null;
 }): Promise<{ paid: boolean; status: string; gatewayResponse?: string }> {
   const res = await fetch(
@@ -251,6 +315,7 @@ export async function confirmBuyPayment(params: {
       cryptoAmount: params.cryptoAmount,
       amountNgn: params.amountNgn,
       usdValue: params.usdValue ?? null,
+      platformFeeNgn: params.platformFeeNgn ?? null,
       walletAddress: params.walletAddress ?? null,
     });
   }
@@ -284,6 +349,7 @@ export async function releaseOfframpNgnPayout(params: {
   cryptoAmount: number;
   amountNgn: number;
   usdValue?: number | null;
+  platformFeeNgn?: number | null;
   bankName: string;
   bankCode: string;
   accountNumber: string;
@@ -315,6 +381,8 @@ export async function releaseOfframpNgnPayout(params: {
     cryptoAmount: params.cryptoAmount,
     amountNgn: params.amountNgn,
     usdValue: params.usdValue ?? null,
+    platformFeeNgn: params.platformFeeNgn ?? null,
+    quidaxOrderId: order.quidaxOrderId ?? order.id ?? null,
     bankName: params.bankName,
     accountNumber: params.accountNumber,
     accountName: params.accountName,
@@ -335,6 +403,7 @@ export async function releaseOfframpNgnPayout(params: {
       coin: params.coin,
       cryptoAmount: params.cryptoAmount,
       amountNgn: params.amountNgn,
+      platformFeeNgn: params.platformFeeNgn ?? null,
       bankName: params.bankName,
       accountNumber: params.accountNumber,
       accountName: params.accountName,
