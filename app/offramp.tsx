@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,8 @@ import { CoinIcon } from '../components/CoinIcon';
 import * as MarketApi from '../services/marketApi';
 import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
+import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
+import { quidaxApi } from '../services/quidaxApi';
 
 const SELL_COINS = [
   { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0 },
@@ -63,7 +65,13 @@ export default function OfframpSellScreen() {
     SOL: 185,
     BNB: 640,
   });
+  const [quidaxBidNgnPerAsset, setQuidaxBidNgnPerAsset] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const activeCoin =
+    SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0];
+  const unitUsd = Number(prices[activeCoin.symbol] ?? activeCoin.usdPrice ?? 0);
+  const numericAmount = Math.max(0, parseFloat(amount) || 0);
 
   useEffect(() => {
     let mounted = true;
@@ -89,12 +97,41 @@ export default function OfframpSellScreen() {
     };
   }, []);
 
-  const activeCoin =
-    SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0];
-  const unitUsd = Number(prices[activeCoin.symbol] ?? activeCoin.usdPrice ?? 0);
-  const numericAmount = Math.max(0, parseFloat(amount) || 0);
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const fallbackBid = unitUsd * DEFAULT_NGN_PER_USD;
+      try {
+        const quote = await quidaxApi.getSellQuote(
+          numericAmount > 0 ? numericAmount : 1,
+          activeCoin.symbol as SupportedAsset
+        );
+        if (mounted && quote?.baseRate > 0) {
+          setQuidaxBidNgnPerAsset(quote.baseRate);
+        } else if (mounted) {
+          setQuidaxBidNgnPerAsset(fallbackBid);
+        }
+      } catch {
+        if (mounted) {
+          setQuidaxBidNgnPerAsset(fallbackBid);
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [activeCoin.symbol, unitUsd, numericAmount]);
+
+  const effectiveBidBase = quidaxBidNgnPerAsset ?? unitUsd * DEFAULT_NGN_PER_USD;
+
+  const sellQuote = useMemo(
+    () =>
+      calculateSellQuote(numericAmount, effectiveBidBase, ZCRYPT_FEE_CONFIG),
+    [numericAmount, effectiveBidBase]
+  );
+
   const estimatedUsd = numericAmount * unitUsd;
-  const estimatedNgn = estimatedUsd * DEFAULT_NGN_PER_USD;
+  const estimatedNgn = sellQuote.netUserReceives;
 
   const isOtherBank = selectedBank === 'Other';
   const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
@@ -185,6 +222,8 @@ export default function OfframpSellScreen() {
             cryptoAmount: number;
             amountNgn: number;
             usdValue: number;
+            platformFeeNgn: number;
+            zcryptNetProfitNgn: number;
             bankName: string;
             bankCode: string;
             accountNumber: string;
@@ -199,6 +238,8 @@ export default function OfframpSellScreen() {
           cryptoAmount: numericAmount,
           amountNgn: roundedNgn,
           usdValue: Number(estimatedUsd.toFixed(2)),
+          platformFeeNgn: sellQuote.platformFee,
+          zcryptNetProfitNgn: sellQuote.zcryptNetProfitNgnOrUsd,
           bankName: resolvedBankName,
           bankCode: resolvedBankCode,
           accountNumber: cleanAccount,
@@ -213,6 +254,8 @@ export default function OfframpSellScreen() {
           cryptoAmount: numericAmount,
           amountNgn: roundedNgn,
           usdValue: Number(estimatedUsd.toFixed(2)),
+          platformFeeNgn: sellQuote.platformFee,
+          zcryptNetProfitNgn: sellQuote.zcryptNetProfitNgnOrUsd,
           bankName: resolvedBankName,
           accountNumber: cleanAccount,
           accountName: accountName.trim(),
@@ -258,7 +301,7 @@ export default function OfframpSellScreen() {
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Sell Crypto for NGN</Text>
-            <Text style={styles.subTitle}>Instant Naira bank payout via Paystack</Text>
+            <Text style={styles.subTitle}>Instant Naira bank payout via Paystack & Quidax</Text>
           </View>
         </View>
 
@@ -294,11 +337,11 @@ export default function OfframpSellScreen() {
 
           <View style={styles.quoteBox}>
             <Text style={styles.quoteSub}>
-              Rate: ~₦{DEFAULT_NGN_PER_USD.toLocaleString('en-NG')}/USD • 1 {activeCoin.symbol} ≈ $
-              {unitUsd.toLocaleString('en-US', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+              Net Rate: ~₦
+              {Math.round(sellQuote.userEffectiveRate).toLocaleString('en-NG')}/
+              {activeCoin.symbol} (
+              {(ZCRYPT_FEE_CONFIG.sellSpreadPct * 100).toFixed(1)}% spread • ₦
+              {ZCRYPT_FEE_CONFIG.sellFlatPayoutFeeNgn} payout fee)
             </Text>
             <Text style={styles.ngnOutput}>
               ₦
@@ -313,6 +356,9 @@ export default function OfframpSellScreen() {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               })}
+              {sellQuote.statutoryChargeNgn > 0
+                ? ` • Includes ₦${sellQuote.statutoryChargeNgn} stamp duty`
+                : ''}
             </Text>
           </View>
         </View>
