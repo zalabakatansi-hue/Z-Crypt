@@ -32,10 +32,10 @@ interface SwapTokenItem {
 const SWAP_TOKENS: SwapTokenItem[] = [
   { symbol: 'USDC', name: 'USD Coin', fallbackUsd: 1.0 },
   { symbol: 'USDT', name: 'Tether USD', fallbackUsd: 1.0 },
-  { symbol: 'SOL', name: 'Solana', fallbackUsd: 60.5 },
-  { symbol: 'BNB', name: 'BNB', fallbackUsd: 449.0 },
-  { symbol: 'BTC', name: 'Bitcoin', fallbackUsd: 48550.0 },
-  { symbol: 'ETH', name: 'Ethereum', fallbackUsd: 1447.0 },
+  { symbol: 'SOL', name: 'Solana', fallbackUsd: 60.75 },
+  { symbol: 'BNB', name: 'BNB', fallbackUsd: 473.0 },
+  { symbol: 'BTC', name: 'Bitcoin', fallbackUsd: 48960.0 },
+  { symbol: 'ETH', name: 'Ethereum', fallbackUsd: 1457.0 },
   { symbol: 'TON', name: 'Toncoin', fallbackUsd: 5.4 },
 ];
 
@@ -81,10 +81,14 @@ export default function SwapScreen() {
     (quoteIdPrefix = 'local_quote'): ActiveSwapQuote => {
       const rate =
         toToken.fallbackUsd > 0 ? fromToken.fallbackUsd / toToken.fallbackUsd : 0;
-      const breakdown = calculateSwapQuote(numericAmount, rate);
-      const gross = toSafeNum(breakdown?.grossOutput, 0);
-      const fee = toSafeNum(breakdown?.feeAmount, 0);
-      const net = toSafeNum(breakdown?.netOutput, 0);
+      const breakdown = calculateSwapQuote(
+        numericAmount,
+        rate,
+        toToken.symbol as SupportedAsset
+      );
+      const fee = toSafeNum(breakdown?.platformFee, 0);
+      const net = toSafeNum(breakdown?.netUserReceives, 0);
+      const gross = net + fee;
 
       return {
         quotationId: `${quoteIdPrefix}_${Date.now()}`,
@@ -120,8 +124,14 @@ export default function SwapScreen() {
         Boolean(res?.quotationId) &&
         !String(res.quotationId).startsWith('local_quote_');
 
-      const rawNet = breakdown?.netOutput ?? breakdown?.netToAmount;
-      const rawFee = breakdown?.feeAmount ?? breakdown?.swapFeeToAmount;
+      const rawNet =
+        breakdown?.netUserReceives ??
+        breakdown?.netOutput ??
+        breakdown?.netToAmount;
+      const rawFee =
+        breakdown?.platformFee ??
+        breakdown?.feeAmount ??
+        breakdown?.swapFeeToAmount;
       const rawGross = breakdown?.grossOutput ?? breakdown?.grossToAmount;
 
       const parsedNet = Number(rawNet);
@@ -207,7 +217,7 @@ export default function SwapScreen() {
 
     setSubmittingSwap(true);
     try {
-      let finalNetOut = estimatedOut;
+      const finalNetOut = estimatedOut;
       let confirmedQuoteId = activeQuote.quotationId;
 
       const isLocalQuote =
