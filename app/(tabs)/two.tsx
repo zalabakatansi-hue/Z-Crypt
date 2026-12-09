@@ -14,40 +14,82 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeftRight, ShieldCheck, Clock } from 'lucide-react-native';
 import { Theme } from '../../constants/theme';
 import { CoinIcon } from '../../components/CoinIcon';
-import { recordTransaction } from '../../services/transactionsApi';
+import { recordSwapTransaction } from '../../services/transactionsApi';
 import { pushStatusAlert } from '../../services/alertsStorage';
-import { SupportedAsset, ZCRYPT_FEE_CONFIG } from '../../services/feeEngine';
-import { quidaxApi, QuidaxSwapQuote } from '../../services/quidaxApi';
+import {
+  calculateSwapQuote,
+  SupportedAsset,
+  ZCRYPT_FEE_CONFIG,
+} from '../../services/feeEngine';
+import { quidaxApi } from '../../services/quidaxApi';
 
-const SWAP_TOKENS = [
-  { symbol: 'USDC', name: 'USD Coin', usd: 1.0 },
-  { symbol: 'USDT', name: 'Tether USD', usd: 1.0 },
-  { symbol: 'BNB', name: 'BNB', usd: 640.0 },
-  { symbol: 'SOL', name: 'Solana', usd: 185.0 },
-  { symbol: 'BTC', name: 'Bitcoin', usd: 92400.0 },
-  { symbol: 'ETH', name: 'Ethereum', usd: 3320.0 },
-  { symbol: 'TON', name: 'Toncoin', usd: 5.4 },
-] as const;
+interface SwapTokenItem {
+  symbol: string;
+  name: string;
+  fallbackUsd: number;
+}
+
+const SWAP_TOKENS: SwapTokenItem[] = [
+  { symbol: 'USDC', name: 'USD Coin', fallbackUsd: 1.0 },
+  { symbol: 'USDT', name: 'Tether USD', fallbackUsd: 1.0 },
+  { symbol: 'SOL', name: 'Solana', fallbackUsd: 60.5 },
+  { symbol: 'BNB', name: 'BNB', fallbackUsd: 449.0 },
+  { symbol: 'BTC', name: 'Bitcoin', fallbackUsd: 48550.0 },
+  { symbol: 'ETH', name: 'Ethereum', fallbackUsd: 1447.0 },
+  { symbol: 'TON', name: 'Toncoin', fallbackUsd: 5.4 },
+];
 
 const QUOTE_LOCK_SECONDS = 15;
 
+interface ActiveSwapQuote {
+  quotationId: string;
+  fromAsset: string;
+  toAsset: string;
+  fromAmount: number;
+  grossToAmount: number;
+  swapFeeToAmount: number;
+  netToAmount: number;
+  isLiveQuote: boolean;
+}
+
 export default function SwapScreen() {
-  const [fromSymbol, setFromSymbol] = useState<string>('USDC');
-  const [toSymbol, setToSymbol] = useState<string>('SOL');
-  const [amount, setAmount] = useState('100');
-  const [swapQuote, setSwapQuote] = useState<QuidaxSwapQuote | null>(null);
+  const [fromSymbol, setFromSymbol] = useState<string>('SOL');
+  const [toSymbol, setToSymbol] = useState<string>('USDT');
+  const [amount, setAmount] = useState('1');
+  const [swapQuote, setSwapQuote] = useState<ActiveSwapQuote | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
   const [loadingQuote, setLoadingQuote] = useState<boolean>(false);
   const [submittingSwap, setSubmittingSwap] = useState<boolean>(false);
 
-  const fromToken = SWAP_TOKENS.find((t) => t.symbol === fromSymbol) || SWAP_TOKENS[0];
-  const toToken = SWAP_TOKENS.find((t) => t.symbol === toSymbol) || SWAP_TOKENS[3];
+  const fromToken = useMemo(
+    () => SWAP_TOKENS.find((t) => t.symbol === fromSymbol) || SWAP_TOKENS[2],
+    [fromSymbol]
+  );
+  const toToken = useMemo(
+    () => SWAP_TOKENS.find((t) => t.symbol === toSymbol) || SWAP_TOKENS[1],
+    [toSymbol]
+  );
 
   const numericAmount = Math.max(0, Number(amount) || 0);
-  const fallbackGrossOut =
-    toToken.usd > 0 ? (numericAmount * fromToken.usd) / toToken.usd : 0;
-  const fallbackFeeOut = fallbackGrossOut * ZCRYPT_FEE_CONFIG.swapFeePct;
-  const fallbackNetOut = Math.max(0, fallbackGrossOut - fallbackFeeOut);
+
+  const buildFallbackQuote = useCallback(
+    (quoteIdPrefix = 'local_quote'): ActiveSwapQuote => {
+      const rate =
+        toToken.fallbackUsd > 0 ? fromToken.fallbackUsd / toToken.fallbackUsd : 0;
+      const breakdown = calculateSwapQuote(numericAmount, rate);
+      return {
+        quotationId: `${quoteIdPrefix}_${Date.now()}`,
+        fromAsset: fromToken.symbol,
+        toAsset: toToken.symbol,
+        fromAmount: numericAmount,
+        grossToAmount: breakdown.grossOutput,
+        swapFeeToAmount: breakdown.feeAmount,
+        netToAmount: breakdown.netOutput,
+        isLiveQuote: false,
+      };
+    },
+    [numericAmount, fromToken, toToken]
+  );
 
   const refreshSwapQuote = useCallback(async () => {
     if (numericAmount <= 0 || fromToken.symbol === toToken.symbol) {
@@ -57,31 +99,40 @@ export default function SwapScreen() {
 
     setLoadingQuote(true);
     try {
-      const quote = await quidaxApi.createSwapQuote({
-        fromCurrency: fromToken.symbol as SupportedAsset,
-        toCurrency: toToken.symbol as SupportedAsset,
+      const res = await quidaxApi.createSwapQuote({
+        userId: 'zcrypt_mobile_user',
+        fromAsset: fromToken.symbol as SupportedAsset,
+        toAsset: toToken.symbol as SupportedAsset,
         fromAmount: numericAmount,
-        estimatedToUsd: fromToken.usd,
-        toTokenUsdPrice: toToken.usd,
       });
-      setSwapQuote(quote);
-      setSecondsLeft(QUOTE_LOCK_SECONDS);
+
+      const breakdown = res?.breakdown;
+      const isServerLive =
+        Boolean(res?.quotationId) &&
+        !String(res.quotationId).startsWith('local_quote_');
+
+      if (breakdown && Number(breakdown.netOutput) > 0) {
+        setSwapQuote({
+          quotationId: res.quotationId,
+          fromAsset: fromToken.symbol,
+          toAsset: toToken.symbol,
+          fromAmount: numericAmount,
+          grossToAmount: Number(breakdown.grossOutput),
+          swapFeeToAmount: Number(breakdown.feeAmount),
+          netToAmount: Number(breakdown.netOutput),
+          isLiveQuote: isServerLive,
+        });
+      } else {
+        setSwapQuote(buildFallbackQuote('local_quote'));
+      }
+      setSecondsLeft(res?.expiresInSeconds || QUOTE_LOCK_SECONDS);
     } catch {
-      setSwapQuote({
-        quoteId: `local-${Date.now()}`,
-        fromCurrency: fromToken.symbol as SupportedAsset,
-        toCurrency: toToken.symbol as SupportedAsset,
-        fromAmount: numericAmount,
-        grossToAmount: fallbackGrossOut,
-        swapFeeToAmount: fallbackFeeOut,
-        netToAmount: fallbackNetOut,
-        expiresAt: Date.now() + QUOTE_LOCK_SECONDS * 1000,
-      });
+      setSwapQuote(buildFallbackQuote('local_quote'));
       setSecondsLeft(QUOTE_LOCK_SECONDS);
     } finally {
       setLoadingQuote(false);
     }
-  }, [numericAmount, fromToken, toToken, fallbackGrossOut, fallbackFeeOut, fallbackNetOut]);
+  }, [numericAmount, fromToken, toToken, buildFallbackQuote]);
 
   useEffect(() => {
     refreshSwapQuote().catch(() => {});
@@ -104,18 +155,16 @@ export default function SwapScreen() {
   }, [numericAmount, fromToken.symbol, toToken.symbol, refreshSwapQuote]);
 
   const activeQuote = useMemo(() => {
-    if (swapQuote) return swapQuote;
-    return {
-      quoteId: 'preview',
-      fromCurrency: fromToken.symbol as SupportedAsset,
-      toCurrency: toToken.symbol as SupportedAsset,
-      fromAmount: numericAmount,
-      grossToAmount: fallbackGrossOut,
-      swapFeeToAmount: fallbackFeeOut,
-      netToAmount: fallbackNetOut,
-      expiresAt: Date.now() + QUOTE_LOCK_SECONDS * 1000,
-    };
-  }, [swapQuote, fromToken.symbol, toToken.symbol, numericAmount, fallbackGrossOut, fallbackFeeOut, fallbackNetOut]);
+    if (
+      swapQuote &&
+      swapQuote.fromAsset === fromToken.symbol &&
+      swapQuote.toAsset === toToken.symbol &&
+      swapQuote.fromAmount === numericAmount
+    ) {
+      return swapQuote;
+    }
+    return buildFallbackQuote('preview');
+  }, [swapQuote, fromToken.symbol, toToken.symbol, numericAmount, buildFallbackQuote]);
 
   const estimatedOut = activeQuote.netToAmount;
 
@@ -131,15 +180,29 @@ export default function SwapScreen() {
 
     setSubmittingSwap(true);
     try {
-      const confirmed = await quidaxApi.confirmSwap(activeQuote);
-      const finalNetOut = confirmed?.netToAmount ?? estimatedOut;
+      let finalNetOut = estimatedOut;
+      let confirmedQuoteId = activeQuote.quotationId;
 
-      await recordTransaction({
-        type: 'SWAP',
+      const isLocalQuote =
+        !activeQuote.quotationId ||
+        activeQuote.quotationId === 'preview' ||
+        activeQuote.quotationId.startsWith('local_quote_');
+
+      if (!isLocalQuote) {
+        const confirmed = await quidaxApi.confirmSwap({
+          userId: 'zcrypt_mobile_user',
+          quotationId: activeQuote.quotationId,
+        });
+        confirmedQuoteId = confirmed?.swapId || activeQuote.quotationId;
+      }
+
+      await recordSwapTransaction({
+        fromCoin: fromToken.symbol,
+        toCoin: toToken.symbol,
+        netToAmount: Number(finalNetOut.toFixed(4)),
+        swapFeeToAmount: Number(activeQuote.swapFeeToAmount.toFixed(4)),
+        quidaxQuoteId: confirmedQuoteId,
         status: 'completed',
-        coin: `${fromToken.symbol}→${toToken.symbol}`,
-        cryptoAmount: Number(finalNetOut.toFixed(4)),
-        platformFeeAmount: Number(activeQuote.swapFeeToAmount.toFixed(4)),
       });
 
       await pushStatusAlert(
@@ -151,12 +214,17 @@ export default function SwapScreen() {
 
       Alert.alert(
         'Swap Submitted',
-        `Swapped ${numericAmount} ${fromToken.symbol} for ~${finalNetOut.toFixed(4)} ${toToken.symbol} (after ${(
+        `Swapped ${numericAmount} ${fromToken.symbol} for ~${finalNetOut.toFixed(
+          4
+        )} ${toToken.symbol} (after ${(
           ZCRYPT_FEE_CONFIG.swapFeePct * 100
         ).toFixed(1)}% swap fee).`
       );
     } catch (err: any) {
-      Alert.alert('Swap Failed', err?.message || 'Could not complete swap quote.');
+      const msg =
+        err?.message ||
+        'Could not reach swap server. Check your connection or try again.';
+      Alert.alert('Swap Failed', msg);
     } finally {
       setSubmittingSwap(false);
     }
@@ -165,9 +233,14 @@ export default function SwapScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={styles.headerTitle}>Cross-Chain Swap</Text>
-        <Text style={styles.subTitle}>Instant Quidax routing across supported networks</Text>
+        <Text style={styles.subTitle}>
+          Instant Quidax routing across supported networks
+        </Text>
 
         <View style={styles.card}>
           <Text style={styles.label}>FROM TOKEN</Text>
@@ -181,13 +254,17 @@ export default function SwapScreen() {
                   onPress={() => setFromSymbol(t.symbol)}
                 >
                   <CoinIcon symbol={t.symbol} size={20} />
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{t.symbol}</Text>
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {t.symbol}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          <Text style={[styles.label, { marginTop: 14 }]}>AMOUNT ({fromToken.symbol})</Text>
+          <Text style={[styles.label, { marginTop: 14 }]}>
+            AMOUNT ({fromToken.symbol})
+          </Text>
           <TextInput
             style={styles.amountInput}
             value={amount}
@@ -202,10 +279,15 @@ export default function SwapScreen() {
           <View style={styles.quoteHeaderRow}>
             <Text style={styles.label}>TO TOKEN</Text>
             {numericAmount > 0 && fromToken.symbol !== toToken.symbol && (
-              <TouchableOpacity style={styles.timerPill} onPress={refreshSwapQuote}>
+              <TouchableOpacity
+                style={styles.timerPill}
+                onPress={refreshSwapQuote}
+              >
                 <Clock size={12} color={Theme.neonCyan} />
                 <Text style={styles.timerText}>
-                  {loadingQuote ? 'Refreshing...' : `Quote lock: ${secondsLeft}s`}
+                  {loadingQuote
+                    ? 'Refreshing...'
+                    : `Quote lock: ${secondsLeft}s`}
                 </Text>
               </TouchableOpacity>
             )}
@@ -221,7 +303,9 @@ export default function SwapScreen() {
                   onPress={() => setToSymbol(t.symbol)}
                 >
                   <CoinIcon symbol={t.symbol} size={20} />
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{t.symbol}</Text>
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {t.symbol}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -229,14 +313,17 @@ export default function SwapScreen() {
 
           <View style={styles.outputBox}>
             <CoinIcon symbol={toToken.symbol} size={28} />
-            <View>
-              <Text style={styles.outputLabel}>Estimated Receive ({toToken.name})</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.outputLabel}>
+                Estimated Receive ({toToken.name})
+              </Text>
               <Text style={styles.outputVal}>
                 {estimatedOut.toFixed(4)} {toToken.symbol}
               </Text>
               <Text style={styles.feeSubText}>
                 Swap Fee ({(ZCRYPT_FEE_CONFIG.swapFeePct * 100).toFixed(1)}%): ~
                 {activeQuote.swapFeeToAmount.toFixed(4)} {toToken.symbol}
+                {!activeQuote.isLiveQuote ? ' • Reference rate' : ' • Live quote'}
               </Text>
             </View>
           </View>
@@ -274,7 +361,12 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.bg },
   scroll: { padding: 16, paddingBottom: 40 },
   headerTitle: { color: Theme.textPrimary, fontSize: 22, fontWeight: '900' },
-  subTitle: { color: Theme.textSecondary, fontSize: 12, marginTop: 3, marginBottom: 16 },
+  subTitle: {
+    color: Theme.textSecondary,
+    fontSize: 12,
+    marginTop: 3,
+    marginBottom: 16,
+  },
   card: {
     backgroundColor: Theme.card,
     borderRadius: 20,
@@ -301,7 +393,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   timerText: { color: Theme.neonCyan, fontSize: 11, fontWeight: '800' },
-  label: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginBottom: 8 },
+  label: {
+    color: Theme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginBottom: 8,
+  },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     flexDirection: 'row',
@@ -340,9 +438,19 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   outputLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '700' },
-  outputVal: { color: Theme.neonCyan, fontSize: 18, fontWeight: '900', marginTop: 2 },
+  outputVal: {
+    color: Theme.neonCyan,
+    fontSize: 18,
+    fontWeight: '900',
+    marginTop: 2,
+  },
   feeSubText: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+  },
   infoText: { color: Theme.textSecondary, fontSize: 12 },
   swapBtn: {
     flexDirection: 'row',
