@@ -52,6 +52,11 @@ interface ActiveSwapQuote {
   isLiveQuote: boolean;
 }
 
+function toSafeNum(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export default function SwapScreen() {
   const [fromSymbol, setFromSymbol] = useState<string>('SOL');
   const [toSymbol, setToSymbol] = useState<string>('USDT');
@@ -70,21 +75,25 @@ export default function SwapScreen() {
     [toSymbol]
   );
 
-  const numericAmount = Math.max(0, Number(amount) || 0);
+  const numericAmount = Math.max(0, toSafeNum(amount, 0));
 
   const buildFallbackQuote = useCallback(
     (quoteIdPrefix = 'local_quote'): ActiveSwapQuote => {
       const rate =
         toToken.fallbackUsd > 0 ? fromToken.fallbackUsd / toToken.fallbackUsd : 0;
       const breakdown = calculateSwapQuote(numericAmount, rate);
+      const gross = toSafeNum(breakdown?.grossOutput, 0);
+      const fee = toSafeNum(breakdown?.feeAmount, 0);
+      const net = toSafeNum(breakdown?.netOutput, 0);
+
       return {
         quotationId: `${quoteIdPrefix}_${Date.now()}`,
         fromAsset: fromToken.symbol,
         toAsset: toToken.symbol,
         fromAmount: numericAmount,
-        grossToAmount: breakdown.grossOutput,
-        swapFeeToAmount: breakdown.feeAmount,
-        netToAmount: breakdown.netOutput,
+        grossToAmount: gross,
+        swapFeeToAmount: fee,
+        netToAmount: net,
         isLiveQuote: false,
       };
     },
@@ -106,26 +115,42 @@ export default function SwapScreen() {
         fromAmount: numericAmount,
       });
 
-      const breakdown = res?.breakdown;
+      const breakdown = res?.breakdown as Record<string, unknown> | undefined;
       const isServerLive =
         Boolean(res?.quotationId) &&
         !String(res.quotationId).startsWith('local_quote_');
 
-      if (breakdown && Number(breakdown.netOutput) > 0) {
+      const rawNet = breakdown?.netOutput ?? breakdown?.netToAmount;
+      const rawFee = breakdown?.feeAmount ?? breakdown?.swapFeeToAmount;
+      const rawGross = breakdown?.grossOutput ?? breakdown?.grossToAmount;
+
+      const parsedNet = Number(rawNet);
+      const parsedFee = Number(rawFee);
+      const parsedGross = Number(rawGross);
+
+      if (Number.isFinite(parsedNet) && parsedNet > 0) {
+        const feePct = toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008);
+        const safeFee = Number.isFinite(parsedFee)
+          ? parsedFee
+          : parsedNet * (feePct / Math.max(0.0001, 1 - feePct));
+
         setSwapQuote({
-          quotationId: res.quotationId,
+          quotationId: String(res.quotationId),
           fromAsset: fromToken.symbol,
           toAsset: toToken.symbol,
           fromAmount: numericAmount,
-          grossToAmount: Number(breakdown.grossOutput),
-          swapFeeToAmount: Number(breakdown.feeAmount),
-          netToAmount: Number(breakdown.netOutput),
+          grossToAmount:
+            Number.isFinite(parsedGross) && parsedGross > 0
+              ? parsedGross
+              : parsedNet + safeFee,
+          swapFeeToAmount: toSafeNum(safeFee, 0),
+          netToAmount: toSafeNum(parsedNet, 0),
           isLiveQuote: isServerLive,
         });
       } else {
         setSwapQuote(buildFallbackQuote('local_quote'));
       }
-      setSecondsLeft(res?.expiresInSeconds || QUOTE_LOCK_SECONDS);
+      setSecondsLeft(toSafeNum(res?.expiresInSeconds, QUOTE_LOCK_SECONDS));
     } catch {
       setSwapQuote(buildFallbackQuote('local_quote'));
       setSecondsLeft(QUOTE_LOCK_SECONDS);
@@ -166,7 +191,9 @@ export default function SwapScreen() {
     return buildFallbackQuote('preview');
   }, [swapQuote, fromToken.symbol, toToken.symbol, numericAmount, buildFallbackQuote]);
 
-  const estimatedOut = activeQuote.netToAmount;
+  const estimatedOut = toSafeNum(activeQuote?.netToAmount, 0);
+  const safeFeeOut = toSafeNum(activeQuote?.swapFeeToAmount, 0);
+  const feePctDisplay = (toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008) * 100).toFixed(1);
 
   const handleSwap = async () => {
     if (numericAmount <= 0) {
@@ -196,29 +223,28 @@ export default function SwapScreen() {
         confirmedQuoteId = confirmed?.swapId || activeQuote.quotationId;
       }
 
+      const roundedNet = Number(toSafeNum(finalNetOut, 0).toFixed(4));
+      const roundedFee = Number(safeFeeOut.toFixed(4));
+
       await recordSwapTransaction({
         fromCoin: fromToken.symbol,
         toCoin: toToken.symbol,
-        netToAmount: Number(finalNetOut.toFixed(4)),
-        swapFeeToAmount: Number(activeQuote.swapFeeToAmount.toFixed(4)),
+        netToAmount: roundedNet,
+        swapFeeToAmount: roundedFee,
         quidaxQuoteId: confirmedQuoteId,
         status: 'completed',
       });
 
       await pushStatusAlert(
         `Swapped ${fromToken.symbol} → ${toToken.symbol}`,
-        `Net output: ${finalNetOut.toFixed(4)} ${toToken.symbol} (${(
-          ZCRYPT_FEE_CONFIG.swapFeePct * 100
-        ).toFixed(1)}% swap fee)`
+        `Net output: ${roundedNet.toFixed(4)} ${toToken.symbol} (${feePctDisplay}% swap fee)`
       );
 
       Alert.alert(
         'Swap Submitted',
-        `Swapped ${numericAmount} ${fromToken.symbol} for ~${finalNetOut.toFixed(
+        `Swapped ${numericAmount} ${fromToken.symbol} for ~${roundedNet.toFixed(
           4
-        )} ${toToken.symbol} (after ${(
-          ZCRYPT_FEE_CONFIG.swapFeePct * 100
-        ).toFixed(1)}% swap fee).`
+        )} ${toToken.symbol} (after ${feePctDisplay}% swap fee).`
       );
     } catch (err: any) {
       const msg =
@@ -321,8 +347,8 @@ export default function SwapScreen() {
                 {estimatedOut.toFixed(4)} {toToken.symbol}
               </Text>
               <Text style={styles.feeSubText}>
-                Swap Fee ({(ZCRYPT_FEE_CONFIG.swapFeePct * 100).toFixed(1)}%): ~
-                {activeQuote.swapFeeToAmount.toFixed(4)} {toToken.symbol}
+                Swap Fee ({feePctDisplay}%): ~
+                {safeFeeOut.toFixed(4)} {toToken.symbol}
                 {!activeQuote.isLiveQuote ? ' • Reference rate' : ' • Live quote'}
               </Text>
             </View>
