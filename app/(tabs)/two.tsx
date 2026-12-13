@@ -22,6 +22,7 @@ import {
   ZCRYPT_FEE_CONFIG,
 } from '../../services/feeEngine';
 import { quidaxApi } from '../../services/quidaxApi';
+import { useAuth } from '../../services/authContext';
 
 interface SwapTokenItem {
   symbol: string;
@@ -58,6 +59,7 @@ function toSafeNum(val: unknown, fallback = 0): number {
 }
 
 export default function SwapScreen() {
+  const { user } = useAuth();
   const [fromSymbol, setFromSymbol] = useState<string>('SOL');
   const [toSymbol, setToSymbol] = useState<string>('USDT');
   const [amount, setAmount] = useState('1');
@@ -65,6 +67,8 @@ export default function SwapScreen() {
   const [secondsLeft, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
   const [loadingQuote, setLoadingQuote] = useState<boolean>(false);
   const [submittingSwap, setSubmittingSwap] = useState<boolean>(false);
+
+  const activeUserId = user?.id || 'zcrypt_mobile_user';
 
   const fromToken = useMemo(
     () => SWAP_TOKENS.find((t) => t.symbol === fromSymbol) || SWAP_TOKENS[2],
@@ -113,7 +117,7 @@ export default function SwapScreen() {
     setLoadingQuote(true);
     try {
       const res = await quidaxApi.createSwapQuote({
-        userId: 'zcrypt_mobile_user',
+        userId: activeUserId,
         fromAsset: fromToken.symbol as SupportedAsset,
         toAsset: toToken.symbol as SupportedAsset,
         fromAmount: numericAmount,
@@ -168,7 +172,7 @@ export default function SwapScreen() {
     } finally {
       setLoadingQuote(false);
     }
-  }, [numericAmount, fromToken, toToken, buildFallbackQuote]);
+  }, [numericAmount, fromToken, toToken, buildFallbackQuote, activeUserId]);
 
   useEffect(() => {
     refreshSwapQuote().catch(() => {});
@@ -229,7 +233,7 @@ export default function SwapScreen() {
 
       if (!isLocalQuote) {
         const confirmed = await quidaxApi.confirmSwap({
-          userId: 'zcrypt_mobile_user',
+          userId: activeUserId,
           quotationId: activeQuote.quotationId,
         });
         confirmedQuoteId = confirmed?.swapId || activeQuote.quotationId;
@@ -245,7 +249,9 @@ export default function SwapScreen() {
         swapFeeToAmount: roundedFee,
         quidaxQuoteId: confirmedQuoteId,
         status: 'completed',
-      });
+        userId: user?.id,
+        zcryptTag: user?.zcryptTag,
+      } as any);
 
       await pushStatusAlert(
         `Swapped ${fromToken.symbol} → ${toToken.symbol}`,
