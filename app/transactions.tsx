@@ -15,6 +15,7 @@ import { Theme } from '../constants/theme';
 import { CoinIcon } from '../components/CoinIcon';
 import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 import { fetchTransactions, ZCryptTransaction } from '../services/transactionsApi';
+import { useAuth } from '../services/authContext';
 
 type TxFilterKey = 'ALL' | 'BUY' | 'SELL' | 'SWAP' | 'SEND';
 
@@ -96,10 +97,13 @@ function matchesFilter(tx: ZCryptTransaction, filter: TxFilterKey): boolean {
 
 export default function TransactionsHistoryScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [transactions, setTransactions] = useState<ZCryptTransaction[]>([]);
   const [activeFilter, setActiveFilter] = useState<TxFilterKey>('ALL');
   const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
 
   const loadOrders = useCallback(async () => {
     setRefreshing(true);
@@ -143,7 +147,10 @@ export default function TransactionsHistoryScreen() {
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <ArrowLeft size={20} color={Theme.textPrimary} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Transaction History</Text>
+          <View style={styles.headerCenter}>
+            <Text style={styles.headerTitle}>Transaction History</Text>
+            {formattedTag ? <Text style={styles.headerTag}>{formattedTag}</Text> : null}
+          </View>
           <View style={{ width: 38 }} />
         </View>
 
@@ -339,6 +346,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
+  headerCenter: { alignItems: 'center' },
   backBtn: {
     width: 38,
     height: 38,
@@ -350,6 +358,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
   filterStrip: { marginBottom: 14 },
   filterChip: {
     paddingHorizontal: 14,
