@@ -215,7 +215,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                   value={lastName}
                   onChangeText={setLastName}
-                  placeholder="e.g. Zalabaka"
+                  placeholder="e.g. Okafor"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="words"
                   returnKeyType="next"
@@ -228,7 +228,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                   value={middleName}
                   onChangeText={setMiddleName}
-                  placeholder="e.g. Cyril (optional if none)"
+                  placeholder="Optional if none"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="words"
                   returnKeyType="next"
@@ -241,7 +241,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                   value={firstName}
                   onChangeText={setFirstName}
-                  placeholder="e.g. Tansi"
+                  placeholder="e.g. Chinedu"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="words"
                   returnKeyType="next"
@@ -257,7 +257,7 @@ export default function SignUpScreen() {
                   onChangeText={(txt) =>
                     setRawTag(txt.toLowerCase().replace(/[^a-z0-9_]/g, ''))
                   }
-                  placeholder="CEO"
+                  placeholder="chinedu"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -273,7 +273,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                   value={email}
                   onChangeText={setEmail}
-                  placeholder="zalabakatansi@gmail.com"
+                  placeholder="you@domain.com"
                   placeholderTextColor={Theme.textSecondary}
                   keyboardType="email-address"
                   autoCapitalize="none"
