@@ -23,15 +23,19 @@ import { Theme } from '../../constants/theme';
 import { CoinIcon } from '../../components/CoinIcon';
 import { SparklineChart } from '../../components/SparklineChart';
 import { marketSync, SyncedMarketToken } from '../../services/marketSync';
+import { useAuth } from '../../services/authContext';
 
 export default function MarketsScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const initialSnap = marketSync.getSnapshot();
   const [tokens, setTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
   const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
   const [refreshing, setRefreshing] = useState<boolean>(initialSnap.isSyncing);
   const [isLive, setIsLive] = useState<boolean>(initialSnap.isLive);
   const [selectedToken, setSelectedToken] = useState<SyncedMarketToken | null>(null);
+
+  const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
 
   useEffect(() => {
     const unsubscribe = marketSync.subscribe((snap) => {
@@ -167,6 +171,7 @@ export default function MarketsScreen() {
                         {selectedToken.name} ({selectedToken.symbol})
                       </Text>
                       <Text style={styles.modalSub}>
+                        {formattedTag ? `${formattedTag} • ` : ''}
                         {selectedToken.symbol === 'USDC'
                           ? `Balance: ${selectedToken.balance} USDC`
                           : `Balance: 0 ${selectedToken.symbol} • 7D Live Trend`}
