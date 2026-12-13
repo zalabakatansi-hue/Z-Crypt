@@ -33,6 +33,7 @@ import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateBuyQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { useAuth } from '../services/authContext';
 
 const BUY_COINS = [
   { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 1.0 },
@@ -90,6 +91,7 @@ async function creditWalletBalance(symbol: string, amountToAdd: number): Promise
 export default function BuyCryptoScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
+  const { user } = useAuth();
 
   const initialCoin =
     BUY_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
@@ -194,6 +196,9 @@ export default function BuyCryptoScreen() {
   const prepareBankTransfer = async (creditedAmount: number) => {
     if (typeof (TransactionsApi as any).startBankTransferBuy === 'function') {
       const info = await (TransactionsApi as any).startBankTransferBuy({
+        email: user?.email,
+        userId: user?.id,
+        zcryptTag: user?.zcryptTag,
         amountNgn: Math.round(numericNgn),
         coin: activeCoin.symbol,
         cryptoAmount: creditedAmount,
@@ -216,6 +221,9 @@ export default function BuyCryptoScreen() {
   const prepareCardCheckout = async (creditedAmount: number) => {
     if (typeof (TransactionsApi as any).startCardBuyCheckout === 'function') {
       const init = await (TransactionsApi as any).startCardBuyCheckout({
+        email: user?.email,
+        userId: user?.id,
+        zcryptTag: user?.zcryptTag,
         amountNgn: Math.round(numericNgn),
         coin: activeCoin.symbol,
         cryptoAmount: creditedAmount,
@@ -313,6 +321,8 @@ export default function BuyCryptoScreen() {
         accountNumber: paymentMethod === 'bank_transfer' ? transferDetails.accountNumber : null,
         accountName: paymentMethod === 'bank_transfer' ? transferDetails.accountName : null,
         counterparty: paymentMethod === 'card' ? 'Paystack Card' : transferDetails.bankName,
+        zcryptTag: user?.zcryptTag,
+        userId: user?.id,
       });
     }
 
@@ -410,7 +420,11 @@ export default function BuyCryptoScreen() {
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Buy Crypto</Text>
-            <Text style={styles.subTitle}>Instant NGN bank transfer or Paystack card checkout</Text>
+            <Text style={styles.subTitle}>
+              {user?.zcryptTag
+                ? `@${user.zcryptTag.replace(/^@/, '')} • Instant NGN bank transfer or Paystack card`
+                : 'Instant NGN bank transfer or Paystack card checkout'}
+            </Text>
           </View>
         </View>
 
