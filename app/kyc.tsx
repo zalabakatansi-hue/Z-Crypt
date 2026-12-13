@@ -38,6 +38,7 @@ import {
 } from '../services/kycStorage';
 import { pushStatusAlert } from '../services/alertsStorage';
 import { quidaxApi } from '../services/quidaxApi';
+import { useAuth } from '../services/authContext';
 
 const API_BASE = 'https://z-crypt-server.onrender.com';
 
@@ -75,6 +76,7 @@ const POSE_STEPS: {
 
 export default function NinKycScreen() {
   const router = useRouter();
+  const { user, accessToken, refreshUser } = useAuth();
   const cameraRef = useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
@@ -82,7 +84,7 @@ export default function NinKycScreen() {
 
   // Step 1: 11-digit NIN + Legal Name + NIN Photo (Camera / Gallery / Files)
   const [nin, setNin] = useState('');
-  const [fullName, setFullName] = useState('');
+  const [fullName, setFullName] = useState(user?.fullName || '');
   const [ninDocUri, setNinDocUri] = useState<string | null>(null);
   const [ninDocName, setNinDocName] = useState('');
   const [ninDocSource, setNinDocSource] = useState<'camera' | 'gallery' | 'files'>('camera');
@@ -105,6 +107,12 @@ export default function NinKycScreen() {
   const [submittingFinal, setSubmittingFinal] = useState(false);
 
   useEffect(() => {
+    if (user?.fullName) {
+      setFullName((prev) => prev || user.fullName || '');
+    }
+  }, [user?.fullName]);
+
+  useEffect(() => {
     getVerifiedNinProfile()
       .then((profile) => {
         if (profile?.nin && profile?.fullName) {
@@ -119,6 +127,14 @@ export default function NinKycScreen() {
     completedPoses.right &&
     completedPoses.down &&
     completedPoses.up;
+
+  const buildAuthHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    return headers;
+  };
 
   const takeNinPhoto = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -191,13 +207,15 @@ export default function NinKycScreen() {
     try {
       await fetch(`${API_BASE}/api/kyc/nin-submit`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildAuthHeaders(),
         body: JSON.stringify({
           nin: cleanNin,
           fullName: fullName.trim(),
           documentSource: ninDocSource,
           documentFileName: ninDocName,
           hasDocumentPhoto: Boolean(ninDocUri),
+          userId: user?.id,
+          zcryptTag: user?.zcryptTag,
         }),
       }).catch(() => null);
 
@@ -291,11 +309,13 @@ export default function NinKycScreen() {
         documentSource: ninDocSource,
         livenessPoses: ['left', 'right', 'down', 'up'] as HeadPoseDirection[],
         verifiedAt,
+        userId: user?.id,
+        zcryptTag: user?.zcryptTag,
       };
 
       await fetch(`${API_BASE}/api/kyc/verify`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildAuthHeaders(),
         body: JSON.stringify(payload),
       }).catch(() => null);
 
@@ -315,6 +335,10 @@ export default function NinKycScreen() {
         verifiedAt,
         status: 'verified',
       });
+
+      if (typeof refreshUser === 'function') {
+        await refreshUser().catch(() => null);
+      }
 
       setExistingVerifiedName(cleanFullName);
 
