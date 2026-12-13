@@ -13,10 +13,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  AtSign,
   Mail,
   Lock,
-  User,
   Eye,
   EyeOff,
   ShieldCheck,
@@ -39,7 +37,9 @@ export default function SignUpScreen() {
   const { signIn } = useAuth();
 
   const [step, setStep] = useState<Step>('REGISTER');
-  const [fullName, setFullName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [middleName, setMiddleName] = useState('');
+  const [firstName, setFirstName] = useState('');
   const [rawTag, setRawTag] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -56,19 +56,31 @@ export default function SignUpScreen() {
     .replace(/\.zc$/, '')
     .replace(/[^a-z0-9_]/g, '');
 
-  const formattedTag = sanitizedTag ? `@${sanitizedTag}.zc` : '@yourtag.zc';
+  const combinedFullName = [
+    lastName.trim(),
+    middleName.trim(),
+    firstName.trim(),
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   const handleCreateAccount = async () => {
-    const cleanName = fullName.trim();
+    const cleanLast = lastName.trim();
+    const cleanMiddle = middleName.trim();
+    const cleanFirst = firstName.trim();
     const cleanEmail = email.trim().toLowerCase();
 
-    if (cleanName.length < 2) {
-      Alert.alert('Full Name Required', 'Enter your legal full name as shown on your NIN.');
+    if (cleanLast.length < 2) {
+      Alert.alert('Last Name Required', 'Enter your legal last name (surname) as shown on your NIN.');
+      return;
+    }
+    if (cleanFirst.length < 2) {
+      Alert.alert('First Name Required', 'Enter your legal first name as shown on your NIN.');
       return;
     }
     if (sanitizedTag.length < 3) {
       Alert.alert(
-        'Invalid @tag.zc Handle',
+        'Invalid Z-Crypt Handle',
         'Choose a handle with at least 3 letters, numbers, or underscores.'
       );
       return;
@@ -85,10 +97,14 @@ export default function SignUpScreen() {
       return;
     }
 
+    const fullNameToSubmit = [cleanLast, cleanMiddle, cleanFirst]
+      .filter(Boolean)
+      .join(' ');
+
     setSubmitting(true);
     try {
       const response = await registerUser({
-        fullName: cleanName,
+        fullName: fullNameToSubmit,
         zcryptTag: sanitizedTag,
         email: cleanEmail,
         password,
@@ -186,38 +202,62 @@ export default function SignUpScreen() {
           <Text style={styles.heroSubtitle}>
             {step === 'REGISTER'
               ? 'Reserve your @tag.zc handle and link your profile with your non-custodial wallet.'
-              : `Enter the 6-digit code sent to ${email.trim().toLowerCase()} to activate ${formattedTag}.`}
+              : `Enter the 6-digit code sent to ${email.trim().toLowerCase()} to activate @${
+                  sanitizedTag || 'yourtag'
+                }.zc.`}
           </Text>
 
           {step === 'REGISTER' ? (
             <View style={styles.formCard}>
-              <Text style={styles.fieldLabel}>LEGAL FULL NAME (MATCHES NIN)</Text>
+              <Text style={styles.fieldLabel}>LAST NAME (SURNAME • MATCHES NIN)</Text>
               <View style={styles.inputRow}>
-                <User size={16} color={Theme.textSecondary} />
                 <TextInput
                   style={styles.input}
-                  value={fullName}
-                  onChangeText={setFullName}
-                  placeholder="e.g. Tansi Cyril Zalabaka"
+                  value={lastName}
+                  onChangeText={setLastName}
+                  placeholder="e.g. Zalabaka"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="words"
                   returnKeyType="next"
                 />
               </View>
 
-              <View style={styles.labelRow}>
-                <Text style={styles.fieldLabel}>RESERVE @TAG.ZC HANDLE</Text>
-                <Text style={styles.tagPreview}>{formattedTag}</Text>
-              </View>
+              <Text style={styles.fieldLabel}>MIDDLE NAME (MATCHES NIN)</Text>
               <View style={styles.inputRow}>
-                <AtSign size={16} color={Theme.neonGreen} />
+                <TextInput
+                  style={styles.input}
+                  value={middleName}
+                  onChangeText={setMiddleName}
+                  placeholder="e.g. Cyril (optional if none)"
+                  placeholderTextColor={Theme.textSecondary}
+                  autoCapitalize="words"
+                  returnKeyType="next"
+                />
+              </View>
+
+              <Text style={styles.fieldLabel}>FIRST NAME (MATCHES NIN)</Text>
+              <View style={styles.inputRow}>
+                <TextInput
+                  style={styles.input}
+                  value={firstName}
+                  onChangeText={setFirstName}
+                  placeholder="e.g. Tansi"
+                  placeholderTextColor={Theme.textSecondary}
+                  autoCapitalize="words"
+                  returnKeyType="next"
+                />
+              </View>
+
+              <Text style={styles.fieldLabel}>CLAIM Z-CRYPT HANDLE</Text>
+              <View style={styles.inputRow}>
+                <Text style={styles.tagPrefix}>@</Text>
                 <TextInput
                   style={styles.input}
                   value={rawTag}
                   onChangeText={(txt) =>
                     setRawTag(txt.toLowerCase().replace(/[^a-z0-9_]/g, ''))
                   }
-                  placeholder="username"
+                  placeholder="CEO"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -233,7 +273,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                   value={email}
                   onChangeText={setEmail}
-                  placeholder="you@example.com"
+                  placeholder="zalabakatansi@gmail.com"
                   placeholderTextColor={Theme.textSecondary}
                   keyboardType="email-address"
                   autoCapitalize="none"
@@ -284,6 +324,10 @@ export default function SignUpScreen() {
                 <ShieldCheck size={18} color={Theme.neonGreen} />
                 <Text style={styles.otpHeaderText}>6-Digit Security Code</Text>
               </View>
+
+              {combinedFullName ? (
+                <Text style={styles.otpSubMeta}>Profile: {combinedFullName}</Text>
+              ) : null}
 
               {devOtpHint ? (
                 <TouchableOpacity
@@ -412,11 +456,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Theme.border,
   },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
   fieldLabel: {
     color: Theme.textSecondary,
     fontSize: 10,
@@ -424,13 +463,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     marginBottom: 8,
     marginTop: 12,
-  },
-  tagPreview: {
-    color: Theme.neonGreen,
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 12,
-    marginBottom: 8,
   },
   inputRow: {
     flexDirection: 'row',
@@ -448,6 +480,11 @@ const styles = StyleSheet.create({
     color: Theme.textPrimary,
     fontSize: 15,
     fontWeight: '600',
+  },
+  tagPrefix: {
+    color: Theme.textSecondary,
+    fontSize: 15,
+    fontWeight: '700',
   },
   tagSuffix: {
     color: Theme.neonGreen,
@@ -485,6 +522,11 @@ const styles = StyleSheet.create({
     color: Theme.textPrimary,
     fontSize: 15,
     fontWeight: '800',
+  },
+  otpSubMeta: {
+    color: Theme.textSecondary,
+    fontSize: 12,
+    marginTop: 4,
   },
   devOtpBanner: {
     backgroundColor: '#071F29',
