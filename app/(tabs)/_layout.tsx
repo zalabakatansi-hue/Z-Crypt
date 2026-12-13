@@ -3,9 +3,11 @@ import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Wallet, TrendingUp, ArrowLeftRight, User } from 'lucide-react-native';
 import { Theme } from '../../constants/theme';
+import { useAuth } from '../../services/authContext';
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { isAuthenticated } = useAuth();
   const bottomPad = Math.max(insets.bottom, 6);
 
   return (
@@ -14,14 +16,16 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: Theme.neonGreen,
         tabBarInactiveTintColor: Theme.textSecondary,
-        tabBarStyle: {
-          backgroundColor: Theme.card,
-          borderTopColor: Theme.border,
-          borderTopWidth: 1,
-          height: 54 + bottomPad,
-          paddingBottom: bottomPad,
-          paddingTop: 5,
-        },
+        tabBarStyle: isAuthenticated
+          ? {
+              backgroundColor: Theme.card,
+              borderTopColor: Theme.border,
+              borderTopWidth: 1,
+              height: 54 + bottomPad,
+              paddingBottom: bottomPad,
+              paddingTop: 5,
+            }
+          : { display: 'none' },
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
@@ -54,6 +58,13 @@ export default function TabLayout() {
         options={{
           title: 'Account',
           tabBarIcon: ({ color, size }) => <User size={size ?? 20} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          href: null,
+          title: 'Profile',
         }}
       />
     </Tabs>
