@@ -16,6 +16,8 @@ import {
   History,
   ChevronRight,
   Lock,
+  LogOut,
+  UserCheck,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
@@ -26,9 +28,11 @@ import {
   PasskeyWalletAccount,
 } from '../../services/passkeyWallet';
 import { getVerifiedNinProfile } from '../../services/kycStorage';
+import { useAuth } from '../../services/authContext';
 
 export default function AccountSecurityScreen() {
   const router = useRouter();
+  const { user, isAuthenticated, signOut } = useAuth();
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [kycVerified, setKycVerified] = useState(false);
 
@@ -53,16 +57,77 @@ export default function AccountSecurityScreen() {
     }
   };
 
+  const handleSignOut = () => {
+    Alert.alert(
+      'Sign Out of Z-Crypt?',
+      'Your local MPC passkey vault and public addresses stay on this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await signOut();
+          },
+        },
+      ]
+    );
+  };
+
   const copyAddress = (label: string, address?: string) => {
     if (!address) return;
     Clipboard.setString(address);
     Alert.alert('Copied', `${label} address copied to clipboard.`);
   };
 
+  const formattedTag = user?.zcryptTag
+    ? `@${user.zcryptTag.replace(/^@/, '')}`
+    : null;
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.pageTitle}>Account & Security</Text>
+
+        {isAuthenticated && user ? (
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <View style={styles.rowGap}>
+                <UserCheck size={20} color={Theme.neonGreen} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {formattedTag || user.fullName || user.email}
+                  </Text>
+                  <Text style={styles.cardSub} numberOfLines={1}>
+                    {user.email}
+                  </Text>
+                </View>
+              </View>
+              <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
+                <LogOut size={14} color="#F87171" />
+                <Text style={styles.signOutText}>Sign Out</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.card}
+            onPress={() => router.push('/(auth)/sign-in')}
+          >
+            <View style={styles.rowBetween}>
+              <View style={styles.rowGap}>
+                <UserCheck size={20} color={Theme.neonCyan} />
+                <View>
+                  <Text style={styles.cardTitle}>Sign In or Reserve @tag.zc</Text>
+                  <Text style={styles.cardSub}>
+                    Link your account for sync &amp; NGN settlement receipts
+                  </Text>
+                </View>
+              </View>
+              <ChevronRight size={18} color={Theme.textSecondary} />
+            </View>
+          </TouchableOpacity>
+        )}
 
         <View style={styles.card}>
           <View style={styles.rowBetween}>
@@ -211,6 +276,18 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   pillBtnText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
+  signOutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(248, 113, 113, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.35)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  signOutText: { color: '#F87171', fontSize: 12, fontWeight: '800' },
   sectionLabel: {
     color: Theme.textSecondary,
     fontSize: 11,
