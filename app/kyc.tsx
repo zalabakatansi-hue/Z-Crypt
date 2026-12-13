@@ -74,6 +74,28 @@ const POSE_STEPS: {
   },
 ];
 
+function splitFullName(rawName?: string | null): {
+  lastName: string;
+  middleName: string;
+  firstName: string;
+} {
+  const parts = (rawName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return { lastName: '', middleName: '', firstName: '' };
+  }
+  if (parts.length === 1) {
+    return { lastName: parts[0], middleName: '', firstName: '' };
+  }
+  if (parts.length === 2) {
+    return { lastName: parts[0], middleName: '', firstName: parts[1] };
+  }
+  return {
+    lastName: parts[0],
+    middleName: parts.slice(1, -1).join(' '),
+    firstName: parts[parts.length - 1],
+  };
+}
+
 export default function NinKycScreen() {
   const router = useRouter();
   const { user, accessToken, refreshUser } = useAuth();
@@ -82,9 +104,11 @@ export default function NinKycScreen() {
 
   const [existingVerifiedName, setExistingVerifiedName] = useState<string | null>(null);
 
-  // Step 1: 11-digit NIN + Legal Name + NIN Photo (Camera / Gallery / Files)
+  // Step 1: 11-digit NIN + Separated Legal Name + NIN Photo (Camera / Gallery / Files)
   const [nin, setNin] = useState('');
-  const [fullName, setFullName] = useState(user?.fullName || '');
+  const [lastName, setLastName] = useState('');
+  const [middleName, setMiddleName] = useState('');
+  const [firstName, setFirstName] = useState('');
   const [ninDocUri, setNinDocUri] = useState<string | null>(null);
   const [ninDocName, setNinDocName] = useState('');
   const [ninDocSource, setNinDocSource] = useState<'camera' | 'gallery' | 'files'>('camera');
@@ -107,9 +131,11 @@ export default function NinKycScreen() {
   const [submittingFinal, setSubmittingFinal] = useState(false);
 
   useEffect(() => {
-    if (user?.fullName) {
-      setFullName((prev) => prev || user.fullName || '');
-    }
+    if (!user?.fullName) return;
+    const parsed = splitFullName(user.fullName);
+    setLastName((prev) => prev || parsed.lastName);
+    setMiddleName((prev) => prev || parsed.middleName);
+    setFirstName((prev) => prev || parsed.firstName);
   }, [user?.fullName]);
 
   useEffect(() => {
@@ -127,6 +153,16 @@ export default function NinKycScreen() {
     completedPoses.right &&
     completedPoses.down &&
     completedPoses.up;
+
+  const getFormattedFullName = () =>
+    [lastName.trim(), middleName.trim(), firstName.trim()].filter(Boolean).join(' ');
+
+  const resetStep1Confirmation = () => {
+    if (ninSubmitted) {
+      setNinSubmitted(false);
+      setSelfieUri(null);
+    }
+  };
 
   const buildAuthHeaders = (): Record<string, string> => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -187,12 +223,20 @@ export default function NinKycScreen() {
 
   const handleSubmitNinStep = async () => {
     const cleanNin = nin.replace(/\D/g, '');
+    const cleanLast = lastName.trim();
+    const cleanMiddle = middleName.trim();
+    const cleanFirst = firstName.trim();
+    const cleanFullName = [cleanLast, cleanMiddle, cleanFirst].filter(Boolean).join(' ');
+
     if (cleanNin.length !== 11) {
       Alert.alert('Invalid NIN', 'Please enter your 11-digit National Identification Number.');
       return;
     }
-    if (fullName.trim().length < 3) {
-      Alert.alert('Missing Full Name', 'Please enter your legal full name as shown on your NIN.');
+    if (cleanLast.length < 2 || cleanFirst.length < 2) {
+      Alert.alert(
+        'Missing Legal Name',
+        'Please enter your legal Last Name (Surname) and First Name as shown on your NIN.'
+      );
       return;
     }
     if (!ninDocUri) {
@@ -210,7 +254,10 @@ export default function NinKycScreen() {
         headers: buildAuthHeaders(),
         body: JSON.stringify({
           nin: cleanNin,
-          fullName: fullName.trim(),
+          fullName: cleanFullName,
+          lastName: cleanLast,
+          middleName: cleanMiddle,
+          firstName: cleanFirst,
           documentSource: ninDocSource,
           documentFileName: ninDocName,
           hasDocumentPhoto: Boolean(ninDocUri),
@@ -301,11 +348,17 @@ export default function NinKycScreen() {
 
     setSubmittingFinal(true);
     try {
-      const cleanFullName = fullName.trim();
+      const cleanLast = lastName.trim();
+      const cleanMiddle = middleName.trim();
+      const cleanFirst = firstName.trim();
+      const cleanFullName = getFormattedFullName();
       const verifiedAt = new Date().toISOString();
       const payload = {
         nin,
         fullName: cleanFullName,
+        lastName: cleanLast,
+        middleName: cleanMiddle,
+        firstName: cleanFirst,
         documentSource: ninDocSource,
         livenessPoses: ['left', 'right', 'down', 'up'] as HeadPoseDirection[],
         verifiedAt,
@@ -382,23 +435,20 @@ export default function NinKycScreen() {
           </View>
         )}
 
-        {/* STEP 1: NIN NUMBER, NAME & NIN PHOTO */}
+        {/* STEP 1: NIN NUMBER, SEPARATED NAME & NIN PHOTO */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <Text style={styles.stepLabel}>STEP 1 • NIN & NIN PHOTO</Text>
             {ninSubmitted && <CheckCircle2 size={16} color={Theme.neonGreen} />}
           </View>
 
-          <Text style={styles.fieldLabel}>11-DIGIT NIN</Text>
+          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>11-DIGIT NIN</Text>
           <TextInput
             style={styles.input}
             value={nin}
             onChangeText={(t) => {
               setNin(t.replace(/\D/g, '').slice(0, 11));
-              if (ninSubmitted) {
-                setNinSubmitted(false);
-                setSelfieUri(null);
-              }
+              resetStep1Confirmation();
             }}
             keyboardType="number-pad"
             placeholder="Enter 11-digit NIN"
@@ -406,19 +456,47 @@ export default function NinKycScreen() {
             editable={!ninSubmitted}
           />
 
-          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>LEGAL FULL NAME (AS ON NIN)</Text>
+          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>
+            LAST NAME (SURNAME • MATCHES NIN)
+          </Text>
           <TextInput
             style={styles.input}
-            value={fullName}
+            value={lastName}
             onChangeText={(t) => {
-              setFullName(t);
-              if (ninSubmitted) {
-                setNinSubmitted(false);
-                setSelfieUri(null);
-              }
+              setLastName(t);
+              resetStep1Confirmation();
             }}
-            placeholder="e.g. Chinedu Adeyemi Musa"
+            placeholder="e.g. Okafor"
             placeholderTextColor={Theme.textSecondary}
+            autoCapitalize="words"
+            editable={!ninSubmitted}
+          />
+
+          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>MIDDLE NAME (MATCHES NIN)</Text>
+          <TextInput
+            style={styles.input}
+            value={middleName}
+            onChangeText={(t) => {
+              setMiddleName(t);
+              resetStep1Confirmation();
+            }}
+            placeholder="Optional if none"
+            placeholderTextColor={Theme.textSecondary}
+            autoCapitalize="words"
+            editable={!ninSubmitted}
+          />
+
+          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>FIRST NAME (MATCHES NIN)</Text>
+          <TextInput
+            style={styles.input}
+            value={firstName}
+            onChangeText={(t) => {
+              setFirstName(t);
+              resetStep1Confirmation();
+            }}
+            placeholder="e.g. Chinedu"
+            placeholderTextColor={Theme.textSecondary}
+            autoCapitalize="words"
             editable={!ninSubmitted}
           />
 
