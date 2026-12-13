@@ -1,9 +1,13 @@
 import * as SecureStore from 'expo-secure-store';
 import { ZCryptUser } from './authContext';
 
-const API_BASE_URL = (
+const RAW_API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || 'https://z-crypt-server.onrender.com'
 ).replace(/\/+$/, '');
+
+const API_BASE_URL = RAW_API_BASE_URL.endsWith('/api')
+  ? RAW_API_BASE_URL.slice(0, -4)
+  : RAW_API_BASE_URL;
 
 const BIOMETRIC_ENABLED_KEY = 'zcrypt.biometric_enabled';
 const REFRESH_TOKEN_KEY = 'zcrypt.refresh_token';
@@ -18,7 +22,10 @@ export interface AuthResponse {
 }
 
 async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${API_BASE_URL}${normalizedPath}`;
+
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
@@ -26,6 +33,7 @@ async function postJson<T>(path: string, body: Record<string, unknown>): Promise
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    console.warn(`[Auth API ${res.status}] POST ${url}`, data);
     throw new Error(data?.message || data?.error || `Request failed (${res.status})`);
   }
   return data as T;
