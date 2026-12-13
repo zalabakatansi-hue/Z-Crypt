@@ -1,0 +1,280 @@
+import { Link } from 'expo-router';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Theme } from '../../constants/theme';
+import { useAuth } from '../../services/authContext';
+import {
+  registerUser,
+  saveBiometricSession,
+  verifyEmailOtp,
+} from '../../services/authApi';
+
+export default function SignUpScreen() {
+  const { signIn, authenticateBiometric } = useAuth();
+  const [step, setStep] = useState<'form' | 'otp'>('form');
+  const [fullName, setFullName] = useState('');
+  const [zcryptTag, setZcryptTag] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleRegister = async () => {
+    const cleanTag = zcryptTag.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!fullName.trim() || cleanTag.length < 3 || !email.trim() || password.length < 8) {
+      Alert.alert(
+        'Incomplete Details',
+        'Enter your legal name, a @tag (min 3 characters), valid email, and an 8+ character password.'
+      );
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const res = await registerUser({ fullName, zcryptTag: cleanTag, email, password });
+
+      if (res.requiresOtp) {
+        setStep('otp');
+        return;
+      }
+
+      if (res.refreshToken) {
+        const passed = await authenticateBiometric();
+        if (passed) await saveBiometricSession(res.refreshToken);
+      }
+      await signIn(res.token, res.user);
+    } catch (err: any) {
+      Alert.alert('Sign Up Failed', err?.message || 'Unable to create account.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (otp.trim().length < 6) {
+      Alert.alert('Invalid Code', 'Enter the 6-digit verification code sent to your email.');
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const res = await verifyEmailOtp(email, otp);
+      if (res.refreshToken) {
+        const passed = await authenticateBiometric();
+        if (passed) await saveBiometricSession(res.refreshToken);
+      }
+      await signIn(res.token, res.user);
+    } catch (err: any) {
+      Alert.alert('Verification Failed', err?.message || 'Invalid or expired code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.flex}
+      >
+        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <View style={styles.badge}>
+            <View style={styles.dot} />
+            <Text style={styles.badgeText}>NEW ACCOUNT • HANDLE &amp; EMAIL</Text>
+          </View>
+
+          <Text style={styles.title}>
+            {step === 'form' ? 'Create your account.' : 'Verify your email.'}
+          </Text>
+          <Text style={styles.subtitle}>
+            {step === 'form'
+              ? 'Reserve your @tag.zc handle and link your profile with your non-custodial wallet.'
+              : `Enter the 6-digit verification code sent to ${email.trim()}.`}
+          </Text>
+
+          <View style={styles.card}>
+            {step === 'form' ? (
+              <>
+                <Text style={styles.label}>LEGAL FULL NAME (MATCHES NIN)</Text>
+                <TextInput
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder="Chinedu Okafor"
+                  placeholderTextColor={Theme.textSecondary}
+                  autoCapitalize="words"
+                  style={styles.input}
+                />
+
+                <Text style={styles.label}>CLAIM Z-CRYPT HANDLE</Text>
+                <View style={styles.tagRow}>
+                  <Text style={styles.tagPrefix}>@</Text>
+                  <TextInput
+                    value={zcryptTag}
+                    onChangeText={setZcryptTag}
+                    placeholder="chinedu"
+                    placeholderTextColor={Theme.textSecondary}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={[styles.input, styles.tagInput]}
+                  />
+                  <Text style={styles.tagSuffix}>.zc</Text>
+                </View>
+
+                <Text style={styles.label}>EMAIL ADDRESS</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="you@domain.com"
+                  placeholderTextColor={Theme.textSecondary}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.input}
+                />
+
+                <Text style={styles.label}>PASSWORD</Text>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Minimum 8 characters"
+                  placeholderTextColor={Theme.textSecondary}
+                  secureTextEntry
+                  style={styles.input}
+                />
+
+                <Pressable
+                  disabled={loading}
+                  onPress={handleRegister}
+                  style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
+                >
+                  {loading ? (
+                    <ActivityIndicator color={Theme.darkTextOnNeon} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>Create Account</Text>
+                  )}
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Text style={styles.label}>6-DIGIT EMAIL CODE</Text>
+                <TextInput
+                  value={otp}
+                  onChangeText={setOtp}
+                  placeholder="123456"
+                  placeholderTextColor={Theme.textSecondary}
+                  keyboardType="number-pad"
+                  maxLength={6}
+                  style={[styles.input, styles.otpInput]}
+                />
+
+                <Pressable
+                  disabled={loading}
+                  onPress={handleVerifyOtp}
+                  style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
+                >
+                  {loading ? (
+                    <ActivityIndicator color={Theme.darkTextOnNeon} />
+                  ) : (
+                    <Text style={styles.primaryBtnText}>Verify &amp; Continue</Text>
+                  )}
+                </Pressable>
+
+                <Pressable onPress={() => setStep('form')} style={styles.backBtn}>
+                  <Text style={styles.link}>← Edit registration details</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
+
+          <View style={styles.footerRow}>
+            <Text style={styles.footerText}>Already have an account? </Text>
+            <Link href="/(auth)/sign-in" asChild>
+              <Pressable>
+                <Text style={styles.link}>Sign In</Text>
+              </Pressable>
+            </Link>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: Theme.bg },
+  flex: { flex: 1 },
+  container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 245, 155, 0.3)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 14,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Theme.neonGreen, marginRight: 8 },
+  badgeText: { color: Theme.neonGreen, fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
+  title: { color: Theme.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
+  subtitle: { color: Theme.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
+  card: {
+    backgroundColor: Theme.card,
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Theme.border,
+  },
+  label: { color: Theme.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
+  input: {
+    backgroundColor: Theme.bg,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    color: Theme.textPrimary,
+    fontSize: 15,
+    marginBottom: 16,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.bg,
+    borderWidth: 1,
+    borderColor: Theme.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    marginBottom: 16,
+  },
+  tagPrefix: { color: Theme.neonGreen, fontSize: 15, fontWeight: '800' },
+  tagInput: { flex: 1, borderWidth: 0, marginBottom: 0, paddingHorizontal: 4 },
+  tagSuffix: { color: Theme.neonCyan, fontSize: 14, fontWeight: '800' },
+  otpInput: { fontSize: 22, fontWeight: '800', letterSpacing: 8, textAlign: 'center' },
+  primaryBtn: {
+    backgroundColor: Theme.neonGreen,
+    borderRadius: 14,
+    paddingVertical: 15,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  primaryBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
+  backBtn: { marginTop: 14, alignItems: 'center' },
+  link: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
+  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
+  footerText: { color: Theme.textSecondary, fontSize: 13 },
+});
