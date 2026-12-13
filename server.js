@@ -29,6 +29,20 @@ const txStore = new Map();
 const processedWebhookEvents = new Map();
 const WEBHOOK_TTL_MS = 24 * 60 * 60 * 1000;
 
+// In-memory auth stores (replace with Postgres/Redis for multi-instance prod)
+const AUTH_SECRET =
+  process.env.AUTH_SECRET ||
+  crypto
+    .createHash('sha256')
+    .update(QUIDAX_SECRET_KEY || PAYSTACK_SECRET || 'zcrypt-dev-secret')
+    .digest('hex');
+const ACCESS_TOKEN_TTL_SEC = 60 * 60; // 1 hour
+const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
+const usersByEmail = new Map();
+const usersByTag = new Map();
+const pendingOtps = new Map();
+const revokedRefreshTokens = new Set();
+
 function isDuplicateWebhook(eventKey) {
   if (!eventKey) return false;
   const seenAt = processedWebhookEvents.get(eventKey);
@@ -126,6 +140,78 @@ function upsertTransaction(tx) {
   return merged;
 }
 
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derivedBuf.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derivedBuf, keyBuf);
+}
+
+function signAuthToken(payload, expiresInSec) {
+  const exp = Math.floor(Date.now() / 1000) + expiresInSec;
+  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [body, sig] = token.split('.');
+  if (!body || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!parsed.exp || Math.floor(Date.now() / 1000) >= parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeAuthUser(user) {
+  return {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    zcryptTag: user.zcryptTag,
+    kycStatus: user.kycStatus || 'UNVERIFIED',
+  };
+}
+
+function issueAuthSession(user) {
+  const token = signAuthToken(
+    { sub: user.id, email: user.email, type: 'access' },
+    ACCESS_TOKEN_TTL_SEC
+  );
+  const refreshToken = signAuthToken(
+    { sub: user.id, email: user.email, jti: crypto.randomUUID(), type: 'refresh' },
+    REFRESH_TOKEN_TTL_SEC
+  );
+  return { token, refreshToken, user: sanitizeAuthUser(user) };
+}
+
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const rawToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const claims = verifyAuthToken(rawToken);
+  if (!claims || claims.type !== 'access') {
+    return res.status(401).json({ ok: false, error: 'Unauthorized or expired session.' });
+  }
+  req.auth = claims;
+  return next();
+}
+
 // Health check route for Render
 app.get('/', (_req, res) => {
   res.json({
@@ -135,6 +221,134 @@ app.get('/', (_req, res) => {
     quidaxConfigured: Boolean(QUIDAX_SECRET_KEY),
     supportEmail: SUPPORT_EMAIL,
     timestamp: new Date().toISOString(),
+  });
+});
+
+// ============================================================================
+// AUTH ROUTES (/api/auth/*)
+// ============================================================================
+
+app.post('/api/auth/register', (req, res) => {
+  const { fullName, zcryptTag, email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanName = String(fullName || '').trim();
+  const rawTag = String(zcryptTag || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.zc$/, '')
+    .replace(/[^a-z0-9_]/g, '');
+  const formattedTag = rawTag ? `${rawTag}.zc` : '';
+
+  if (
+    cleanName.length < 2 ||
+    rawTag.length < 3 ||
+    !cleanEmail.includes('@') ||
+    String(password || '').length < 8
+  ) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Provide full name, a @tag (3+ chars), valid email, and password (8+ chars).',
+    });
+  }
+  if (usersByEmail.has(cleanEmail)) {
+    return res.status(409).json({ ok: false, error: 'An account with this email already exists.' });
+  }
+  if (usersByTag.has(formattedTag)) {
+    return res.status(409).json({ ok: false, error: `${formattedTag} is already taken.` });
+  }
+
+  const user = {
+    id: `usr_${crypto.randomUUID()}`,
+    email: cleanEmail,
+    fullName: cleanName,
+    zcryptTag: formattedTag,
+    passwordHash: hashPassword(password),
+    kycStatus: 'UNVERIFIED',
+    emailVerified: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  usersByEmail.set(cleanEmail, user);
+  usersByTag.set(formattedTag, user);
+
+  const otpCode = String(crypto.randomInt(100000, 999999));
+  pendingOtps.set(cleanEmail, {
+    code: otpCode,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    userId: user.id,
+  });
+
+  console.log(`[Auth OTP] ${cleanEmail} -> ${otpCode}`);
+
+  return res.status(201).json({
+    ok: true,
+    requiresOtp: true,
+    user: sanitizeAuthUser(user),
+    ...(process.env.NODE_ENV !== 'production' ? { devOtp: otpCode } : {}),
+  });
+});
+
+app.post('/api/auth/verify-otp', (req, res) => {
+  const { email, code } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').trim();
+  const record = pendingOtps.get(cleanEmail);
+
+  if (!record || Date.now() > record.expiresAt || record.code !== cleanCode) {
+    return res.status(400).json({ ok: false, error: 'Invalid or expired 6-digit code.' });
+  }
+
+  pendingOtps.delete(cleanEmail);
+  const user = usersByEmail.get(cleanEmail);
+  if (!user) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+
+  user.emailVerified = true;
+  return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const user = usersByEmail.get(cleanEmail);
+
+  if (!user || !verifyPassword(String(password || ''), user.passwordHash)) {
+    return res.status(401).json({ ok: false, error: 'Invalid email or password.' });
+  }
+
+  return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.post('/api/auth/refresh', (req, res) => {
+  const { refreshToken } = req.body || {};
+  if (!refreshToken || revokedRefreshTokens.has(refreshToken)) {
+    return res.status(401).json({ ok: false, error: 'Refresh token invalid or revoked.' });
+  }
+
+  const claims = verifyAuthToken(refreshToken);
+  if (!claims || claims.type !== 'refresh') {
+    return res.status(401).json({ ok: false, error: 'Refresh token expired.' });
+  }
+
+  const user = usersByEmail.get(String(claims.email || '').toLowerCase());
+  if (!user) {
+    return res.status(401).json({ ok: false, error: 'Account not found.' });
+  }
+
+  return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.post('/api/auth/forgot-password', (req, res) => {
+  const { email } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
+  }
+  console.log(`[Auth Reset] Requested for ${cleanEmail}`);
+  return res.status(200).json({
+    ok: true,
+    message: 'If an account exists for that email, a reset link has been sent.',
   });
 });
 
@@ -760,6 +974,16 @@ app.post('/api/kyc/verify', (req, res) => {
       ok: false,
       error: 'Head movements for left, right, down, and up must all be completed.',
     });
+  }
+
+  const authHeader = req.headers.authorization || '';
+  const rawToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const claims = verifyAuthToken(rawToken);
+  if (claims?.email) {
+    const existingUser = usersByEmail.get(String(claims.email).toLowerCase());
+    if (existingUser) {
+      existingUser.kycStatus = 'VERIFIED';
+    }
   }
 
   console.log('[KYC Step 3] Biometric verification complete:', {
