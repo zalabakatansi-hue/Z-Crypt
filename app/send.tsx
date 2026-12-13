@@ -36,6 +36,7 @@ import { pushStatusAlert } from '../services/alertsStorage';
 import * as MarketApi from '../services/marketApi';
 import { SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { useAuth } from '../services/authContext';
 
 const ASSETS = [
   {
@@ -80,6 +81,7 @@ function extractAddressFromQr(rawData: string): string {
 
 export default function SendCryptoScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [selectedAsset, setSelectedAsset] = useState<(typeof ASSETS)[number]>(ASSETS[0]);
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
@@ -199,7 +201,9 @@ export default function SendCryptoScreen() {
         txHash,
         walletAddress: stored?.addresses?.evm || null,
         platformFeeUsd: sendQuote.zcryptNetProfitNgnOrUsd,
-      });
+        userId: user?.id,
+        zcryptTag: user?.zcryptTag,
+      } as any);
 
       await pushStatusAlert(
         `${selectedAsset.symbol} Transfer Broadcasted`,
