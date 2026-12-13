@@ -30,6 +30,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../constants/theme';
 import * as KycStorage from '../services/kycStorage';
 import * as SupportApi from '../services/supportApi';
+import { useAuth } from '../services/authContext';
 
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
@@ -169,6 +170,7 @@ function createTicketId(): string {
 
 export default function SystemSupportScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [ticketId, setTicketId] = useState(() => createTicketId());
   const [selectedTopicId, setSelectedTopicId] = useState<IssueTopicId>('ORDER_PAYOUT');
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -176,13 +178,21 @@ export default function SystemSupportScreen() {
   const [answerColumnInput, setAnswerColumnInput] = useState('');
   const [referenceInput, setReferenceInput] = useState('');
   const [liveReplyInput, setLiveReplyInput] = useState('');
-  const [displayName, setDisplayName] = useState('Z-Crypt Member');
-  const [kycStatus, setKycStatus] = useState('Unverified');
+  const [localDisplayName, setLocalDisplayName] = useState('');
+  const [localKycVerified, setLocalKycVerified] = useState(false);
   const [fxMode, setFxMode] = useState('NGN');
   const [copiedBrief, setCopiedBrief] = useState(false);
   const [submittingQueue, setSubmittingQueue] = useState(false);
   const [refreshingQueue, setRefreshingQueue] = useState(false);
   const [liveSession, setLiveSession] = useState<SupportApi.SupportTicketSession | null>(null);
+
+  const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
+  const displayName =
+    user?.fullName || formattedTag || localDisplayName || 'Z-Crypt Member';
+  const kycStatus =
+    localKycVerified || String(user?.kycStatus || '').toUpperCase() === 'VERIFIED'
+      ? 'NIN Verified'
+      : 'Unverified';
 
   const activeFlow = useMemo(
     () => ISSUE_FLOWS.find((f) => f.id === selectedTopicId) || ISSUE_FLOWS[0],
@@ -197,7 +207,7 @@ export default function SystemSupportScreen() {
       if (typeof SecureStore.getItemAsync === 'function') {
         SecureStore.getItemAsync(NICKNAME_STORAGE_KEY)
           .then((nick) => {
-            if (nick && nick.trim()) setDisplayName(nick.trim());
+            if (nick && nick.trim()) setLocalDisplayName(nick.trim());
           })
           .catch(() => {});
 
@@ -211,16 +221,16 @@ export default function SystemSupportScreen() {
       if (typeof KycStorage.getVerifiedNinProfile === 'function') {
         KycStorage.getVerifiedNinProfile()
           .then((profile: any) => {
-            if (profile) {
-              setKycStatus('NIN Verified');
-              const derived =
-                profile?.fullName ||
-                profile?.name ||
-                [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
-              if (derived) setDisplayName(String(derived).trim());
-            } else {
-              setKycStatus('Unverified');
+            if (!profile) {
+              setLocalKycVerified(false);
+              return;
             }
+            setLocalKycVerified(true);
+            const derived =
+              profile?.fullName ||
+              profile?.name ||
+              [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
+            if (derived) setLocalDisplayName(String(derived).trim());
           })
           .catch(() => {});
       }
@@ -381,6 +391,8 @@ export default function SystemSupportScreen() {
       `Issue Category: ${activeFlow.label}`,
       `Order ID / Tx Hash: ${referenceInput.trim() || 'None provided'}`,
       `Member: ${displayName}`,
+      ...(formattedTag ? [`Z-Crypt Tag: ${formattedTag}`] : []),
+      ...(user?.id ? [`Account ID: ${user.id}`] : []),
       `KYC Status: ${kycStatus}`,
       `Display FX: ${fxMode}`,
       ``,
@@ -446,11 +458,13 @@ export default function SystemSupportScreen() {
         ticketId,
         category: activeFlow.label,
         referenceId: referenceInput.trim() || 'None provided',
-        memberName: displayName,
+        memberName: formattedTag ? `${displayName} (${formattedTag})` : displayName,
         kycStatus,
         fxMode,
         answers: structuredAnswers,
-      });
+        ...(user?.id ? { userId: user.id } : {}),
+        ...(formattedTag ? { zcryptTag: formattedTag } : {}),
+      } as any);
 
       setLiveSession(session);
     } finally {
@@ -484,9 +498,12 @@ export default function SystemSupportScreen() {
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <ArrowLeft size={20} color={Theme.textPrimary} />
           </TouchableOpacity>
-          <View style={styles.rowGap}>
-            <Headphones size={18} color={Theme.neonCyan} />
-            <Text style={styles.headerTitle}>Customer Support</Text>
+          <View style={styles.headerCenter}>
+            <View style={styles.rowGap}>
+              <Headphones size={18} color={Theme.neonCyan} />
+              <Text style={styles.headerTitle}>Customer Support</Text>
+            </View>
+            {formattedTag ? <Text style={styles.headerTag}>{formattedTag}</Text> : null}
           </View>
           <TouchableOpacity style={styles.backBtn} onPress={resetChat}>
             <RotateCcw size={17} color={Theme.textSecondary} />
@@ -725,6 +742,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
+  headerCenter: { alignItems: 'center' },
   backBtn: {
     width: 38,
     height: 38,
@@ -736,6 +754,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   ticketStrip: {
     flexDirection: 'row',
