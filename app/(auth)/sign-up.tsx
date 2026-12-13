@@ -24,7 +24,9 @@ import {
 export default function SignUpScreen() {
   const { signIn, authenticateBiometric } = useAuth();
   const [step, setStep] = useState<'form' | 'otp'>('form');
-  const [fullName, setFullName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [middleName, setMiddleName] = useState('');
+  const [firstName, setFirstName] = useState('');
   const [zcryptTag, setZcryptTag] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,14 +34,26 @@ export default function SignUpScreen() {
   const [loading, setLoading] = useState(false);
 
   const handleRegister = async () => {
+    const cleanLast = lastName.trim();
+    const cleanMiddle = middleName.trim();
+    const cleanFirst = firstName.trim();
     const cleanTag = zcryptTag.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
-    if (!fullName.trim() || cleanTag.length < 3 || !email.trim() || password.length < 8) {
+
+    if (
+      cleanLast.length < 2 ||
+      cleanFirst.length < 2 ||
+      cleanTag.length < 3 ||
+      !email.trim() ||
+      password.length < 8
+    ) {
       Alert.alert(
         'Incomplete Details',
-        'Enter your legal name, a @tag (min 3 characters), valid email, and an 8+ character password.'
+        'Enter your legal last name, first name, a @tag (min 3 characters), valid email, and an 8+ character password.'
       );
       return;
     }
+
+    const fullName = [cleanLast, cleanMiddle, cleanFirst].filter(Boolean).join(' ');
 
     try {
       setLoading(true);
@@ -107,11 +121,31 @@ export default function SignUpScreen() {
           <View style={styles.card}>
             {step === 'form' ? (
               <>
-                <Text style={styles.label}>LEGAL FULL NAME (MATCHES NIN)</Text>
+                <Text style={styles.label}>LAST NAME (SURNAME • MATCHES NIN)</Text>
                 <TextInput
-                  value={fullName}
-                  onChangeText={setFullName}
-                  placeholder="Chinedu Okafor"
+                  value={lastName}
+                  onChangeText={setLastName}
+                  placeholder="Okafor"
+                  placeholderTextColor={Theme.textSecondary}
+                  autoCapitalize="words"
+                  style={styles.input}
+                />
+
+                <Text style={styles.label}>MIDDLE NAME (MATCHES NIN)</Text>
+                <TextInput
+                  value={middleName}
+                  onChangeText={setMiddleName}
+                  placeholder="Optional if none"
+                  placeholderTextColor={Theme.textSecondary}
+                  autoCapitalize="words"
+                  style={styles.input}
+                />
+
+                <Text style={styles.label}>FIRST NAME (MATCHES NIN)</Text>
+                <TextInput
+                  value={firstName}
+                  onChangeText={setFirstName}
+                  placeholder="Chinedu"
                   placeholderTextColor={Theme.textSecondary}
                   autoCapitalize="words"
                   style={styles.input}
