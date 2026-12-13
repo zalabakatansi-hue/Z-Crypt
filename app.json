@@ -75,6 +75,7 @@
       "policy": "appVersion"
     },
     "extra": {
+      "apiBaseUrl": "https://z-crypt-server.onrender.com",
       "router": {},
       "eas": {
         "projectId": "59ffe5cc-f284-47ce-bc21-b2aee6686273"
