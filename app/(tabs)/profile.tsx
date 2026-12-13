@@ -29,6 +29,7 @@ import {
   AtSign,
   Camera,
   Trash2,
+  LogOut,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../../constants/theme';
@@ -38,6 +39,7 @@ import {
   PasskeyWalletAccount,
 } from '../../services/passkeyWallet';
 import * as KycStorage from '../../services/kycStorage';
+import { useAuth } from '../../services/authContext';
 
 const APP_LOCK_PREF_KEY = 'zcrypt_app_lock_enabled';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
@@ -105,6 +107,7 @@ async function persistAvatar(uri: string): Promise<void> {
 
 export default function ProfileTabScreen() {
   const router = useRouter();
+  const { user, signOut } = useAuth();
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [appLockEnabled, setAppLockEnabled] = useState(true);
   const [primaryCurrency, setPrimaryCurrency] = useState<'NGN' | 'USD'>('NGN');
@@ -247,7 +250,28 @@ export default function ProfileTabScreen() {
     setTimeout(() => setCopiedChain(null), 2000);
   };
 
-  const resolvedMemberName = nickname || ninDisplayName || 'Z-Crypt Member';
+  const handleSignOut = () => {
+    Alert.alert(
+      'Sign Out of Z-Crypt?',
+      'Your self-custodial passkey wallet stays protected on this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await signOut();
+          },
+        },
+      ]
+    );
+  };
+
+  const resolvedMemberName =
+    nickname || ninDisplayName || user?.fullName || 'Z-Crypt Member';
+  const formattedTag = user?.zcryptTag
+    ? `@${user.zcryptTag.replace(/^@/, '')}`
+    : null;
   const avatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
 
   return (
@@ -272,9 +296,15 @@ export default function ProfileTabScreen() {
               <Text style={styles.heroName} numberOfLines={1}>
                 {resolvedMemberName}
               </Text>
-              <Text style={styles.heroSub}>
-                Non-Custodial MPC Passkey • Nigeria (NGN)
-              </Text>
+              {formattedTag ? (
+                <Text style={styles.heroTag} numberOfLines={1}>
+                  {formattedTag} {user?.email ? `• ${user.email}` : ''}
+                </Text>
+              ) : (
+                <Text style={styles.heroSub}>
+                  Non-Custodial MPC Passkey • Nigeria (NGN)
+                </Text>
+              )}
             </View>
             <View style={styles.tierPill}>
               <Text style={styles.tierText}>NIN KYC</Text>
@@ -484,6 +514,11 @@ export default function ProfileTabScreen() {
             <Text style={styles.sellShortcutText}>Sell Crypto</Text>
           </TouchableOpacity>
         </View>
+
+        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
+          <LogOut size={16} color="#F87171" />
+          <Text style={styles.signOutText}>Sign Out</Text>
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
@@ -516,6 +551,7 @@ const styles = StyleSheet.create({
   },
   avatarImg: { width: 48, height: 48, borderRadius: 24 },
   heroName: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  heroTag: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
   heroSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
   tierPill: {
     backgroundColor: '#071F29',
@@ -691,4 +727,17 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   sellShortcutText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
+  signOutBtn: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(248, 113, 113, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.3)',
+    paddingVertical: 14,
+    borderRadius: 16,
+  },
+  signOutText: { color: '#F87171', fontSize: 13, fontWeight: '800' },
 });
