@@ -4,23 +4,35 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Theme } from '../constants/theme';
+import { AuthProvider, useAuth } from '../services/authContext';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-export default function RootLayout() {
+function RootNavigator() {
+  const { isAuthenticated, isLoading } = useAuth();
+
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {});
-  }, []);
+    if (!isLoading) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isLoading]);
+
+  if (isLoading) {
+    return null;
+  }
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="light" backgroundColor={Theme.bg} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: Theme.bg },
-        }}
-      >
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: Theme.bg },
+      }}
+    >
+      <Stack.Protected guard={!isAuthenticated}>
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={isAuthenticated}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="buy" />
         <Stack.Screen name="offramp" />
@@ -29,7 +41,18 @@ export default function RootLayout() {
         <Stack.Screen name="kyc" />
         <Stack.Screen name="transactions" />
         <Stack.Screen name="legal" />
-      </Stack>
-    </SafeAreaProvider>
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AuthProvider>
+      <SafeAreaProvider>
+        <StatusBar style="light" backgroundColor={Theme.bg} />
+        <RootNavigator />
+      </SafeAreaProvider>
+    </AuthProvider>
   );
 }
