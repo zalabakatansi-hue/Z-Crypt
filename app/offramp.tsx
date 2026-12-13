@@ -20,6 +20,7 @@ import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { useAuth } from '../services/authContext';
 
 const SELL_COINS = [
   { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0 },
@@ -45,6 +46,7 @@ const DEFAULT_NGN_PER_USD = 1620;
 export default function OfframpSellScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
+  const { user } = useAuth();
 
   const initialCoin =
     SELL_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
@@ -56,7 +58,7 @@ export default function OfframpSellScreen() {
   const [customBankName, setCustomBankName] = useState<string>('');
   const [customBankCode, setCustomBankCode] = useState<string>('');
   const [accountNumber, setAccountNumber] = useState<string>('');
-  const [accountName, setAccountName] = useState<string>('');
+  const [accountName, setAccountName] = useState<string>(user?.fullName || '');
   const [resolvingBank, setResolvingBank] = useState<boolean>(false);
   const [prices, setPrices] = useState<Record<string, number>>({
     USDT: 1.0,
@@ -67,6 +69,12 @@ export default function OfframpSellScreen() {
   });
   const [quidaxBidNgnPerAsset, setQuidaxBidNgnPerAsset] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (user?.fullName) {
+      setAccountName((prev) => prev || user.fullName || '');
+    }
+  }, [user?.fullName]);
 
   const activeCoin =
     SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0];
@@ -228,6 +236,8 @@ export default function OfframpSellScreen() {
             bankCode: string;
             accountNumber: string;
             accountName: string;
+            zcryptTag?: string;
+            userId?: string;
           }) => Promise<{ id?: string } | null>;
         }
       ).releaseOfframpNgnPayout;
@@ -244,6 +254,8 @@ export default function OfframpSellScreen() {
           bankCode: resolvedBankCode,
           accountNumber: cleanAccount,
           accountName: accountName.trim(),
+          zcryptTag: user?.zcryptTag,
+          userId: user?.id,
         });
         orderId = payoutOrder?.id || '';
       } else if (typeof TransactionsApi.recordTransaction === 'function') {
@@ -259,6 +271,8 @@ export default function OfframpSellScreen() {
           bankName: resolvedBankName,
           accountNumber: cleanAccount,
           accountName: accountName.trim(),
+          zcryptTag: user?.zcryptTag,
+          userId: user?.id,
         });
         orderId = recorded?.id || '';
       }
@@ -301,7 +315,11 @@ export default function OfframpSellScreen() {
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Sell Crypto for NGN</Text>
-            <Text style={styles.subTitle}>Instant Naira bank payout via Paystack & Quidax</Text>
+            <Text style={styles.subTitle}>
+              {user?.zcryptTag
+                ? `@${user.zcryptTag.replace(/^@/, '')} • Instant Naira payout via Paystack & Quidax`
+                : 'Instant Naira bank payout via Paystack & Quidax'}
+            </Text>
           </View>
         </View>
 
