@@ -50,6 +50,7 @@ import * as SupportApi from '../../services/supportApi';
 import { marketSync, MarketSymbol } from '../../services/marketSync';
 import { SupportedAsset, ZCRYPT_FEE_CONFIG } from '../../services/feeEngine';
 import { quidaxApi } from '../../services/quidaxApi';
+import { useAuth } from '../../services/authContext';
 
 const BANNER_DURATION_MS = 8_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
@@ -336,10 +337,11 @@ function SwipeableNotificationRow({
 
 export default function WalletHomeScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [ninDisplayName, setNinDisplayName] = useState<string>('');
   const [cryptoNickname, setCryptoNickname] = useState<string>('');
   const [avatarUri, setAvatarUri] = useState<string>('');
-  const [isKycVerified, setIsKycVerified] = useState(false);
+  const [localKycVerified, setLocalKycVerified] = useState(false);
   const [allTx, setAllTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [recentTx, setRecentTx] = useState<TransactionsApi.ZCryptTransaction[]>([]);
   const [selectedTx, setSelectedTx] = useState<TransactionsApi.ZCryptTransaction | null>(null);
@@ -553,6 +555,9 @@ export default function WalletHomeScreen() {
     });
   }, []);
 
+  const isKycVerified =
+    localKycVerified || String(user?.kycStatus || '').toUpperCase() === 'VERIFIED';
+
   const assets: AssetItem[] = WALLET_SYMBOLS.map((sym) => {
     const meta = marketPrices[sym];
     return {
@@ -566,7 +571,10 @@ export default function WalletHomeScreen() {
   });
 
   const fundedAssets = assets.filter((item) => item.balance > 0);
-  const activeDisplayName = cryptoNickname || ninDisplayName || '';
+  const activeDisplayName = cryptoNickname || ninDisplayName || user?.fullName || '';
+  const formattedTag = user?.zcryptTag
+    ? `@${user.zcryptTag.replace(/^@/, '')}`
+    : null;
   const portfolioHeading = formatPortfolioTitle(activeDisplayName);
   const drawerAvatarSource = avatarUri ? { uri: avatarUri } : DEFAULT_APP_ICON;
   const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
@@ -679,7 +687,7 @@ export default function WalletHomeScreen() {
         KycStorage.getVerifiedNinProfile()
           .then((profile: any) => {
             if (!isMountedRef.current) return;
-            setIsKycVerified(Boolean(profile));
+            setLocalKycVerified(Boolean(profile));
             const derivedNinName =
               profile?.fullName ||
               profile?.name ||
@@ -1123,10 +1131,14 @@ export default function WalletHomeScreen() {
                   />
                   <View style={{ maxWidth: 185 }}>
                     <Text style={styles.drawerTitle} numberOfLines={1}>
-                      {activeDisplayName || 'Z-CRYPT'}
+                      {activeDisplayName || formattedTag || 'Z-CRYPT'}
                     </Text>
-                    <Text style={styles.drawerSub}>
-                      {ninDisplayName ? `NIN: ${ninDisplayName}` : 'Z-Crypt Menu'}
+                    <Text style={styles.drawerSub} numberOfLines={1}>
+                      {formattedTag
+                        ? `${formattedTag}${ninDisplayName ? ` • ${ninDisplayName}` : ''}`
+                        : ninDisplayName
+                        ? `NIN: ${ninDisplayName}`
+                        : 'Z-Crypt Menu'}
                     </Text>
                   </View>
                 </View>
