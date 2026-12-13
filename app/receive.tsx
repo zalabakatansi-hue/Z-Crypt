@@ -29,6 +29,7 @@ import {
 } from '../services/passkeyWallet';
 import { SupportedAsset } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { useAuth } from '../services/authContext';
 
 const RECEIVE_ASSETS = [
   { symbol: 'USDC', name: 'USD Coin', network: 'BNB Smart Chain / Base / EVM', chainKey: 'evm' },
@@ -43,6 +44,7 @@ const RECEIVE_ASSETS = [
 export default function ReceiveCryptoScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
+  const { user } = useAuth();
   const [selectedSymbol, setSelectedSymbol] = useState<string>(params.coin || 'USDC');
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [quidaxAddress, setQuidaxAddress] = useState<string>('');
@@ -51,6 +53,7 @@ export default function ReceiveCryptoScreen() {
 
   const currentAsset =
     RECEIVE_ASSETS.find((a) => a.symbol === selectedSymbol) || RECEIVE_ASSETS[0];
+  const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
 
   const getPasskeyAddressForChain = useCallback(
     (acct: PasskeyWalletAccount | null): string => {
@@ -124,8 +127,9 @@ export default function ReceiveCryptoScreen() {
 
   const handleShare = async () => {
     if (!hasUsableAddress) return;
+    const ownerPrefix = formattedTag ? `${formattedTag} ` : '';
     await Share.share({
-      message: `My Z-Crypt ${currentAsset.symbol} (${currentAsset.network}) address:\n${activeAddress}`,
+      message: `My ${ownerPrefix}Z-Crypt ${currentAsset.symbol} (${currentAsset.network}) address:\n${activeAddress}`,
     });
   };
 
@@ -136,7 +140,10 @@ export default function ReceiveCryptoScreen() {
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <ArrowLeft size={20} color={Theme.textPrimary} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Receive Crypto</Text>
+          <View style={styles.headerCenter}>
+            <Text style={styles.headerTitle}>Receive Crypto</Text>
+            {formattedTag ? <Text style={styles.headerTag}>{formattedTag}</Text> : null}
+          </View>
           <TouchableOpacity
             style={styles.backBtn}
             onPress={() => loadDepositAddress(wallet)}
@@ -246,6 +253,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 18,
   },
+  headerCenter: { alignItems: 'center' },
   backBtn: {
     width: 38,
     height: 38,
@@ -257,6 +265,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
   sectionLabel: {
     color: Theme.textSecondary,
     fontSize: 11,
