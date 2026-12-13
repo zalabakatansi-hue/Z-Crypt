@@ -27,6 +27,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { Theme } from '../constants/theme';
 import * as KycStorage from '../services/kycStorage';
 import * as FeedbackApi from '../services/feedbackApi';
+import { useAuth } from '../services/authContext';
 
 const FEEDBACK_EMAIL = 'feedback@zcrypt.app';
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
@@ -54,24 +55,33 @@ function createFeedbackId(): string {
 
 export default function UserFeedbackScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [feedbackId, setFeedbackId] = useState(() => createFeedbackId());
   const [category, setCategory] = useState<FeedbackApi.FeedbackCategory>('Feature Request');
   const [rating, setRating] = useState<number>(5);
   const [screenArea, setScreenArea] = useState<string>('Home / Portfolio');
   const [message, setMessage] = useState('');
   const [followUpInput, setFollowUpInput] = useState('');
-  const [displayName, setDisplayName] = useState('Z-Crypt Tester');
-  const [kycStatus, setKycStatus] = useState('Unverified');
+  const [localDisplayName, setLocalDisplayName] = useState('');
+  const [localKycVerified, setLocalKycVerified] = useState(false);
   const [fxMode, setFxMode] = useState('NGN');
   const [submitting, setSubmitting] = useState(false);
   const [history, setHistory] = useState<FeedbackApi.FeedbackSubmissionItem[]>([]);
+
+  const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
+  const displayName =
+    user?.fullName || formattedTag || localDisplayName || 'Z-Crypt Tester';
+  const kycStatus =
+    localKycVerified || String(user?.kycStatus || '').toUpperCase() === 'VERIFIED'
+      ? 'NIN Verified'
+      : 'Unverified';
 
   useFocusEffect(
     useCallback(() => {
       if (typeof SecureStore.getItemAsync === 'function') {
         SecureStore.getItemAsync(NICKNAME_STORAGE_KEY)
           .then((nick) => {
-            if (nick && nick.trim()) setDisplayName(nick.trim());
+            if (nick && nick.trim()) setLocalDisplayName(nick.trim());
           })
           .catch(() => {});
 
@@ -85,16 +95,16 @@ export default function UserFeedbackScreen() {
       if (typeof KycStorage.getVerifiedNinProfile === 'function') {
         KycStorage.getVerifiedNinProfile()
           .then((profile: any) => {
-            if (profile) {
-              setKycStatus('NIN Verified');
-              const derived =
-                profile?.fullName ||
-                profile?.name ||
-                [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
-              if (derived) setDisplayName(String(derived).trim());
-            } else {
-              setKycStatus('Unverified');
+            if (!profile) {
+              setLocalKycVerified(false);
+              return;
             }
+            setLocalKycVerified(true);
+            const derived =
+              profile?.fullName ||
+              profile?.name ||
+              [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
+            if (derived) setLocalDisplayName(String(derived).trim());
           })
           .catch(() => {});
       }
@@ -112,7 +122,8 @@ export default function UserFeedbackScreen() {
       `Category: ${category}`,
       `Rating: ${rating}/5 Stars`,
       `App Area: ${screenArea}`,
-      `Tester: ${displayName} (${kycStatus} • ${fxMode})`,
+      `Tester: ${displayName}${formattedTag ? ` (${formattedTag})` : ''} (${kycStatus} • ${fxMode})`,
+      ...(user?.id ? [`Account ID: ${user.id}`] : []),
       ``,
       `Notes:`,
       message.trim() || '(No details entered)',
@@ -137,10 +148,12 @@ export default function UserFeedbackScreen() {
         rating,
         screenArea,
         summary: trimmed,
-        memberName: displayName,
+        memberName: formattedTag ? `${displayName} (${formattedTag})` : displayName,
         kycStatus,
         fxMode,
-      });
+        ...(user?.id ? { userId: user.id } : {}),
+        ...(formattedTag ? { zcryptTag: formattedTag } : {}),
+      } as any);
 
       setHistory((prev) => [created, ...prev]);
       setMessage('');
@@ -197,9 +210,12 @@ export default function UserFeedbackScreen() {
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <ArrowLeft size={20} color={Theme.textPrimary} />
           </TouchableOpacity>
-          <View style={styles.rowGap}>
-            <MessageSquarePlus size={18} color={Theme.neonGreen} />
-            <Text style={styles.headerTitle}>User Feedback</Text>
+          <View style={styles.headerCenter}>
+            <View style={styles.rowGap}>
+              <MessageSquarePlus size={18} color={Theme.neonGreen} />
+              <Text style={styles.headerTitle}>User Feedback</Text>
+            </View>
+            {formattedTag ? <Text style={styles.headerTag}>{formattedTag}</Text> : null}
           </View>
           <TouchableOpacity style={styles.backBtn} onPress={handleShareFeedback}>
             <Share2 size={17} color={Theme.neonCyan} />
@@ -372,6 +388,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
+  headerCenter: { alignItems: 'center' },
   backBtn: {
     width: 38,
     height: 38,
@@ -383,6 +400,7 @@ const styles = StyleSheet.create({
     borderColor: Theme.border,
   },
   headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
+  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heroCard: {
