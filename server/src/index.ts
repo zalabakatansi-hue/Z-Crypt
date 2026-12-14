@@ -1,4 +1,4 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import cors from 'cors';
 
@@ -6,9 +6,33 @@ interface RawBodyRequest extends Request {
   rawBody?: Buffer;
 }
 
+interface AuthRequest extends Request {
+  auth?: {
+    sub: string;
+    email: string;
+    type: 'access' | 'refresh';
+  };
+}
+
+interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  lastName?: string;
+  middleName?: string;
+  firstName?: string;
+  zcryptTag: string;
+  passwordHash: string;
+  kycStatus: 'UNVERIFIED' | 'VERIFIED';
+  emailVerified: boolean;
+  createdAt: string;
+}
+
 const app = express();
 const PORT = process.env.PORT || 4000;
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY || '';
+const QUIDAX_SECRET_KEY = process.env.QUIDAX_SECRET_KEY || '';
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'tansi@zcrypt.ng';
 
 app.use(
   express.json({
@@ -25,11 +49,108 @@ app.use(cors());
 
 const txStore = new Map<string, Record<string, any>>();
 
+// Auth store (replace with DB/Redis for multi-instance prod)
+const AUTH_SECRET =
+  process.env.AUTH_SECRET ||
+  crypto
+    .createHash('sha256')
+    .update(QUIDAX_SECRET_KEY || PAYSTACK_SECRET || 'zcrypt-dev-secret')
+    .digest('hex');
+const ACCESS_TOKEN_TTL_SEC = 60 * 60; // 1 hour
+const REFRESH_TOKEN_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
+const usersByEmail = new Map<string, AuthUser>();
+const usersByTag = new Map<string, AuthUser>();
+const pendingOtps = new Map<string, { code: string; expiresAt: number; userId: string }>();
+const revokedRefreshTokens = new Set<string>();
+
 function paystackHeaders(): Record<string, string> {
   return {
     Authorization: `Bearer ${PAYSTACK_SECRET}`,
     'Content-Type': 'application/json',
   };
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derivedBuf.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derivedBuf, keyBuf);
+}
+
+function isStrongPassword(password: unknown): boolean {
+  return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(String(password || ''));
+}
+
+function signAuthToken(payload: Record<string, any>, expiresInSec: number): string {
+  const exp = Math.floor(Date.now() / 1000) + expiresInSec;
+  const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyAuthToken(token: string | null): Record<string, any> | null {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [body, sig] = token.split('.');
+  if (!body || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(body).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!parsed.exp || Math.floor(Date.now() / 1000) >= parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeAuthUser(user: AuthUser) {
+  return {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    ...(user.lastName ? { lastName: user.lastName } : {}),
+    ...(user.middleName !== undefined ? { middleName: user.middleName } : {}),
+    ...(user.firstName ? { firstName: user.firstName } : {}),
+    zcryptTag: user.zcryptTag,
+    kycStatus: user.kycStatus || 'UNVERIFIED',
+  };
+}
+
+function issueAuthSession(user: AuthUser) {
+  const token = signAuthToken(
+    { sub: user.id, email: user.email, type: 'access' },
+    ACCESS_TOKEN_TTL_SEC
+  );
+  const refreshToken = signAuthToken(
+    { sub: user.id, email: user.email, jti: crypto.randomUUID(), type: 'refresh' },
+    REFRESH_TOKEN_TTL_SEC
+  );
+  return { token, refreshToken, user: sanitizeAuthUser(user) };
+}
+
+function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization || '';
+  const rawToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const claims = verifyAuthToken(rawToken);
+  if (!claims || claims.type !== 'access') {
+    return res.status(401).json({ ok: false, error: 'Unauthorized or expired session.' });
+  }
+  req.auth = {
+    sub: String(claims.sub || ''),
+    email: String(claims.email || ''),
+    type: 'access',
+  };
+  return next();
 }
 
 // ============================================================================
@@ -41,6 +162,8 @@ app.get('/', (_req: Request, res: Response) => {
     status: 'ok',
     service: 'Z-Crypt API Server',
     paystackConfigured: Boolean(PAYSTACK_SECRET),
+    quidaxConfigured: Boolean(QUIDAX_SECRET_KEY),
+    supportEmail: SUPPORT_EMAIL,
     timestamp: new Date().toISOString(),
   });
 });
@@ -51,6 +174,150 @@ app.get('/health', (_req: Request, res: Response) => {
     status: 'ok',
     service: 'z-crypt-api',
     paystackConfigured: Boolean(PAYSTACK_SECRET),
+  });
+});
+
+// ============================================================================
+// 0. AUTH ROUTES (/api/auth/*)
+// ============================================================================
+app.post('/api/auth/register', (req: Request, res: Response) => {
+  const { fullName, lastName, middleName, firstName, zcryptTag, email, password } =
+    req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanLast = typeof lastName === 'string' ? lastName.trim() : '';
+  const cleanMiddle = typeof middleName === 'string' ? middleName.trim() : '';
+  const cleanFirst = typeof firstName === 'string' ? firstName.trim() : '';
+  const composedName = [cleanLast, cleanMiddle, cleanFirst].filter(Boolean).join(' ');
+  const cleanName = String(fullName || composedName || '').trim();
+  const rawTag = String(zcryptTag || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\.zc$/, '')
+    .replace(/[^a-z0-9_]/g, '');
+  const formattedTag = rawTag ? `${rawTag}.zc` : '';
+
+  if (
+    cleanName.length < 2 ||
+    rawTag.length < 3 ||
+    !cleanEmail.includes('@') ||
+    !isStrongPassword(password)
+  ) {
+    return res.status(400).json({
+      ok: false,
+      error:
+        'Provide full name, a @tag (3+ chars), valid email, and password (8+ chars with uppercase, lowercase & number).',
+    });
+  }
+  if (usersByEmail.has(cleanEmail)) {
+    return res.status(409).json({ ok: false, error: 'An account with this email already exists.' });
+  }
+  if (usersByTag.has(formattedTag)) {
+    return res.status(409).json({ ok: false, error: `${formattedTag} is already taken.` });
+  }
+
+  const user: AuthUser = {
+    id: `usr_${crypto.randomUUID()}`,
+    email: cleanEmail,
+    fullName: cleanName,
+    ...(cleanLast ? { lastName: cleanLast } : {}),
+    ...(middleName !== undefined ? { middleName: cleanMiddle } : {}),
+    ...(cleanFirst ? { firstName: cleanFirst } : {}),
+    zcryptTag: formattedTag,
+    passwordHash: hashPassword(String(password)),
+    kycStatus: 'UNVERIFIED',
+    emailVerified: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  usersByEmail.set(cleanEmail, user);
+  usersByTag.set(formattedTag, user);
+
+  const otpCode = String(crypto.randomInt(100000, 999999));
+  pendingOtps.set(cleanEmail, {
+    code: otpCode,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    userId: user.id,
+  });
+
+  console.log(`[Auth OTP] ${cleanEmail} -> ${otpCode}`);
+
+  return res.status(201).json({
+    ok: true,
+    requiresOtp: true,
+    user: sanitizeAuthUser(user),
+    ...(process.env.NODE_ENV !== 'production' ? { devOtp: otpCode } : {}),
+  });
+});
+
+app.post('/api/auth/verify-otp', (req: Request, res: Response) => {
+  const { email, code } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').trim();
+  const record = pendingOtps.get(cleanEmail);
+
+  if (!record || Date.now() > record.expiresAt || record.code !== cleanCode) {
+    return res.status(400).json({ ok: false, error: 'Invalid or expired 6-digit code.' });
+  }
+
+  pendingOtps.delete(cleanEmail);
+  const user = usersByEmail.get(cleanEmail);
+  if (!user) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+
+  user.emailVerified = true;
+  return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const user = usersByEmail.get(cleanEmail);
+
+  if (!user || !verifyPassword(String(password || ''), user.passwordHash)) {
+    return res.status(401).json({ ok: false, error: 'Invalid email or password.' });
+  }
+
+  return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.post('/api/auth/refresh', (req: Request, res: Response) => {
+  const { refreshToken } = req.body || {};
+  if (!refreshToken || revokedRefreshTokens.has(refreshToken)) {
+    return res.status(401).json({ ok: false, error: 'Refresh token invalid or revoked.' });
+  }
+
+  const claims = verifyAuthToken(refreshToken);
+  if (!claims || claims.type !== 'refresh') {
+    return res.status(401).json({ ok: false, error: 'Refresh token expired.' });
+  }
+
+  const user = usersByEmail.get(String(claims.email || '').toLowerCase());
+  if (!user) {
+    return res.status(401).json({ ok: false, error: 'Account not found.' });
+  }
+
+  return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.get('/api/auth/me', requireAuth, (req: AuthRequest, res: Response) => {
+  const user = usersByEmail.get(String(req.auth?.email || '').toLowerCase());
+  if (!user) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+  return res.status(200).json({ ok: true, user: sanitizeAuthUser(user) });
+});
+
+app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
+  const { email } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
+  }
+  console.log(`[Auth Reset] Requested for ${cleanEmail}`);
+  return res.status(200).json({
+    ok: true,
+    message: 'If an account exists for that email, a reset link has been sent.',
   });
 });
 
@@ -524,7 +791,16 @@ app.post('/api/kyc/verify-nin', (req: Request, res: Response) => {
 });
 
 app.post('/api/kyc/nin-submit', (req: Request, res: Response) => {
-  const { nin, fullName, documentSource, documentFileName, hasDocumentPhoto } = req.body || {};
+  const {
+    nin,
+    fullName,
+    lastName,
+    middleName,
+    firstName,
+    documentSource,
+    documentFileName,
+    hasDocumentPhoto,
+  } = req.body || {};
   const digits = cleanNinDigits(nin);
   const trimmedName = String(fullName || '').trim();
 
@@ -555,13 +831,25 @@ app.post('/api/kyc/nin-submit', (req: Request, res: Response) => {
     stage: 'nin_submitted',
     ninLast4: digits.slice(-4),
     fullName: trimmedName,
+    ...(lastName ? { lastName: String(lastName).trim() } : {}),
+    ...(middleName !== undefined ? { middleName: String(middleName).trim() } : {}),
+    ...(firstName ? { firstName: String(firstName).trim() } : {}),
     documentSource: documentSource || 'camera',
     submittedAt: new Date().toISOString(),
   });
 });
 
 app.post('/api/kyc/verify', (req: Request, res: Response) => {
-  const { nin, fullName, documentSource, livenessPoses, verifiedAt } = req.body || {};
+  const {
+    nin,
+    fullName,
+    lastName,
+    middleName,
+    firstName,
+    documentSource,
+    livenessPoses,
+    verifiedAt,
+  } = req.body || {};
   const digits = cleanNinDigits(nin);
   const trimmedName = String(fullName || '').trim();
   const poses = Array.isArray(livenessPoses) ? livenessPoses : [];
@@ -580,6 +868,20 @@ app.post('/api/kyc/verify', (req: Request, res: Response) => {
     });
   }
 
+  const authHeader = req.headers.authorization || '';
+  const rawToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+  const claims = verifyAuthToken(rawToken);
+  if (claims?.email) {
+    const existingUser = usersByEmail.get(String(claims.email).toLowerCase());
+    if (existingUser) {
+      existingUser.kycStatus = 'VERIFIED';
+      existingUser.fullName = trimmedName;
+      if (lastName) existingUser.lastName = String(lastName).trim();
+      if (middleName !== undefined) existingUser.middleName = String(middleName).trim();
+      if (firstName) existingUser.firstName = String(firstName).trim();
+    }
+  }
+
   console.log('[KYC Step 3] Biometric verification complete:', {
     nin: maskNinForLogs(digits),
     livenessPoses: REQUIRED_LIVENESS_POSES,
@@ -590,6 +892,9 @@ app.post('/api/kyc/verify', (req: Request, res: Response) => {
     status: 'verified',
     ninLast4: digits.slice(-4),
     fullName: trimmedName,
+    ...(lastName ? { lastName: String(lastName).trim() } : {}),
+    ...(middleName !== undefined ? { middleName: String(middleName).trim() } : {}),
+    ...(firstName ? { firstName: String(firstName).trim() } : {}),
     documentSource: documentSource || 'camera',
     livenessPoses: REQUIRED_LIVENESS_POSES,
     verifiedAt: verifiedAt || new Date().toISOString(),
