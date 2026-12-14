@@ -48,12 +48,22 @@ export async function loginWithEmail(email: string, password: string): Promise<A
 
 export async function registerUser(payload: {
   fullName: string;
+  lastName?: string;
+  middleName?: string;
+  firstName?: string;
   zcryptTag: string;
   email: string;
   password: string;
 }): Promise<AuthResponse> {
+  const cleanLast = payload.lastName?.trim();
+  const cleanMiddle = payload.middleName?.trim();
+  const cleanFirst = payload.firstName?.trim();
+
   return postJson<AuthResponse>('/api/auth/register', {
     fullName: payload.fullName.trim(),
+    ...(cleanLast ? { lastName: cleanLast } : {}),
+    ...(cleanMiddle !== undefined ? { middleName: cleanMiddle } : {}),
+    ...(cleanFirst ? { firstName: cleanFirst } : {}),
     zcryptTag: `${payload.zcryptTag.trim().toLowerCase().replace(/\.zc$/, '')}.zc`,
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
