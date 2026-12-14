@@ -184,6 +184,9 @@ function sanitizeAuthUser(user) {
     id: user.id,
     email: user.email,
     fullName: user.fullName,
+    ...(user.lastName ? { lastName: user.lastName } : {}),
+    ...(user.middleName !== undefined ? { middleName: user.middleName } : {}),
+    ...(user.firstName ? { firstName: user.firstName } : {}),
     zcryptTag: user.zcryptTag,
     kycStatus: user.kycStatus || 'UNVERIFIED',
   };
@@ -229,9 +232,14 @@ app.get('/', (_req, res) => {
 // ============================================================================
 
 app.post('/api/auth/register', (req, res) => {
-  const { fullName, zcryptTag, email, password } = req.body || {};
+  const { fullName, lastName, middleName, firstName, zcryptTag, email, password } =
+    req.body || {};
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanName = String(fullName || '').trim();
+  const cleanLast = typeof lastName === 'string' ? lastName.trim() : '';
+  const cleanMiddle = typeof middleName === 'string' ? middleName.trim() : '';
+  const cleanFirst = typeof firstName === 'string' ? firstName.trim() : '';
+  const composedName = [cleanLast, cleanMiddle, cleanFirst].filter(Boolean).join(' ');
+  const cleanName = String(fullName || composedName || '').trim();
   const rawTag = String(zcryptTag || '')
     .trim()
     .toLowerCase()
@@ -261,6 +269,9 @@ app.post('/api/auth/register', (req, res) => {
     id: `usr_${crypto.randomUUID()}`,
     email: cleanEmail,
     fullName: cleanName,
+    ...(cleanLast ? { lastName: cleanLast } : {}),
+    ...(middleName !== undefined ? { middleName: cleanMiddle } : {}),
+    ...(cleanFirst ? { firstName: cleanFirst } : {}),
     zcryptTag: formattedTag,
     passwordHash: hashPassword(password),
     kycStatus: 'UNVERIFIED',
@@ -920,7 +931,16 @@ function maskNinForLogs(ninDigits) {
 }
 
 app.post('/api/kyc/nin-submit', (req, res) => {
-  const { nin, fullName, documentSource, documentFileName, hasDocumentPhoto } = req.body || {};
+  const {
+    nin,
+    fullName,
+    lastName,
+    middleName,
+    firstName,
+    documentSource,
+    documentFileName,
+    hasDocumentPhoto,
+  } = req.body || {};
   const digits = cleanNinDigits(nin);
   const trimmedName = String(fullName || '').trim();
 
@@ -951,13 +971,25 @@ app.post('/api/kyc/nin-submit', (req, res) => {
     stage: 'nin_submitted',
     ninLast4: digits.slice(-4),
     fullName: trimmedName,
+    ...(lastName ? { lastName: String(lastName).trim() } : {}),
+    ...(middleName !== undefined ? { middleName: String(middleName).trim() } : {}),
+    ...(firstName ? { firstName: String(firstName).trim() } : {}),
     documentSource: documentSource || 'camera',
     submittedAt: new Date().toISOString(),
   });
 });
 
 app.post('/api/kyc/verify', (req, res) => {
-  const { nin, fullName, documentSource, livenessPoses, verifiedAt } = req.body || {};
+  const {
+    nin,
+    fullName,
+    lastName,
+    middleName,
+    firstName,
+    documentSource,
+    livenessPoses,
+    verifiedAt,
+  } = req.body || {};
   const digits = cleanNinDigits(nin);
   const trimmedName = String(fullName || '').trim();
   const poses = Array.isArray(livenessPoses) ? livenessPoses : [];
@@ -983,6 +1015,10 @@ app.post('/api/kyc/verify', (req, res) => {
     const existingUser = usersByEmail.get(String(claims.email).toLowerCase());
     if (existingUser) {
       existingUser.kycStatus = 'VERIFIED';
+      existingUser.fullName = trimmedName;
+      if (lastName) existingUser.lastName = String(lastName).trim();
+      if (middleName !== undefined) existingUser.middleName = String(middleName).trim();
+      if (firstName) existingUser.firstName = String(firstName).trim();
     }
   }
 
@@ -996,6 +1032,9 @@ app.post('/api/kyc/verify', (req, res) => {
     status: 'verified',
     ninLast4: digits.slice(-4),
     fullName: trimmedName,
+    ...(lastName ? { lastName: String(lastName).trim() } : {}),
+    ...(middleName !== undefined ? { middleName: String(middleName).trim() } : {}),
+    ...(firstName ? { firstName: String(firstName).trim() } : {}),
     documentSource: documentSource || 'camera',
     livenessPoses: REQUIRED_LIVENESS_POSES,
     verifiedAt: verifiedAt || new Date().toISOString(),
