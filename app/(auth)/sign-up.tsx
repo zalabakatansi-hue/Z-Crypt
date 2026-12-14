@@ -21,6 +21,14 @@ import {
   verifyEmailOtp,
 } from '../../services/authApi';
 
+function isValidPassword(pw: string): boolean {
+  if (pw.length < 8) return false;
+  const hasLower = /[a-z]/.test(pw);
+  const hasUpper = /[A-Z]/.test(pw);
+  const hasNumber = /\d/.test(pw);
+  return hasLower && hasUpper && hasNumber;
+}
+
 export default function SignUpScreen() {
   const { signIn, authenticateBiometric } = useAuth();
   const [step, setStep] = useState<'form' | 'otp'>('form');
@@ -30,6 +38,7 @@ export default function SignUpScreen() {
   const [zcryptTag, setZcryptTag] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -39,17 +48,24 @@ export default function SignUpScreen() {
     const cleanFirst = firstName.trim();
     const cleanTag = zcryptTag.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
 
-    if (
-      cleanLast.length < 2 ||
-      cleanFirst.length < 2 ||
-      cleanTag.length < 3 ||
-      !email.trim() ||
-      password.length < 8
-    ) {
+    if (cleanLast.length < 2 || cleanFirst.length < 2 || cleanTag.length < 3 || !email.trim()) {
       Alert.alert(
         'Incomplete Details',
-        'Enter your last name, first name, a @tag (min 3 characters), valid email, and an 8+ character password.'
+        'Enter your last name, first name, a @tag (min 3 characters), and a valid email.'
       );
+      return;
+    }
+
+    if (!isValidPassword(password)) {
+      Alert.alert(
+        'Weak Password',
+        'Password must be at least 8 characters and include at least one uppercase letter, one lowercase letter, and one number (symbols are optional).'
+      );
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      Alert.alert('Password Mismatch', 'Password and confirm password must match.');
       return;
     }
 
@@ -182,7 +198,20 @@ export default function SignUpScreen() {
                 <TextInput
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="Minimum 8 characters"
+                  placeholder="Min 8 chars, upper, lower & number"
+                  placeholderTextColor={Theme.textSecondary}
+                  secureTextEntry
+                  style={styles.input}
+                />
+                <Text style={styles.hintText}>
+                  Must include uppercase, lowercase &amp; a number (symbol optional).
+                </Text>
+
+                <Text style={styles.label}>CONFIRM PASSWORD</Text>
+                <TextInput
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  placeholder="Re-enter your password"
                   placeholderTextColor={Theme.textSecondary}
                   secureTextEntry
                   style={styles.input}
@@ -283,6 +312,12 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     color: Theme.textPrimary,
     fontSize: 15,
+    marginBottom: 16,
+  },
+  hintText: {
+    color: Theme.textSecondary,
+    fontSize: 11,
+    marginTop: -10,
     marginBottom: 16,
   },
   tagRow: {
