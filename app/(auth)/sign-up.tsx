@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +17,7 @@ import { Theme } from '../../constants/theme';
 import { useAuth } from '../../services/authContext';
 import {
   registerUser,
+  resendEmailOtp,
   saveBiometricSession,
   verifyEmailOtp,
 } from '../../services/authApi';
@@ -41,6 +42,28 @@ export default function SignUpScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
+  const persistOptionalBiometrics = async (refreshToken?: string) => {
+    if (!refreshToken) return;
+    try {
+      const passed = await authenticateBiometric();
+      if (passed) {
+        await saveBiometricSession(refreshToken);
+      }
+    } catch (bioErr) {
+      console.warn('[SignUp] Skipping biometric enrollment:', bioErr);
+    }
+  };
 
   const handleRegister = async () => {
     const cleanLast = lastName.trim();
@@ -73,17 +96,23 @@ export default function SignUpScreen() {
 
     try {
       setLoading(true);
-      const res = await registerUser({ fullName, zcryptTag: cleanTag, email, password });
+      const res = await registerUser({
+        fullName,
+        lastName: cleanLast,
+        middleName: cleanMiddle,
+        firstName: cleanFirst,
+        zcryptTag: cleanTag,
+        email,
+        password,
+      });
 
       if (res.requiresOtp) {
         setStep('otp');
+        setResendCooldown(30);
         return;
       }
 
-      if (res.refreshToken) {
-        const passed = await authenticateBiometric();
-        if (passed) await saveBiometricSession(res.refreshToken);
-      }
+      await persistOptionalBiometrics(res.refreshToken);
       await signIn(res.token, res.user);
     } catch (err: any) {
       Alert.alert('Sign Up Failed', err?.message || 'Unable to create account.');
@@ -101,15 +130,29 @@ export default function SignUpScreen() {
     try {
       setLoading(true);
       const res = await verifyEmailOtp(email, otp);
-      if (res.refreshToken) {
-        const passed = await authenticateBiometric();
-        if (passed) await saveBiometricSession(res.refreshToken);
-      }
+      await persistOptionalBiometrics(res.refreshToken);
       await signIn(res.token, res.user);
     } catch (err: any) {
       Alert.alert('Verification Failed', err?.message || 'Invalid or expired code.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resending || resendCooldown > 0) return;
+    try {
+      setResending(true);
+      const res = await resendEmailOtp(email);
+      setResendCooldown(30);
+      Alert.alert(
+        'Code Sent',
+        res?.message || `A fresh 6-digit verification code was sent to ${email.trim()}.`
+      );
+    } catch (err: any) {
+      Alert.alert('Resend Failed', err?.message || 'Could not resend verification code.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -254,6 +297,25 @@ export default function SignUpScreen() {
                   )}
                 </Pressable>
 
+                <Pressable
+                  disabled={resending || resendCooldown > 0}
+                  onPress={handleResendOtp}
+                  style={styles.resendBtn}
+                >
+                  <Text
+                    style={[
+                      styles.link,
+                      resendCooldown > 0 && { opacity: 0.55 },
+                    ]}
+                  >
+                    {resending
+                      ? 'Sending new code...'
+                      : resendCooldown > 0
+                        ? `Resend code in ${resendCooldown}s`
+                        : 'Resend 6-digit code'}
+                  </Text>
+                </Pressable>
+
                 <Pressable onPress={() => setStep('form')} style={styles.backBtn}>
                   <Text style={styles.link}>← Edit registration details</Text>
                 </Pressable>
@@ -342,7 +404,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
-  backBtn: { marginTop: 14, alignItems: 'center' },
+  resendBtn: { marginTop: 14, alignItems: 'center' },
+  backBtn: { marginTop: 12, alignItems: 'center' },
   link: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
   footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
   footerText: { color: Theme.textSecondary, fontSize: 13 },
