@@ -155,6 +155,10 @@ function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(derivedBuf, keyBuf);
 }
 
+function isStrongPassword(password) {
+  return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(String(password || ''));
+}
+
 function signAuthToken(payload, expiresInSec) {
   const exp = Math.floor(Date.now() / 1000) + expiresInSec;
   const body = Buffer.from(JSON.stringify({ ...payload, exp })).toString('base64url');
@@ -251,11 +255,12 @@ app.post('/api/auth/register', (req, res) => {
     cleanName.length < 2 ||
     rawTag.length < 3 ||
     !cleanEmail.includes('@') ||
-    String(password || '').length < 8
+    !isStrongPassword(password)
   ) {
     return res.status(400).json({
       ok: false,
-      error: 'Provide full name, a @tag (3+ chars), valid email, and password (8+ chars).',
+      error:
+        'Provide full name, a @tag (3+ chars), valid email, and password (8+ chars with uppercase, lowercase & number).',
     });
   }
   if (usersByEmail.has(cleanEmail)) {
@@ -348,6 +353,14 @@ app.post('/api/auth/refresh', (req, res) => {
   }
 
   return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  const user = usersByEmail.get(String(req.auth.email || '').toLowerCase());
+  if (!user) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+  return res.status(200).json({ ok: true, user: sanitizeAuthUser(user) });
 });
 
 app.post('/api/auth/forgot-password', (req, res) => {
