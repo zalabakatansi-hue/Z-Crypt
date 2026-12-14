@@ -18,7 +18,18 @@ export interface AuthResponse {
   refreshToken?: string;
   user: ZCryptUser;
   requiresOtp?: boolean;
+  emailSent?: boolean;
   devOtp?: string;
+}
+
+function isMissingFaceIdCapability(err: unknown): boolean {
+  const msg = String((err as any)?.message || '');
+  return (
+    msg.includes('NSFaceIDUsageDescription') ||
+    msg.includes('not available') ||
+    msg.includes('biometry') ||
+    msg.includes('authentication')
+  );
 }
 
 async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
@@ -77,6 +88,17 @@ export async function verifyEmailOtp(email: string, code: string): Promise<AuthR
   });
 }
 
+export async function resendEmailOtp(
+  email: string
+): Promise<{ ok: boolean; emailSent?: boolean; message?: string }> {
+  return postJson<{ ok: boolean; emailSent?: boolean; message?: string }>(
+    '/api/auth/resend-otp',
+    {
+      email: email.trim().toLowerCase(),
+    }
+  );
+}
+
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {
   return postJson<{ message: string }>('/api/auth/forgot-password', {
     email: email.trim().toLowerCase(),
@@ -84,10 +106,20 @@ export async function requestPasswordReset(email: string): Promise<{ message: st
 }
 
 export async function saveBiometricSession(refreshToken: string): Promise<void> {
-  await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken, {
-    requireAuthentication: true,
-    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-  });
+  try {
+    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken, {
+      requireAuthentication: true,
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+  } catch (err) {
+    if (!isMissingFaceIdCapability(err)) {
+      throw err;
+    }
+    // Fallback when running in Expo Go or an iOS build without NSFaceIDUsageDescription
+    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+  }
   await SecureStore.setItemAsync(BIOMETRIC_ENABLED_KEY, 'true');
 }
 
@@ -97,9 +129,18 @@ export async function isBiometricSessionAvailable(): Promise<boolean> {
 }
 
 export async function refreshWithBiometrics(): Promise<AuthResponse> {
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY, {
-    requireAuthentication: true,
-  });
+  let refreshToken: string | null = null;
+
+  try {
+    refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY, {
+      requireAuthentication: true,
+    });
+  } catch (err) {
+    if (!isMissingFaceIdCapability(err)) {
+      throw err;
+    }
+    refreshToken = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
+  }
 
   if (!refreshToken) {
     throw new Error('Biometric session expired. Please sign in with your password.');
