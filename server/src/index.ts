@@ -33,6 +33,8 @@ const PORT = process.env.PORT || 4000;
 const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY || '';
 const QUIDAX_SECRET_KEY = process.env.QUIDAX_SECRET_KEY || '';
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'tansi@zcrypt.ng';
+const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
+const OTP_FROM_EMAIL = process.env.OTP_FROM_EMAIL || 'Z-Crypt <noreply@zcrypt.ng>';
 
 app.use(
   express.json({
@@ -153,6 +155,46 @@ function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
   return next();
 }
 
+async function sendOtpEmail(toEmail: string, code: string): Promise<boolean> {
+  if (!RESEND_API_KEY) {
+    console.warn('[Auth OTP] RESEND_API_KEY not set; skipping email dispatch.');
+    return false;
+  }
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: OTP_FROM_EMAIL,
+        to: [toEmail],
+        subject: `${code} is your Z-Crypt verification code`,
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#060A12; color:#F8FAFC; padding:32px 24px; border-radius:14px; max-width:480px; margin:0 auto;">
+            <p style="color:#10B981; font-weight:700; letter-spacing:1.2px; font-size:11px; margin:0 0 8px;">Z-CRYPT • SECURITY VERIFICATION</p>
+            <h2 style="margin:0 0 12px; font-size:22px; color:#F8FAFC;">Confirm your email address</h2>
+            <p style="color:#94A3B8; font-size:14px; line-height:1.5; margin:0 0 20px;">Use the 6-digit code below to complete your Z-Crypt registration. This code expires in 10 minutes.</p>
+            <div style="background:#0D1422; border:1px solid #1E293B; border-radius:10px; padding:16px; text-align:center; font-size:32px; font-weight:800; letter-spacing:8px; color:#34F59B; margin:0 0 20px;">
+              ${code}
+            </div>
+            <p style="color:#64748B; font-size:12px; margin:0;">If you didn't request this code, you can safely ignore this email.</p>
+          </div>
+        `,
+      }),
+    });
+    if (!res.ok) {
+      console.error('[Resend OTP Error]', await res.text());
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[Resend OTP Exception]', err);
+    return false;
+  }
+}
+
 // ============================================================================
 // HEALTH CHECKS
 // ============================================================================
@@ -163,6 +205,7 @@ app.get('/', (_req: Request, res: Response) => {
     service: 'Z-Crypt API Server',
     paystackConfigured: Boolean(PAYSTACK_SECRET),
     quidaxConfigured: Boolean(QUIDAX_SECRET_KEY),
+    resendConfigured: Boolean(RESEND_API_KEY),
     supportEmail: SUPPORT_EMAIL,
     timestamp: new Date().toISOString(),
   });
@@ -174,13 +217,14 @@ app.get('/health', (_req: Request, res: Response) => {
     status: 'ok',
     service: 'z-crypt-api',
     paystackConfigured: Boolean(PAYSTACK_SECRET),
+    resendConfigured: Boolean(RESEND_API_KEY),
   });
 });
 
 // ============================================================================
 // 0. AUTH ROUTES (/api/auth/*)
 // ============================================================================
-app.post('/api/auth/register', (req: Request, res: Response) => {
+app.post('/api/auth/register', async (req: Request, res: Response) => {
   const { fullName, lastName, middleName, firstName, zcryptTag, email, password } =
     req.body || {};
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -240,12 +284,44 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
   });
 
   console.log(`[Auth OTP] ${cleanEmail} -> ${otpCode}`);
+  const emailSent = await sendOtpEmail(cleanEmail, otpCode);
 
   return res.status(201).json({
     ok: true,
     requiresOtp: true,
+    emailSent,
     user: sanitizeAuthUser(user),
-    ...(process.env.NODE_ENV !== 'production' ? { devOtp: otpCode } : {}),
+  });
+});
+
+app.post('/api/auth/resend-otp', async (req: Request, res: Response) => {
+  const { email } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const user = usersByEmail.get(cleanEmail);
+
+  if (!user) {
+    return res.status(404).json({ ok: false, error: 'Account not found for this email.' });
+  }
+  if (user.emailVerified) {
+    return res.status(400).json({ ok: false, error: 'Email is already verified.' });
+  }
+
+  const otpCode = String(crypto.randomInt(100000, 999999));
+  pendingOtps.set(cleanEmail, {
+    code: otpCode,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    userId: user.id,
+  });
+
+  console.log(`[Auth OTP Resend] ${cleanEmail} -> ${otpCode}`);
+  const emailSent = await sendOtpEmail(cleanEmail, otpCode);
+
+  return res.status(200).json({
+    ok: true,
+    emailSent,
+    message: emailSent
+      ? `A new 6-digit code was sent to ${cleanEmail}.`
+      : 'New code generated; check server logs if domain DNS is still propagating.',
   });
 });
 
