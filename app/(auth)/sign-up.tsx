@@ -48,7 +48,7 @@ export default function SignUpScreen() {
     ) {
       Alert.alert(
         'Incomplete Details',
-        'Enter your legal last name, first name, a @tag (min 3 characters), valid email, and an 8+ character password.'
+        'Enter your last name, first name, a @tag (min 3 characters), valid email, and an 8+ character password.'
       );
       return;
     }
@@ -121,7 +121,7 @@ export default function SignUpScreen() {
           <View style={styles.card}>
             {step === 'form' ? (
               <>
-                <Text style={styles.label}>LAST NAME (SURNAME • MATCHES NIN)</Text>
+                <Text style={styles.label}>LAST NAME (SURNAME)</Text>
                 <TextInput
                   value={lastName}
                   onChangeText={setLastName}
@@ -131,7 +131,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                 />
 
-                <Text style={styles.label}>MIDDLE NAME (MATCHES NIN)</Text>
+                <Text style={styles.label}>MIDDLE NAME</Text>
                 <TextInput
                   value={middleName}
                   onChangeText={setMiddleName}
@@ -141,7 +141,7 @@ export default function SignUpScreen() {
                   style={styles.input}
                 />
 
-                <Text style={styles.label}>FIRST NAME (MATCHES NIN)</Text>
+                <Text style={styles.label}>FIRST NAME</Text>
                 <TextInput
                   value={firstName}
                   onChangeText={setFirstName}
