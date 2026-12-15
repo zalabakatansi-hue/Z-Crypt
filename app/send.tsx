@@ -24,7 +24,8 @@ import {
 } from 'lucide-react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
 import {
   getStoredPasskeyWallet,
@@ -82,6 +83,9 @@ function extractAddressFromQr(rawData: string): string {
 export default function SendCryptoScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [selectedAsset, setSelectedAsset] = useState<(typeof ASSETS)[number]>(ASSETS[0]);
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
@@ -224,10 +228,13 @@ export default function SendCryptoScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <ArrowLeft size={22} color={Theme.textPrimary} />
+          <ArrowLeft size={22} color={theme.textPrimary} />
           <Text style={styles.headerTitle}>Send Crypto</Text>
         </TouchableOpacity>
 
@@ -255,7 +262,7 @@ export default function SendCryptoScreen() {
           <View style={styles.addressHeaderRow}>
             <Text style={styles.label}>RECIPIENT ADDRESS</Text>
             <TouchableOpacity style={styles.scanBtn} onPress={handleOpenScanner}>
-              <QrCode size={14} color={Theme.neonCyan} />
+              <QrCode size={14} color={theme.neonCyan} />
               <Text style={styles.scanBtnText}>Scan QR</Text>
             </TouchableOpacity>
           </View>
@@ -265,7 +272,7 @@ export default function SendCryptoScreen() {
             value={recipient}
             onChangeText={setRecipient}
             placeholder="0x... or Solana / BTC address"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
             autoCapitalize="none"
           />
 
@@ -275,7 +282,7 @@ export default function SendCryptoScreen() {
             value={amount}
             onChangeText={setAmount}
             placeholder="0.00"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
             keyboardType="decimal-pad"
           />
 
@@ -303,7 +310,7 @@ export default function SendCryptoScreen() {
           </View>
 
           <View style={styles.securityBox}>
-            <ShieldCheck size={16} color={Theme.neonGreen} />
+            <ShieldCheck size={16} color={theme.neonGreen} />
             <Text style={styles.securityText}>
               Zero seed phrases. Approved via {biometricLabel} Passkey MPC enclave.
             </Text>
@@ -316,10 +323,10 @@ export default function SendCryptoScreen() {
           onPress={handleBroadcastSend}
         >
           {sending ? (
-            <ActivityIndicator color={Theme.darkTextOnNeon} />
+            <ActivityIndicator color={theme.darkTextOnNeon} />
           ) : (
             <>
-              <Send size={17} color={Theme.darkTextOnNeon} />
+              <Send size={17} color={theme.darkTextOnNeon} />
               <Text style={styles.sendBtnText}>
                 {biometricLabel} & Send {selectedAsset.symbol}
               </Text>
@@ -330,7 +337,7 @@ export default function SendCryptoScreen() {
         {lastTxHash && (
           <View style={styles.receiptCard}>
             <View style={styles.rowGap}>
-              <CheckCircle2 size={18} color={Theme.neonGreen} />
+              <CheckCircle2 size={18} color={theme.neonGreen} />
               <Text style={styles.receiptTitle}>On-Chain Broadcast Confirmed</Text>
             </View>
             <Text style={styles.hashText} numberOfLines={1}>
@@ -340,7 +347,7 @@ export default function SendCryptoScreen() {
               style={styles.explorerBtn}
               onPress={() => Linking.openURL(`${selectedAsset.explorer}${lastTxHash}`)}
             >
-              <ExternalLink size={14} color={Theme.neonCyan} />
+              <ExternalLink size={14} color={theme.neonCyan} />
               <Text style={styles.explorerText}>View on Block Explorer</Text>
             </TouchableOpacity>
           </View>
@@ -366,7 +373,7 @@ export default function SendCryptoScreen() {
                 style={styles.closeScannerBtn}
                 onPress={() => setScannerOpen(false)}
               >
-                <X size={20} color={Theme.textPrimary} />
+                <X size={20} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
             <View style={styles.scannerFrame} />
@@ -380,177 +387,183 @@ export default function SendCryptoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
-  headerTitle: { color: Theme.textPrimary, fontSize: 20, fontWeight: '800' },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 16,
-  },
-  label: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginBottom: 8 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipText: { color: Theme.textSecondary, fontSize: 13, fontWeight: '800' },
-  chipTextActive: { color: Theme.neonGreen },
-  networkNote: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 10 },
-  addressHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 16,
-    marginBottom: 6,
-  },
-  scanBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  scanBtnText: { color: Theme.neonCyan, fontSize: 11, fontWeight: '800' },
-  input: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14,
-  },
-  amountInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  feeBreakdownBox: {
-    marginTop: 14,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    gap: 6,
-  },
-  feeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  feeRowLast: {
-    marginTop: 4,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: Theme.border,
-  },
-  feeLabel: { color: Theme.textSecondary, fontSize: 12 },
-  feeVal: { color: Theme.textPrimary, fontSize: 12, fontWeight: '700' },
-  feeLabelStrong: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
-  feeValHighlight: { color: Theme.neonGreen, fontSize: 13, fontWeight: '900' },
-  securityBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 14,
-    backgroundColor: '#07291E',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-  },
-  securityText: { color: Theme.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
-  sendBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 15,
-    borderRadius: 16,
-  },
-  sendBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
-  receiptCard: {
-    marginTop: 16,
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-  },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  receiptTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  hashText: { color: Theme.textSecondary, fontSize: 12, marginTop: 8 },
-  explorerBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-  },
-  explorerText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  scannerContainer: { flex: 1, backgroundColor: '#000' },
-  scannerOverlay: {
-    flex: 1,
-    justifyContent: 'space-between',
-    padding: 20,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  scannerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  scannerTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
-  closeScannerBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scannerFrame: {
-    width: 230,
-    height: 230,
-    alignSelf: 'center',
-    borderRadius: 24,
-    borderWidth: 2,
-    borderColor: Theme.neonGreen,
-  },
-  scannerHint: {
-    color: '#fff',
-    fontSize: 13,
-    textAlign: 'center',
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    padding: 12,
-    borderRadius: 12,
-  },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
+    headerTitle: { color: t.textPrimary, fontSize: 20, fontWeight: '800' },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 16,
+    },
+    label: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginBottom: 8 },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    chipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    chipText: { color: t.textSecondary, fontSize: 13, fontWeight: '800' },
+    chipTextActive: { color: t.neonGreen },
+    networkNote: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 10 },
+    addressHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 16,
+      marginBottom: 6,
+    },
+    scanBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    scanBtnText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
+    input: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 14,
+    },
+    amountInput: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      fontSize: 22,
+      fontWeight: '900',
+    },
+    feeBreakdownBox: {
+      marginTop: 14,
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 6,
+    },
+    feeRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    feeRowLast: {
+      marginTop: 4,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: t.border,
+    },
+    feeLabel: { color: t.textSecondary, fontSize: 12 },
+    feeVal: { color: t.textPrimary, fontSize: 12, fontWeight: '700' },
+    feeLabelStrong: { color: t.textPrimary, fontSize: 12, fontWeight: '800' },
+    feeValHighlight: { color: t.neonGreen, fontSize: 13, fontWeight: '900' },
+    securityBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 14,
+      backgroundColor: emeraldTintBg,
+      padding: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+    },
+    securityText: { color: t.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
+    sendBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 15,
+      borderRadius: 16,
+    },
+    sendBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+    receiptCard: {
+      marginTop: 16,
+      backgroundColor: t.card,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+    },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    receiptTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '800' },
+    hashText: { color: t.textSecondary, fontSize: 12, marginTop: 8 },
+    explorerBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+    },
+    explorerText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
+    scannerContainer: { flex: 1, backgroundColor: '#000' },
+    scannerOverlay: {
+      flex: 1,
+      justifyContent: 'space-between',
+      padding: 20,
+      backgroundColor: 'rgba(0,0,0,0.35)',
+    },
+    scannerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    scannerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+    closeScannerBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: 'rgba(0,0,0,0.6)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scannerFrame: {
+      width: 230,
+      height: 230,
+      alignSelf: 'center',
+      borderRadius: 24,
+      borderWidth: 2,
+      borderColor: t.neonGreen,
+    },
+    scannerHint: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      textAlign: 'center',
+      backgroundColor: 'rgba(0,0,0,0.6)',
+      padding: 12,
+      borderRadius: 12,
+    },
+  });
+}
