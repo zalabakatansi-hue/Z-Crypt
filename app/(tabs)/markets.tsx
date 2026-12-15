@@ -179,8 +179,48 @@ export default function MarketsScreen() {
 
   useEffect(() => {
     const unsubscribe = marketSync.subscribe((snap) => {
-      setTokens(snap.tokens);
-      setNgnRate(snap.ngnRate);
+      setTokens((prevTokens) => {
+        const prevBySymbol = new Map(prevTokens.map((t) => [t.symbol, t]));
+        return snap.tokens.map((incoming) => {
+          const prev = prevBySymbol.get(incoming.symbol);
+          const hasValidIncomingPrice =
+            typeof incoming.usdPrice === 'number' &&
+            Number.isFinite(incoming.usdPrice) &&
+            incoming.usdPrice > 0;
+          const validPrice = hasValidIncomingPrice
+            ? incoming.usdPrice
+            : prev?.usdPrice ?? 0;
+
+          const validChange =
+            typeof incoming.change24h === 'number' && Number.isFinite(incoming.change24h)
+              ? incoming.change24h
+              : prev?.change24h ?? 0;
+
+          const baseSparkline =
+            Array.isArray(incoming.sparkline) && incoming.sparkline.length >= 2
+              ? incoming.sparkline
+              : Array.isArray(prev?.sparkline) && prev.sparkline.length >= 2
+              ? prev.sparkline
+              : [];
+
+          const updatedSparkline =
+            baseSparkline.length >= 2 && validPrice > 0
+              ? [...baseSparkline.slice(0, -1), validPrice]
+              : baseSparkline;
+
+          return {
+            ...prev,
+            ...incoming,
+            usdPrice: validPrice,
+            change24h: validChange,
+            sparkline: updatedSparkline,
+          };
+        });
+      });
+
+      if (typeof snap.ngnRate === 'number' && Number.isFinite(snap.ngnRate) && snap.ngnRate > 0) {
+        setNgnRate(snap.ngnRate);
+      }
       setIsLive(snap.isLive);
       setRefreshing(snap.isSyncing);
     });
@@ -576,7 +616,6 @@ export default function MarketsScreen() {
               didPanMove.current = true;
               if (zoomLevel > 1) {
                 setScrubIndex(null);
-                // Dragging right reveals older candles (increases panOffset)
                 const deltaBars = Math.round(deltaX / stepX);
                 const nextOffset = Math.min(
                   maxPanOffset,
@@ -584,14 +623,12 @@ export default function MarketsScreen() {
                 );
                 setPanOffset(nextOffset);
               } else {
-                // At 1.0x zoom, dragging inspects candles while held and clears on release
                 updateScrubFromX(currentX);
               }
             }
           }
         },
         onPanResponderRelease: (evt) => {
-          // A quick tap without dragging clears any active crosshair or toggles inspect
           if (!didPanMove.current && pinchStartDistance.current === null) {
             if (scrubIndex !== null) {
               setScrubIndex(null);
@@ -599,7 +636,6 @@ export default function MarketsScreen() {
               updateScrubFromX(evt.nativeEvent.locationX);
             }
           } else if (zoomLevel <= 1) {
-            // Clear crosshair when lifting finger at 1.0x zoom so it doesn't stay stuck
             setScrubIndex(null);
           }
           pinchStartDistance.current = null;
