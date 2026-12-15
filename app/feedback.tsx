@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  StatusBar,
   Alert,
   Linking,
   Share,
@@ -24,7 +25,8 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import * as KycStorage from '../services/kycStorage';
 import * as FeedbackApi from '../services/feedbackApi';
 import { useAuth } from '../services/authContext';
@@ -56,6 +58,9 @@ function createFeedbackId(): string {
 export default function UserFeedbackScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [feedbackId, setFeedbackId] = useState(() => createFeedbackId());
   const [category, setCategory] = useState<FeedbackApi.FeedbackCategory>('Feature Request');
   const [rating, setRating] = useState<number>(5);
@@ -205,27 +210,31 @@ export default function UserFeedbackScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <ArrowLeft size={20} color={Theme.textPrimary} />
+            <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <View style={styles.rowGap}>
-              <MessageSquarePlus size={18} color={Theme.neonGreen} />
+              <MessageSquarePlus size={18} color={theme.neonGreen} />
               <Text style={styles.headerTitle}>User Feedback</Text>
             </View>
             {formattedTag ? <Text style={styles.headerTag}>{formattedTag}</Text> : null}
           </View>
           <TouchableOpacity style={styles.backBtn} onPress={handleShareFeedback}>
-            <Share2 size={17} color={Theme.neonCyan} />
+            <Share2 size={17} color={theme.neonCyan} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.heroCard}>
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
-              <Sparkles size={16} color={Theme.neonGreen} />
+              <Sparkles size={16} color={theme.neonGreen} />
               <Text style={styles.heroTitle}>Shape Z-Crypt Beta</Text>
             </View>
             <Text style={styles.idBadge}>{feedbackId}</Text>
@@ -248,8 +257,8 @@ export default function UserFeedbackScreen() {
                 >
                   <Star
                     size={20}
-                    color={filled ? Theme.neonGreen : Theme.textSecondary}
-                    fill={filled ? Theme.neonGreen : 'transparent'}
+                    color={filled ? theme.neonGreen : theme.textSecondary}
+                    fill={filled ? theme.neonGreen : 'transparent'}
                   />
                 </TouchableOpacity>
               );
@@ -298,7 +307,7 @@ export default function UserFeedbackScreen() {
             value={message}
             onChangeText={setMessage}
             placeholder="Tell us what happened, what felt great, or what we should improve..."
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
             multiline
             numberOfLines={4}
             textAlignVertical="top"
@@ -310,9 +319,9 @@ export default function UserFeedbackScreen() {
             disabled={submitting}
           >
             {submitting ? (
-              <ActivityIndicator size="small" color={Theme.darkTextOnNeon} />
+              <ActivityIndicator size="small" color={theme.darkTextOnNeon} />
             ) : (
-              <Send size={16} color={Theme.darkTextOnNeon} />
+              <Send size={16} color={theme.darkTextOnNeon} />
             )}
             <Text style={styles.primaryBtnText}>
               {submitting ? 'Sending Feedback...' : 'Send Feedback In-App'}
@@ -320,7 +329,7 @@ export default function UserFeedbackScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.secondaryBtn} onPress={handleSendEmailFallback}>
-            <Mail size={15} color={Theme.neonCyan} />
+            <Mail size={15} color={theme.neonCyan} />
             <Text style={styles.secondaryBtnText}>Send via Email ({FEEDBACK_EMAIL})</Text>
           </TouchableOpacity>
         </View>
@@ -329,7 +338,7 @@ export default function UserFeedbackScreen() {
           <View style={styles.card}>
             <View style={styles.rowBetween}>
               <View style={styles.rowGap}>
-                <CheckCircle2 size={16} color={Theme.neonGreen} />
+                <CheckCircle2 size={16} color={theme.neonGreen} />
                 <Text style={styles.threadTitle}>
                   Recent Thread ({latestSubmission.feedbackId})
                 </Text>
@@ -362,14 +371,14 @@ export default function UserFeedbackScreen() {
                 value={followUpInput}
                 onChangeText={setFollowUpInput}
                 placeholder="Add a follow-up note to this feedback..."
-                placeholderTextColor={Theme.textSecondary}
+                placeholderTextColor={theme.textSecondary}
                 onSubmitEditing={() => handleAppendNote(latestSubmission.feedbackId)}
               />
               <TouchableOpacity
                 style={styles.sendSmallBtn}
                 onPress={() => handleAppendNote(latestSubmission.feedbackId)}
               >
-                <Send size={15} color={Theme.darkTextOnNeon} />
+                <Send size={15} color={theme.darkTextOnNeon} />
               </TouchableOpacity>
             </View>
           </View>
@@ -379,160 +388,166 @@ export default function UserFeedbackScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  headerCenter: { alignItems: 'center' },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Theme.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heroCard: {
-    backgroundColor: '#07291E',
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    marginBottom: 12,
-  },
-  heroTitle: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
-  idBadge: {
-    color: Theme.neonCyan,
-    fontSize: 12,
-    fontWeight: '800',
-    fontFamily: 'monospace',
-  },
-  heroSub: { color: Theme.textPrimary, fontSize: 12, marginTop: 6, lineHeight: 17 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 12,
-  },
-  miniLabel: {
-    color: Theme.textSecondary,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  starRow: { flexDirection: 'row', gap: 10 },
-  starBtn: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  starBtnActive: {
-    backgroundColor: '#07291E',
-    borderColor: Theme.neonGreen,
-  },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 11,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipCyanActive: { backgroundColor: '#071F29', borderColor: Theme.neonCyan },
-  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  chipTextActive: { color: Theme.neonGreen, fontWeight: '800' },
-  chipCyanTextActive: { color: Theme.neonCyan, fontWeight: '800' },
-  textArea: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 13,
-    minHeight: 96,
-  },
-  primaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 14,
-    borderRadius: 14,
-    marginTop: 14,
-  },
-  primaryBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  secondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingVertical: 12,
-    borderRadius: 14,
-    marginTop: 10,
-  },
-  secondaryBtnText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  threadTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '900' },
-  threadMeta: { color: Theme.textSecondary, fontSize: 11, fontWeight: '700' },
-  threadBox: { marginTop: 12, gap: 8 },
-  bubble: { borderRadius: 13, padding: 11, maxWidth: '92%' },
-  userBubble: {
-    alignSelf: 'flex-end',
-    backgroundColor: '#07291E',
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-  },
-  systemBubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  bubbleText: { color: Theme.textPrimary, fontSize: 12, lineHeight: 17 },
-  followUpRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
-  followUpInput: {
-    flex: 1,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 12,
-  },
-  sendSmallBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: Theme.neonGreen,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 14,
+    },
+    headerCenter: { alignItems: 'center' },
+    backBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: t.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    headerTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    headerTag: { color: t.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    heroCard: {
+      backgroundColor: emeraldTintBg,
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+      marginBottom: 12,
+    },
+    heroTitle: { color: t.neonGreen, fontSize: 14, fontWeight: '900' },
+    idBadge: {
+      color: t.neonCyan,
+      fontSize: 12,
+      fontWeight: '800',
+      fontFamily: 'monospace',
+    },
+    heroSub: { color: t.textPrimary, fontSize: 12, marginTop: 6, lineHeight: 17 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 12,
+    },
+    miniLabel: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 8,
+    },
+    starRow: { flexDirection: 'row', gap: 10 },
+    starBtn: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    starBtnActive: {
+      backgroundColor: emeraldTintBg,
+      borderColor: t.neonGreen,
+    },
+    chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: {
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 11,
+    },
+    chipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    chipCyanActive: { backgroundColor: cyanTintBg, borderColor: t.neonCyan },
+    chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    chipTextActive: { color: t.neonGreen, fontWeight: '800' },
+    chipCyanTextActive: { color: t.neonCyan, fontWeight: '800' },
+    textArea: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+      fontSize: 13,
+      minHeight: 96,
+    },
+    primaryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 14,
+      borderRadius: 14,
+      marginTop: 14,
+    },
+    primaryBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+    secondaryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingVertical: 12,
+      borderRadius: 14,
+      marginTop: 10,
+    },
+    secondaryBtnText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
+    threadTitle: { color: t.textPrimary, fontSize: 13, fontWeight: '900' },
+    threadMeta: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
+    threadBox: { marginTop: 12, gap: 8 },
+    bubble: { borderRadius: 13, padding: 11, maxWidth: '92%' },
+    userBubble: {
+      alignSelf: 'flex-end',
+      backgroundColor: emeraldTintBg,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+    },
+    systemBubble: {
+      alignSelf: 'flex-start',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    bubbleText: { color: t.textPrimary, fontSize: 12, lineHeight: 17 },
+    followUpRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+    followUpInput: {
+      flex: 1,
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 12,
+    },
+    sendSmallBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 12,
+      backgroundColor: t.neonGreen,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });
+}
