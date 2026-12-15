@@ -105,7 +105,7 @@ export default function OfframpSellScreen() {
     }
     if (activeCoin.symbol === 'USDT' || activeCoin.symbol === 'USDC') {
       const stable = marketTokens.find((t) => t.symbol === 'USDT' || t.symbol === 'USDC');
-      if (stable && typeof stable.usdPrice === 'number' && stable.usdPrice > 0) {
+      if (stable && typeof stable.usdPrice === 'number' && Number.isFinite(stable.usdPrice) && stable.usdPrice > 0) {
         return stable.usdPrice;
       }
     }
@@ -161,19 +161,16 @@ export default function OfframpSellScreen() {
       ? sellQuote.netUserReceives
       : 0;
 
-  const spreadPctDisplay = (ZCRYPT_FEE_CONFIG.sellSpreadPct * 100).toFixed(1);
   const formattedFeeUsd = sellQuote
-    ? formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate, {
-        showPct: ZCRYPT_FEE_CONFIG.sellSpreadPct * 100,
-      })
-    : `— (${spreadPctDisplay}%)`;
+    ? formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate).replace(/\s*\([^)]*%\)/, '')
+    : '—';
   const formattedPayoutFeeUsd = formatLiveNgnFeeAsUsd(
     ZCRYPT_FEE_CONFIG.sellFlatPayoutFeeNgn,
     ngnRate
-  );
+  ).replace(/\s*\([^)]*%\)/, '');
   const formattedStatutoryFeeUsd =
     sellQuote && sellQuote.statutoryChargeNgn > 0
-      ? formatLiveNgnFeeAsUsd(sellQuote.statutoryChargeNgn, ngnRate)
+      ? formatLiveNgnFeeAsUsd(sellQuote.statutoryChargeNgn, ngnRate).replace(/\s*\([^)]*%\)/, '')
       : '';
 
   const isOtherBank = selectedBank === 'Other';
@@ -399,17 +396,6 @@ export default function OfframpSellScreen() {
             placeholder="0.00"
             placeholderTextColor={theme.textSecondary}
           />
-
-          <View style={styles.quoteBox}>
-            <Text style={styles.feeSectionTitle}>FEES</Text>
-            <View style={styles.feeRow}>
-              <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
-              <Text style={styles.feeItemText}>Payout Fee: {formattedPayoutFeeUsd}</Text>
-              {formattedStatutoryFeeUsd ? (
-                <Text style={styles.feeItemText}>Stamp Duty: {formattedStatutoryFeeUsd}</Text>
-              ) : null}
-            </View>
-          </View>
         </View>
 
         <View style={styles.card}>
