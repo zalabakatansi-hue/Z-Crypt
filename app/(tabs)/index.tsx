@@ -1,3 +1,4 @@
+// File: app/(tabs)/index.tsx
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
@@ -41,7 +42,7 @@ import {
 } from 'lucide-react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { AppTheme, Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
 import * as PasskeyWallet from '../../services/passkeyWallet';
@@ -76,8 +77,8 @@ interface AssetItem {
   name: string;
   network: string;
   balance: number;
-  usdPrice: number;
-  change24h: number;
+  usdPrice: number | null;
+  change24h: number | null;
 }
 
 const WALLET_SYMBOLS: WalletAssetSymbol[] = ['USDC', 'USDT', 'BTC', 'SOL', 'BNB'];
@@ -342,7 +343,13 @@ function SwipeableNotificationRow({
 export default function WalletHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { theme, colorScheme, setThemeChoice } = useAppTheme();
+  const {
+    theme,
+    colorScheme,
+    isUserOverride,
+    setThemeChoice,
+    clearThemeOverride,
+  } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
   const [ninDisplayName, setNinDisplayName] = useState<string>('');
@@ -382,24 +389,35 @@ export default function WalletHomeScreen() {
   }, [deletedTxIds]);
 
   const [marketPrices, setMarketPrices] = useState<
-    Record<WalletAssetSymbol, { name: string; network: string; usdPrice: number; change24h: number }>
+    Record<
+      WalletAssetSymbol,
+      { name: string; network: string; usdPrice: number | null; change24h: number | null }
+    >
   >(() => {
     const snap = marketSync.getSnapshot();
     const map = {} as Record<
       WalletAssetSymbol,
-      { name: string; network: string; usdPrice: number; change24h: number }
+      { name: string; network: string; usdPrice: number | null; change24h: number | null }
     >;
     WALLET_SYMBOLS.forEach((sym) => {
       const found = snap.tokens.find((t) => t.symbol === sym);
       map[sym] = {
         name: found?.name || sym,
         network: found?.network || '',
-        usdPrice: found?.usdPrice ?? 1,
-        change24h: found?.change24h ?? 0,
+        usdPrice: typeof found?.usdPrice === 'number' ? found.usdPrice : null,
+        change24h: typeof found?.change24h === 'number' ? found.change24h : null,
       };
     });
     return map;
   });
+
+  const handleThemeToggle = (choice: 'light' | 'dark') => {
+    if (isUserOverride && colorScheme === choice) {
+      clearThemeOverride();
+    } else {
+      setThemeChoice(choice);
+    }
+  };
 
   const enforceZeroBalance = useCallback(async () => {
     if (!isMountedRef.current) return;
@@ -448,8 +466,8 @@ export default function WalletHomeScreen() {
             next[sym] = {
               name: found.name,
               network: found.network,
-              usdPrice: found.usdPrice,
-              change24h: found.change24h,
+              usdPrice: typeof found.usdPrice === 'number' ? found.usdPrice : null,
+              change24h: typeof found.change24h === 'number' ? found.change24h : null,
             };
           }
         });
@@ -802,7 +820,8 @@ export default function WalletHomeScreen() {
   };
 
   const handleInspectAssetFeeRule = (symbol: SupportedAsset) => {
-    const sampleSend = quidaxApi.previewSend(100, symbol, marketPrices[symbol]?.usdPrice ?? 1);
+    const livePrice = marketPrices[symbol]?.usdPrice;
+    const sampleSend = quidaxApi.previewSend(100, symbol, livePrice ?? 0);
     Alert.alert(
       `${symbol} Liquidity & Fee Schedule`,
       `Buy Spread: ${(ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1)}%\nSell Spread: ${(
@@ -814,6 +833,9 @@ export default function WalletHomeScreen() {
       )} (sample 100 ${symbol} net send: ${sampleSend.netUserReceives} ${symbol})`
     );
   };
+
+  const isLightSelected = isUserOverride && colorScheme === 'light';
+  const isDarkSelected = isUserOverride && colorScheme === 'dark';
 
   return (
     <SafeAreaView style={styles.container}>
@@ -982,7 +1004,7 @@ export default function WalletHomeScreen() {
         </View>
 
         {assets.map((item, idx) => {
-          const usdValue = item.balance * item.usdPrice;
+          const usdValue = item.usdPrice !== null ? item.balance * item.usdPrice : null;
           const isLast = idx === assets.length - 1;
           return (
             <TouchableOpacity
@@ -1002,7 +1024,12 @@ export default function WalletHomeScreen() {
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={styles.assetUsd}>
-                  ${usdValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {usdValue !== null
+                    ? `$${usdValue.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}`
+                    : '—'}
                 </Text>
                 <Text style={styles.assetBal}>
                   {item.balance} {item.symbol}
@@ -1214,14 +1241,14 @@ export default function WalletHomeScreen() {
                   <TouchableOpacity
                     style={[
                       styles.themePill,
-                      colorScheme === 'light' && styles.themePillActive,
+                      isLightSelected && styles.themePillActive,
                     ]}
-                    onPress={() => setThemeChoice('light')}
+                    onPress={() => handleThemeToggle('light')}
                   >
                     <Text
                       style={[
                         styles.themePillText,
-                        colorScheme === 'light' && styles.themePillTextActive,
+                        isLightSelected && styles.themePillTextActive,
                       ]}
                     >
                       Light
@@ -1230,14 +1257,14 @@ export default function WalletHomeScreen() {
                   <TouchableOpacity
                     style={[
                       styles.themePill,
-                      colorScheme === 'dark' && styles.themePillActive,
+                      isDarkSelected && styles.themePillActive,
                     ]}
-                    onPress={() => setThemeChoice('dark')}
+                    onPress={() => handleThemeToggle('dark')}
                   >
                     <Text
                       style={[
                         styles.themePillText,
-                        colorScheme === 'dark' && styles.themePillTextActive,
+                        isDarkSelected && styles.themePillTextActive,
                       ]}
                     >
                       Dark
@@ -1383,7 +1410,7 @@ export default function WalletHomeScreen() {
               </Text>
             ) : (
               fundedAssets.map((item) => {
-                const usdValue = item.balance * item.usdPrice;
+                const usdValue = item.usdPrice !== null ? item.balance * item.usdPrice : null;
                 return (
                   <View key={item.symbol} style={styles.fundedRow}>
                     <View style={styles.assetLeftRow}>
@@ -1395,10 +1422,12 @@ export default function WalletHomeScreen() {
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
                       <Text style={styles.assetUsd}>
-                        ${usdValue.toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
+                        {usdValue !== null
+                          ? `$${usdValue.toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}`
+                          : '—'}
                       </Text>
                       <Text style={styles.assetBal}>
                         {item.balance} {item.symbol}
@@ -1442,7 +1471,18 @@ export default function WalletHomeScreen() {
                 <Text style={styles.modalNet}>{selectedAsset.network}</Text>
                 <TouchableOpacity onPress={() => handleInspectAssetFeeRule(selectedAsset.symbol)}>
                   <Text style={styles.modalPrice}>
-                    Price: ${selectedAsset.usdPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} • 24h: {selectedAsset.change24h >= 0 ? '+' : ''}{selectedAsset.change24h.toFixed(2)}% • Fees
+                    Price:{' '}
+                    {selectedAsset.usdPrice !== null
+                      ? `$${selectedAsset.usdPrice.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : '—'}{' '}
+                    • 24h:{' '}
+                    {selectedAsset.change24h !== null
+                      ? `${selectedAsset.change24h >= 0 ? '+' : ''}${selectedAsset.change24h.toFixed(2)}%`
+                      : '—'}{' '}
+                    • Fees
                   </Text>
                 </TouchableOpacity>
                 <Text style={styles.modalBal}>
