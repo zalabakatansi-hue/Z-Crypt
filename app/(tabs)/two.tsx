@@ -1,3 +1,4 @@
+// File: app/(tabs)/two.tsx
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
@@ -24,22 +25,22 @@ import {
   ZCRYPT_FEE_CONFIG,
 } from '../../services/feeEngine';
 import { quidaxApi } from '../../services/quidaxApi';
+import { marketSync, SyncedMarketToken } from '../../services/marketSync';
 import { useAuth } from '../../services/authContext';
 
 interface SwapTokenItem {
   symbol: string;
   name: string;
-  fallbackUsd: number;
 }
 
 const SWAP_TOKENS: SwapTokenItem[] = [
-  { symbol: 'USDC', name: 'USD Coin', fallbackUsd: 1.0 },
-  { symbol: 'USDT', name: 'Tether USD', fallbackUsd: 1.0 },
-  { symbol: 'SOL', name: 'Solana', fallbackUsd: 60.75 },
-  { symbol: 'BNB', name: 'BNB', fallbackUsd: 473.0 },
-  { symbol: 'BTC', name: 'Bitcoin', fallbackUsd: 48960.0 },
-  { symbol: 'ETH', name: 'Ethereum', fallbackUsd: 1457.0 },
-  { symbol: 'TON', name: 'Toncoin', fallbackUsd: 5.4 },
+  { symbol: 'USDC', name: 'USD Coin' },
+  { symbol: 'USDT', name: 'Tether USD' },
+  { symbol: 'SOL', name: 'Solana' },
+  { symbol: 'BNB', name: 'BNB' },
+  { symbol: 'BTC', name: 'Bitcoin' },
+  { symbol: 'ETH', name: 'Ethereum' },
+  { symbol: 'TON', name: 'Toncoin' },
 ];
 
 const QUOTE_LOCK_SECONDS = 15;
@@ -76,10 +77,21 @@ export default function SwapScreen() {
     paramFromCoin === 'USDT' ? 'USDC' : 'USDT'
   );
   const [amount, setAmount] = useState('1');
+  const [marketTokens, setMarketTokens] = useState<SyncedMarketToken[]>(
+    () => marketSync.getSnapshot().tokens
+  );
   const [swapQuote, setSwapQuote] = useState<ActiveSwapQuote | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
   const [loadingQuote, setLoadingQuote] = useState<boolean>(false);
   const [submittingSwap, setSubmittingSwap] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = marketSync.subscribe((snap) => {
+      setMarketTokens(snap.tokens);
+    });
+    marketSync.syncNow(false).catch(() => {});
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     if (!paramFromCoin) return;
@@ -100,12 +112,29 @@ export default function SwapScreen() {
     [toSymbol]
   );
 
+  const liveUsdMap = useMemo(() => {
+    const map: Record<string, number> = {
+      USDT: 1,
+      USDC: 1,
+    };
+    for (const t of marketTokens) {
+      if (typeof t.usdPrice === 'number' && Number.isFinite(t.usdPrice) && t.usdPrice > 0) {
+        map[t.symbol.toUpperCase()] = t.usdPrice;
+      }
+    }
+    return map;
+  }, [marketTokens]);
+
   const numericAmount = Math.max(0, toSafeNum(amount, 0));
 
-  const buildFallbackQuote = useCallback(
-    (quoteIdPrefix = 'local_quote'): ActiveSwapQuote => {
-      const rate =
-        toToken.fallbackUsd > 0 ? fromToken.fallbackUsd / toToken.fallbackUsd : 0;
+  const buildLiveMarketQuote = useCallback(
+    (quoteIdPrefix = 'live_market'): ActiveSwapQuote | null => {
+      const fromUsd = liveUsdMap[fromToken.symbol];
+      const toUsd = liveUsdMap[toToken.symbol];
+      if (!fromUsd || !toUsd || fromUsd <= 0 || toUsd <= 0) {
+        return null;
+      }
+      const rate = fromUsd / toUsd;
       const breakdown = calculateSwapQuote(
         numericAmount,
         rate,
@@ -123,10 +152,10 @@ export default function SwapScreen() {
         grossToAmount: gross,
         swapFeeToAmount: fee,
         netToAmount: net,
-        isLiveQuote: false,
+        isLiveQuote: true,
       };
     },
-    [numericAmount, fromToken, toToken]
+    [numericAmount, fromToken.symbol, toToken.symbol, liveUsdMap]
   );
 
   const refreshSwapQuote = useCallback(async () => {
@@ -135,6 +164,7 @@ export default function SwapScreen() {
       return;
     }
 
+    await marketSync.syncNow(false).catch(() => {});
     setLoadingQuote(true);
     try {
       const res = await quidaxApi.createSwapQuote({
@@ -145,11 +175,6 @@ export default function SwapScreen() {
       });
 
       const breakdown = res?.breakdown as Record<string, unknown> | undefined;
-      const isServerLive =
-        Boolean(res?.isLiveMarket) ||
-        (Boolean(res?.quotationId) &&
-          !String(res.quotationId).startsWith('local_quote_'));
-
       const rawNet =
         breakdown?.netUserReceives ??
         breakdown?.netOutput ??
@@ -171,7 +196,7 @@ export default function SwapScreen() {
           : parsedNet * (feePct / Math.max(0.0001, 1 - feePct));
 
         setSwapQuote({
-          quotationId: String(res.quotationId),
+          quotationId: String(res.quotationId || `live_quote_${Date.now()}`),
           fromAsset: fromToken.symbol,
           toAsset: toToken.symbol,
           fromAmount: numericAmount,
@@ -181,19 +206,19 @@ export default function SwapScreen() {
               : parsedNet + safeFee,
           swapFeeToAmount: toSafeNum(safeFee, 0),
           netToAmount: toSafeNum(parsedNet, 0),
-          isLiveQuote: isServerLive,
+          isLiveQuote: true,
         });
       } else {
-        setSwapQuote(buildFallbackQuote('local_quote'));
+        setSwapQuote(buildLiveMarketQuote('live_spot'));
       }
       setSecondsLeft(toSafeNum(res?.expiresInSeconds, QUOTE_LOCK_SECONDS));
     } catch {
-      setSwapQuote(buildFallbackQuote('local_quote'));
+      setSwapQuote(buildLiveMarketQuote('live_spot'));
       setSecondsLeft(QUOTE_LOCK_SECONDS);
     } finally {
       setLoadingQuote(false);
     }
-  }, [numericAmount, fromToken, toToken, buildFallbackQuote, activeUserId]);
+  }, [numericAmount, fromToken.symbol, toToken.symbol, buildLiveMarketQuote, activeUserId]);
 
   useEffect(() => {
     refreshSwapQuote().catch(() => {});
@@ -224,9 +249,10 @@ export default function SwapScreen() {
     ) {
       return swapQuote;
     }
-    return buildFallbackQuote('preview');
-  }, [swapQuote, fromToken.symbol, toToken.symbol, numericAmount, buildFallbackQuote]);
+    return buildLiveMarketQuote('live_preview');
+  }, [swapQuote, fromToken.symbol, toToken.symbol, numericAmount, buildLiveMarketQuote]);
 
+  const hasLivePrice = Boolean(activeQuote && activeQuote.netToAmount > 0);
   const estimatedOut = toSafeNum(activeQuote?.netToAmount, 0);
   const safeFeeOut = toSafeNum(activeQuote?.swapFeeToAmount, 0);
   const feePctDisplay = (toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008) * 100).toFixed(1);
@@ -240,19 +266,26 @@ export default function SwapScreen() {
       Alert.alert('Select Different Tokens', 'Choose two different tokens to swap.');
       return;
     }
+    if (!activeQuote || !hasLivePrice) {
+      Alert.alert(
+        'Live Rate Unavailable',
+        'Waiting for live market pricing. Please try again in a moment.'
+      );
+      return;
+    }
 
     setSubmittingSwap(true);
     try {
       const finalNetOut = estimatedOut;
       let confirmedQuoteId = activeQuote.quotationId;
 
-      const isLocalQuote =
+      const isSpotOrPreview =
         !activeQuote.quotationId ||
-        activeQuote.quotationId === 'preview' ||
-        activeQuote.quotationId.startsWith('local_quote_') ||
-        activeQuote.quotationId.startsWith('live_spot_');
+        activeQuote.quotationId.startsWith('live_preview_') ||
+        activeQuote.quotationId.startsWith('live_spot_') ||
+        activeQuote.quotationId.startsWith('live_market_');
 
-      if (!isLocalQuote) {
+      if (!isSpotOrPreview) {
         const confirmed = await quidaxApi.confirmSwap({
           userId: activeUserId,
           quotationId: activeQuote.quotationId,
@@ -385,14 +418,28 @@ export default function SwapScreen() {
               <Text style={styles.outputLabel}>
                 Estimated Receive ({toToken.name})
               </Text>
-              <Text style={styles.outputVal}>
-                {estimatedOut.toFixed(4)} {toToken.symbol}
-              </Text>
-              <Text style={styles.feeSubText}>
-                Swap Fee ({feePctDisplay}%): ~
-                {safeFeeOut.toFixed(4)} {toToken.symbol}
-                {!activeQuote.isLiveQuote ? ' • Reference rate' : ' • Live quote'}
-              </Text>
+              {hasLivePrice ? (
+                <>
+                  <Text style={styles.outputVal}>
+                    {estimatedOut.toFixed(4)} {toToken.symbol}
+                  </Text>
+                  <Text style={styles.feeSubText}>
+                    Swap Fee ({feePctDisplay}%): ~
+                    {safeFeeOut.toFixed(4)} {toToken.symbol} • Live market rate
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.outputVal}>
+                    {loadingQuote ? 'Fetching live price...' : 'Live price unavailable'}
+                  </Text>
+                  <Text style={styles.feeSubText}>
+                    {loadingQuote
+                      ? 'Syncing live market feed'
+                      : 'Tap Quote lock badge to retry live feed'}
+                  </Text>
+                </>
+              )}
             </View>
           </View>
 
@@ -405,9 +452,12 @@ export default function SwapScreen() {
         </View>
 
         <TouchableOpacity
-          style={[styles.swapBtn, submittingSwap && { opacity: 0.7 }]}
+          style={[
+            styles.swapBtn,
+            (submittingSwap || !hasLivePrice) && { opacity: 0.7 },
+          ]}
           onPress={handleSwap}
-          disabled={submittingSwap}
+          disabled={submittingSwap || !hasLivePrice}
         >
           {submittingSwap ? (
             <ActivityIndicator color={theme.darkTextOnNeon} />
