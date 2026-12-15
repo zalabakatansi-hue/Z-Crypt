@@ -215,12 +215,11 @@ export default function BuyCryptoScreen() {
       ? estimatedCrypto.toFixed(6)
       : estimatedCrypto.toFixed(4);
 
-  const spreadPctDisplay = (ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1);
-  const formattedFeeUsd = buyQuote
-    ? formatLiveNgnFeeAsUsd(buyQuote.platformFee, ngnRate, {
-        showPct: ZCRYPT_FEE_CONFIG.buySpreadPct * 100,
-      })
-    : `— (${spreadPctDisplay}%)`;
+  const formattedFeeUsd = useMemo(() => {
+    if (!buyQuote) return '—';
+    const raw = formatLiveNgnFeeAsUsd(buyQuote.platformFee, ngnRate);
+    return raw.replace(/\s*\([^)]*%\)/, '');
+  }, [buyQuote, ngnRate]);
 
   const prepareBankTransfer = async (creditedAmount: number) => {
     if (!buyQuote) return;
