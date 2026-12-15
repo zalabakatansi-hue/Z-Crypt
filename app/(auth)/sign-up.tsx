@@ -1,4 +1,5 @@
 import { Link } from 'expo-router';
+import { Eye, EyeOff } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -45,6 +46,8 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
@@ -247,27 +250,61 @@ export default function SignUpScreen() {
                 />
 
                 <Text style={styles.label}>PASSWORD</Text>
-                <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Min 8 chars, upper, lower & number"
-                  placeholderTextColor={theme.textSecondary}
-                  secureTextEntry
-                  style={styles.input}
-                />
+                <View style={styles.passwordInputRow}>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Min 8 chars, upper, lower & number"
+                    placeholderTextColor={theme.textSecondary}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.passwordInput}
+                  />
+                  <Pressable
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                    hitSlop={8}
+                    style={styles.eyeBtn}
+                  >
+                    {showPassword ? (
+                      <EyeOff size={18} color={theme.textSecondary} />
+                    ) : (
+                      <Eye size={18} color={theme.textSecondary} />
+                    )}
+                  </Pressable>
+                </View>
                 <Text style={styles.hintText}>
                   Must include uppercase, lowercase &amp; a number (symbol optional).
                 </Text>
 
                 <Text style={styles.label}>CONFIRM PASSWORD</Text>
-                <TextInput
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  placeholder="Re-enter your password"
-                  placeholderTextColor={theme.textSecondary}
-                  secureTextEntry
-                  style={styles.input}
-                />
+                <View style={styles.passwordInputRow}>
+                  <TextInput
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    placeholder="Re-enter your password"
+                    placeholderTextColor={theme.textSecondary}
+                    secureTextEntry={!showConfirmPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.passwordInput}
+                  />
+                  <Pressable
+                    onPress={() => setShowConfirmPassword((prev) => !prev)}
+                    accessibilityLabel={
+                      showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
+                    }
+                    hitSlop={8}
+                    style={styles.eyeBtn}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff size={18} color={theme.textSecondary} />
+                    ) : (
+                      <Eye size={18} color={theme.textSecondary} />
+                    )}
+                  </Pressable>
+                </View>
 
                 <Pressable
                   disabled={loading}
@@ -387,6 +424,26 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       color: t.textPrimary,
       fontSize: 15,
       marginBottom: 16,
+    },
+    passwordInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 14,
+      marginBottom: 16,
+      paddingRight: 10,
+    },
+    passwordInput: {
+      flex: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      color: t.textPrimary,
+      fontSize: 15,
+    },
+    eyeBtn: {
+      padding: 4,
     },
     hintText: {
       color: t.textSecondary,
