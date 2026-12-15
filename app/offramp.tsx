@@ -51,11 +51,12 @@ export default function OfframpSellScreen() {
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const initialCoin =
-    SELL_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
-    'USDT';
+  const paramCoin = useMemo(() => {
+    const upper = String(params?.coin || '').toUpperCase();
+    return SELL_COINS.find((c) => c.symbol === upper)?.symbol || null;
+  }, [params?.coin]);
 
-  const [selectedSymbol, setSelectedSymbol] = useState<string>(initialCoin);
+  const [selectedSymbol, setSelectedSymbol] = useState<string>(paramCoin || 'USDT');
   const [amount, setAmount] = useState<string>('0');
   const [selectedBank, setSelectedBank] = useState<string>('GTBank');
   const [customBankName, setCustomBankName] = useState<string>('');
@@ -72,6 +73,12 @@ export default function OfframpSellScreen() {
   });
   const [quidaxBidNgnPerAsset, setQuidaxBidNgnPerAsset] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (paramCoin) {
+      setSelectedSymbol(paramCoin);
+    }
+  }, [paramCoin]);
 
   useEffect(() => {
     if (user?.fullName) {
