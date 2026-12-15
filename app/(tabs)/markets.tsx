@@ -159,6 +159,11 @@ export default function MarketsScreen() {
   const [chartWidth, setChartWidth] = useState<number>(320);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
+  const scrubIndexRef = useRef<number | null>(null);
+  useEffect(() => {
+    scrubIndexRef.current = scrubIndex;
+  }, [scrubIndex]);
+
   // Zoom & horizontal pan state
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   // Number of candles shifted backward from the latest candle (0 = anchored at live edge)
@@ -306,20 +311,21 @@ export default function MarketsScreen() {
         setCandles(result.candles);
         setCandleSource(result.source);
       } catch (err: any) {
-        if (!candles.length) {
-          setChartError(err?.message || `No live chart data available for ${sym}`);
-        }
+        setCandles([]);
+        setCandleSource(null);
+        setChartError(err?.message || `No live chart data available for ${sym}`);
       } finally {
         if (showSpinner) {
           setChartLoading(false);
         }
       }
     },
-    [candles.length]
+    []
   );
 
   useEffect(() => {
     if (!selectedToken || !candles.length) return;
+    if (quoteCurrency === 'NGN' && !(ngnRate > 0)) return;
     const liveSpot =
       quoteCurrency === 'NGN'
         ? selectedToken.usdPrice * ngnRate
@@ -405,6 +411,7 @@ export default function MarketsScreen() {
   }, [candles, maxPanOffset, panOffset, desiredVisibleCount, fullMa7, fullMa14, fullMa28]);
 
   const formatUsd = (val: number) => {
+    if (!Number.isFinite(val) || val <= 0) return '—';
     if (val >= 100) {
       return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
@@ -414,11 +421,13 @@ export default function MarketsScreen() {
     return `$${val.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
   };
 
-  const formatNgn = (val: number) =>
-    `₦${val.toLocaleString('en-NG', {
+  const formatNgn = (val: number) => {
+    if (!Number.isFinite(val) || val <= 0) return '—';
+    return `₦${val.toLocaleString('en-NG', {
       minimumFractionDigits: val < 100 ? 2 : 0,
       maximumFractionDigits: val < 100 ? 2 : 0,
     })}`;
+  };
 
   const formatQuotePrice = (val: number) =>
     quoteCurrency === 'NGN' ? formatNgn(val) : formatUsd(val);
@@ -630,7 +639,7 @@ export default function MarketsScreen() {
         },
         onPanResponderRelease: (evt) => {
           if (!didPanMove.current && pinchStartDistance.current === null) {
-            if (scrubIndex !== null) {
+            if (scrubIndexRef.current !== null) {
               setScrubIndex(null);
             } else {
               updateScrubFromX(evt.nativeEvent.locationX);
@@ -650,7 +659,7 @@ export default function MarketsScreen() {
         },
         onPanResponderTerminationRequest: () => false,
       }),
-    [visibleCandles.length, stepX, chartWidth, zoomLevel, panOffset, maxPanOffset, scrubIndex]
+    [visibleCandles.length, stepX, chartWidth, zoomLevel, panOffset, maxPanOffset]
   );
 
   const activeIndex =
@@ -756,7 +765,7 @@ export default function MarketsScreen() {
         ) : chartError || !visibleCandles.length ? (
           <View style={styles.centerState}>
             <Text style={styles.stateText}>
-              {chartError || 'No live chart data available right now.'}
+              {chartError || 'Live chart feed unavailable.'}
             </Text>
             {selectedToken && (
               <TouchableOpacity
@@ -1073,7 +1082,8 @@ export default function MarketsScreen() {
             <View style={styles.fxRow}>
               <CoinIcon symbol="NGN" size={16} />
               <Text style={styles.subtitle}>
-                $1 = ₦{ngnRate.toLocaleString('en-NG')} • {isLive ? 'LIVE 7D CHARTS' : 'SYNCING'}
+                {ngnRate > 0 ? `$1 = ₦${ngnRate.toLocaleString('en-NG')}` : 'FX SYNCING'} •{' '}
+                {isLive ? 'LIVE FEED' : 'AWAITING LIVE FEED'}
               </Text>
             </View>
           </View>
@@ -1084,8 +1094,9 @@ export default function MarketsScreen() {
         </View>
 
         {tokens.map((token) => {
+          const hasPrice = token.usdPrice > 0;
           const isUp = token.change24h >= 0;
-          const ngnPrice = token.usdPrice * ngnRate;
+          const ngnPrice = hasPrice && ngnRate > 0 ? token.usdPrice * ngnRate : 0;
           const displayBalance = token.symbol === 'USDC' ? token.balance : 0;
 
           return (
@@ -1118,23 +1129,35 @@ export default function MarketsScreen() {
                 <View
                   style={[
                     styles.changeBadge,
-                    isUp ? styles.changeBadgeUp : styles.changeBadgeDown,
+                    !hasPrice
+                      ? undefined
+                      : isUp
+                      ? styles.changeBadgeUp
+                      : styles.changeBadgeDown,
                   ]}
                 >
-                  {isUp ? (
-                    <TrendingUp size={11} color={effectiveTheme.neonGreen} />
+                  {hasPrice ? (
+                    <>
+                      {isUp ? (
+                        <TrendingUp size={11} color={effectiveTheme.neonGreen} />
+                      ) : (
+                        <TrendingDown size={11} color="#FF5C7A" />
+                      )}
+                      <Text
+                        style={[
+                          styles.changeText,
+                          { color: isUp ? effectiveTheme.neonGreen : '#FF5C7A' },
+                        ]}
+                      >
+                        {isUp ? '+' : ''}
+                        {token.change24h.toFixed(2)}%
+                      </Text>
+                    </>
                   ) : (
-                    <TrendingDown size={11} color="#FF5C7A" />
+                    <Text style={[styles.changeText, { color: effectiveTheme.textSecondary }]}>
+                      —
+                    </Text>
                   )}
-                  <Text
-                    style={[
-                      styles.changeText,
-                      { color: isUp ? effectiveTheme.neonGreen : '#FF5C7A' },
-                    ]}
-                  >
-                    {isUp ? '+' : ''}
-                    {token.change24h.toFixed(2)}%
-                  </Text>
                 </View>
               </View>
             </TouchableOpacity>
@@ -1300,8 +1323,9 @@ export default function MarketsScreen() {
                             },
                           ]}
                         >
-                          {selectedToken.change24h >= 0 ? '+' : ''}
-                          {selectedToken.change24h.toFixed(2)}%
+                          {selectedToken.usdPrice > 0
+                            ? `${selectedToken.change24h >= 0 ? '+' : ''}${selectedToken.change24h.toFixed(2)}%`
+                            : '—'}
                         </Text>
                       </View>
                     </View>
