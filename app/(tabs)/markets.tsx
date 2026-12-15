@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -19,7 +19,8 @@ import {
   ArrowLeftRight,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
 import { SparklineChart } from '../../components/SparklineChart';
 import { marketSync, SyncedMarketToken } from '../../services/marketSync';
@@ -28,6 +29,9 @@ import { useAuth } from '../../services/authContext';
 export default function MarketsScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const initialSnap = marketSync.getSnapshot();
   const [tokens, setTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
   const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
@@ -72,7 +76,7 @@ export default function MarketsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleManualRefresh}
-            tintColor={Theme.neonGreen}
+            tintColor={theme.neonGreen}
           />
         }
       >
@@ -88,7 +92,7 @@ export default function MarketsScreen() {
           </View>
 
           <TouchableOpacity style={styles.refreshBtn} onPress={handleManualRefresh}>
-            <RefreshCw size={16} color={Theme.neonCyan} />
+            <RefreshCw size={16} color={theme.neonCyan} />
           </TouchableOpacity>
         </View>
 
@@ -129,18 +133,18 @@ export default function MarketsScreen() {
                 <View
                   style={[
                     styles.changeBadge,
-                    { backgroundColor: isUp ? '#07291E' : '#2D0F19' },
+                    isUp ? styles.changeBadgeUp : styles.changeBadgeDown,
                   ]}
                 >
                   {isUp ? (
-                    <TrendingUp size={11} color={Theme.neonGreen} />
+                    <TrendingUp size={11} color={theme.neonGreen} />
                   ) : (
                     <TrendingDown size={11} color="#FF5C7A" />
                   )}
                   <Text
                     style={[
                       styles.changeText,
-                      { color: isUp ? Theme.neonGreen : '#FF5C7A' },
+                      { color: isUp ? theme.neonGreen : '#FF5C7A' },
                     ]}
                   >
                     {isUp ? '+' : ''}
@@ -179,7 +183,7 @@ export default function MarketsScreen() {
                     </View>
                   </View>
                   <TouchableOpacity onPress={() => setSelectedToken(null)}>
-                    <X size={20} color={Theme.textSecondary} />
+                    <X size={20} color={theme.textSecondary} />
                   </TouchableOpacity>
                 </View>
 
@@ -213,7 +217,7 @@ export default function MarketsScreen() {
                     <Text
                       style={[
                         styles.statValue,
-                        { color: selectedToken.change24h >= 0 ? Theme.neonGreen : '#FF5C7A' },
+                        { color: selectedToken.change24h >= 0 ? theme.neonGreen : '#FF5C7A' },
                       ]}
                     >
                       {selectedToken.change24h >= 0 ? '+' : ''}
@@ -231,7 +235,7 @@ export default function MarketsScreen() {
                       router.push({ pathname: '/buy', params: { coin } });
                     }}
                   >
-                    <PlusCircle size={15} color={Theme.darkTextOnNeon} />
+                    <PlusCircle size={15} color={theme.darkTextOnNeon} />
                     <Text style={styles.buyBtnText}>Buy {selectedToken.symbol}</Text>
                   </TouchableOpacity>
 
@@ -243,7 +247,7 @@ export default function MarketsScreen() {
                       router.push({ pathname: '/offramp', params: { coin } });
                     }}
                   >
-                    <Landmark size={15} color={Theme.neonCyan} />
+                    <Landmark size={15} color={theme.neonCyan} />
                     <Text style={styles.sellBtnText}>Sell</Text>
                   </TouchableOpacity>
 
@@ -254,7 +258,7 @@ export default function MarketsScreen() {
                       router.push('/(tabs)/two');
                     }}
                   >
-                    <ArrowLeftRight size={15} color={Theme.textPrimary} />
+                    <ArrowLeftRight size={15} color={theme.textPrimary} />
                     <Text style={styles.swapBtnText}>Swap</Text>
                   </TouchableOpacity>
                 </View>
@@ -267,141 +271,152 @@ export default function MarketsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  title: { color: Theme.textPrimary, fontSize: 22, fontWeight: '900' },
-  fxRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
-  subtitle: { color: Theme.neonCyan, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
-  refreshBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  marketCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 10,
-  },
-  leftCol: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1.1 },
-  symbolText: { color: Theme.textPrimary, fontSize: 15, fontWeight: '900' },
-  nameText: { color: Theme.textSecondary, fontSize: 11, marginTop: 2 },
-  chartCol: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  rightCol: { flex: 1.1, alignItems: 'flex-end' },
-  usdText: { color: Theme.textPrimary, fontSize: 14, fontWeight: '900' },
-  ngnText: { color: Theme.textSecondary, fontSize: 11, marginTop: 2 },
-  changeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  changeText: { fontSize: 11, fontWeight: '800' },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  modalSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  modalPriceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    marginTop: 16,
-  },
-  modalUsd: { color: Theme.textPrimary, fontSize: 28, fontWeight: '900' },
-  modalNgn: { color: Theme.neonGreen, fontSize: 16, fontWeight: '800' },
-  bigChartBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#071F29',
-    borderRadius: 16,
-    paddingVertical: 14,
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  statsRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
-  statBox: {
-    flex: 1,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  statLabel: { color: Theme.textSecondary, fontSize: 10, fontWeight: '800' },
-  statValue: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800', marginTop: 4 },
-  modalActions: { flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 8 },
-  buyBtn: {
-    flex: 1.4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Theme.neonGreen,
-    borderRadius: 14,
-    paddingVertical: 13,
-  },
-  buyBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  sellBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    borderRadius: 14,
-    paddingVertical: 13,
-  },
-  sellBtnText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
-  swapBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    borderRadius: 14,
-    paddingVertical: 13,
-  },
-  swapBtnText: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const upBadgeBg = isDark ? '#07291E' : '#DCFCE7';
+  const downBadgeBg = isDark ? '#2D0F19' : '#FFE4E6';
+  const chartBoxBg = isDark ? '#071F29' : '#E0F2FE';
+  const sellBg = isDark ? '#071F29' : '#E0F2FE';
+  const backdropBg = isDark ? 'rgba(0,0,0,0.75)' : 'rgba(9,17,27,0.5)';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 16,
+    },
+    title: { color: t.textPrimary, fontSize: 22, fontWeight: '900' },
+    fxRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+    subtitle: { color: t.neonCyan, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+    refreshBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    marketCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: t.card,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 10,
+    },
+    leftCol: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1.1 },
+    symbolText: { color: t.textPrimary, fontSize: 15, fontWeight: '900' },
+    nameText: { color: t.textSecondary, fontSize: 11, marginTop: 2 },
+    chartCol: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    rightCol: { flex: 1.1, alignItems: 'flex-end' },
+    usdText: { color: t.textPrimary, fontSize: 14, fontWeight: '900' },
+    ngnText: { color: t.textSecondary, fontSize: 11, marginTop: 2 },
+    changeBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 8,
+      marginTop: 4,
+    },
+    changeBadgeUp: { backgroundColor: upBadgeBg },
+    changeBadgeDown: { backgroundColor: downBadgeBg },
+    changeText: { fontSize: 11, fontWeight: '800' },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: backdropBg,
+      justifyContent: 'flex-end',
+    },
+    modalCard: {
+      backgroundColor: t.card,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    modalTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    modalSub: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    modalPriceRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      marginTop: 16,
+    },
+    modalUsd: { color: t.textPrimary, fontSize: 28, fontWeight: '900' },
+    modalNgn: { color: t.neonGreen, fontSize: 16, fontWeight: '800' },
+    bigChartBox: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: chartBoxBg,
+      borderRadius: 16,
+      paddingVertical: 14,
+      marginTop: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    statsRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+    statBox: {
+      flex: 1,
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    statLabel: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
+    statValue: { color: t.textPrimary, fontSize: 12, fontWeight: '800', marginTop: 4 },
+    modalActions: { flexDirection: 'row', gap: 8, marginTop: 18, marginBottom: 8 },
+    buyBtn: {
+      flex: 1.4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: t.neonGreen,
+      borderRadius: 14,
+      paddingVertical: 13,
+    },
+    buyBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+    sellBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      backgroundColor: sellBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      borderRadius: 14,
+      paddingVertical: 13,
+    },
+    sellBtnText: { color: t.neonCyan, fontSize: 13, fontWeight: '900' },
+    swapBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 14,
+      paddingVertical: 13,
+    },
+    swapBtnText: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+  });
+}
