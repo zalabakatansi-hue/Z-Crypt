@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeftRight, ShieldCheck, Clock } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
@@ -60,17 +61,33 @@ function toSafeNum(val: unknown, fallback = 0): number {
 }
 
 export default function SwapScreen() {
+  const params = useLocalSearchParams<{ from?: string }>();
   const { user } = useAuth();
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const [fromSymbol, setFromSymbol] = useState<string>('SOL');
-  const [toSymbol, setToSymbol] = useState<string>('USDT');
+  const paramFromCoin = useMemo(() => {
+    const upper = String(params?.from || '').toUpperCase();
+    return SWAP_TOKENS.find((t) => t.symbol === upper)?.symbol || null;
+  }, [params?.from]);
+
+  const [fromSymbol, setFromSymbol] = useState<string>(paramFromCoin || 'SOL');
+  const [toSymbol, setToSymbol] = useState<string>(
+    paramFromCoin === 'USDT' ? 'USDC' : 'USDT'
+  );
   const [amount, setAmount] = useState('1');
   const [swapQuote, setSwapQuote] = useState<ActiveSwapQuote | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
   const [loadingQuote, setLoadingQuote] = useState<boolean>(false);
   const [submittingSwap, setSubmittingSwap] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!paramFromCoin) return;
+    setFromSymbol(paramFromCoin);
+    setToSymbol((prevTo) =>
+      prevTo === paramFromCoin ? (paramFromCoin === 'USDT' ? 'USDC' : 'USDT') : prevTo
+    );
+  }, [paramFromCoin]);
 
   const activeUserId = user?.id || 'zcrypt_mobile_user';
 
