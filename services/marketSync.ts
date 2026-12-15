@@ -11,7 +11,16 @@ export interface CandlePoint {
   volume?: number;
 }
 
-export type TimeframeKey = '1H' | '1D' | '7D' | '1M' | '1Y';
+export type TimeframeKey =
+  | '1m'
+  | '5m'
+  | '15m'
+  | '30m'
+  | '1H'
+  | '1D'
+  | '7D'
+  | '1M'
+  | '1Y';
 
 export interface SyncedMarketToken {
   id: string;
@@ -148,6 +157,14 @@ export function computeSimpleMovingAverage(
 
 function timeframeToBinanceQuery(tf: TimeframeKey): { interval: string; limit: number } {
   switch (tf) {
+    case '1m':
+      return { interval: '1m', limit: 60 };
+    case '5m':
+      return { interval: '5m', limit: 72 };
+    case '15m':
+      return { interval: '15m', limit: 80 };
+    case '30m':
+      return { interval: '30m', limit: 96 };
     case '1H':
       return { interval: '1m', limit: 60 };
     case '1D':
@@ -163,6 +180,10 @@ function timeframeToBinanceQuery(tf: TimeframeKey): { interval: string; limit: n
 
 function timeframeToCoinGeckoDays(tf: TimeframeKey): string {
   switch (tf) {
+    case '1m':
+    case '5m':
+    case '15m':
+    case '30m':
     case '1H':
     case '1D':
       return '1';
