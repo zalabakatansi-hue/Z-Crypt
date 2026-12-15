@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { Image, StyleSheet, View } from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -211,8 +210,7 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
         <Image
           source={{ uri }}
           style={{ width: size, height: size, borderRadius: size / 2 }}
-          contentFit="cover"
-          transition={150}
+          resizeMode="cover"
           onError={() => setFailed(true)}
         />
       ) : (
