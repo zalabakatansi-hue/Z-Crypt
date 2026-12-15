@@ -155,6 +155,12 @@ export default function OfframpSellScreen() {
     return calculateSellQuote(numericAmount, effectiveBidBase, ZCRYPT_FEE_CONFIG);
   }, [hasLivePricing, numericAmount, effectiveBidBase]);
 
+  const previewQuote = useMemo(() => {
+    if (sellQuote) return sellQuote;
+    if (!hasLivePricing) return null;
+    return calculateSellQuote(1, effectiveBidBase, ZCRYPT_FEE_CONFIG);
+  }, [sellQuote, hasLivePricing, effectiveBidBase]);
+
   const estimatedUsd = numericAmount > 0 && unitUsd > 0 ? numericAmount * unitUsd : 0;
   const estimatedNgn =
     sellQuote && Number.isFinite(sellQuote.netUserReceives) && sellQuote.netUserReceives > 0
@@ -162,10 +168,10 @@ export default function OfframpSellScreen() {
       : 0;
 
   const formattedFeeUsd = useMemo(() => {
-    if (!sellQuote) return '—';
-    const raw = formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate);
+    if (!previewQuote) return '—';
+    const raw = formatLiveNgnFeeAsUsd(previewQuote.platformFee, ngnRate);
     return raw.replace(/\s*\([^)]*%\)/, '');
-  }, [sellQuote, ngnRate]);
+  }, [previewQuote, ngnRate]);
 
   const isOtherBank = selectedBank === 'Other';
   const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
