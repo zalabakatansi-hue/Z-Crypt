@@ -33,14 +33,73 @@ import { SupportedAsset } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
 import { useAuth } from '../services/authContext';
 
+type ChainKey = 'evm' | 'solana' | 'tron' | 'bitcoin' | 'ton';
+
+interface NetworkOption {
+  id: string;
+  label: string;
+  fullName: string;
+  chainKey: ChainKey;
+}
+
+const STABLECOIN_NETWORKS: Record<'USDC' | 'USDT', readonly NetworkOption[]> = {
+  USDC: [
+    { id: 'bsc', label: 'BNB Smart Chain', fullName: 'BNB Smart Chain (BEP-20)', chainKey: 'evm' },
+    { id: 'base', label: 'Base', fullName: 'Base Mainnet', chainKey: 'evm' },
+    { id: 'eth', label: 'Ethereum', fullName: 'Ethereum Mainnet (ERC-20)', chainKey: 'evm' },
+    { id: 'sol', label: 'Solana', fullName: 'Solana Mainnet', chainKey: 'solana' },
+  ],
+  USDT: [
+    { id: 'bsc', label: 'BNB Smart Chain', fullName: 'BNB Smart Chain (BEP-20)', chainKey: 'evm' },
+    { id: 'tron', label: 'Tron', fullName: 'Tron Network (TRC-20)', chainKey: 'tron' },
+    { id: 'sol', label: 'Solana', fullName: 'Solana Mainnet', chainKey: 'solana' },
+    { id: 'eth', label: 'Ethereum', fullName: 'Ethereum Mainnet (ERC-20)', chainKey: 'evm' },
+  ],
+};
+
 const RECEIVE_ASSETS = [
-  { symbol: 'USDC', name: 'USD Coin', network: 'BNB Smart Chain / Base / EVM', chainKey: 'evm' },
-  { symbol: 'USDT', name: 'Tether USD', network: 'BNB Smart Chain / EVM', chainKey: 'evm' },
-  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native (SegWit)', chainKey: 'bitcoin' },
-  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', chainKey: 'solana' },
-  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain (BEP-20)', chainKey: 'evm' },
-  { symbol: 'ETH', name: 'Ethereum', network: 'Ethereum Mainnet (ERC-20)', chainKey: 'evm' },
-  { symbol: 'TON', name: 'Toncoin', network: 'TON Mainnet', chainKey: 'ton' },
+  {
+    symbol: 'USDC',
+    name: 'USD Coin',
+    network: 'BNB Smart Chain (BEP-20)',
+    chainKey: 'evm' as ChainKey,
+  },
+  {
+    symbol: 'USDT',
+    name: 'Tether USD',
+    network: 'BNB Smart Chain (BEP-20)',
+    chainKey: 'evm' as ChainKey,
+  },
+  {
+    symbol: 'BTC',
+    name: 'Bitcoin',
+    network: 'Bitcoin Native (SegWit)',
+    chainKey: 'bitcoin' as ChainKey,
+  },
+  {
+    symbol: 'SOL',
+    name: 'Solana',
+    network: 'Solana Mainnet',
+    chainKey: 'solana' as ChainKey,
+  },
+  {
+    symbol: 'BNB',
+    name: 'BNB',
+    network: 'BNB Smart Chain (BEP-20)',
+    chainKey: 'evm' as ChainKey,
+  },
+  {
+    symbol: 'ETH',
+    name: 'Ethereum',
+    network: 'Ethereum Mainnet (ERC-20)',
+    chainKey: 'evm' as ChainKey,
+  },
+  {
+    symbol: 'TON',
+    name: 'Toncoin',
+    network: 'TON Mainnet',
+    chainKey: 'ton' as ChainKey,
+  },
 ] as const;
 
 export default function ReceiveCryptoScreen() {
@@ -51,6 +110,7 @@ export default function ReceiveCryptoScreen() {
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(params.coin || 'USDC');
+  const [selectedNetworkId, setSelectedNetworkId] = useState<string>('bsc');
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [quidaxAddress, setQuidaxAddress] = useState<string>('');
   const [loadingAddress, setLoadingAddress] = useState<boolean>(false);
@@ -58,19 +118,55 @@ export default function ReceiveCryptoScreen() {
 
   const currentAsset =
     RECEIVE_ASSETS.find((a) => a.symbol === selectedSymbol) || RECEIVE_ASSETS[0];
+
+  const isMultiNetworkStablecoin =
+    currentAsset.symbol === 'USDC' || currentAsset.symbol === 'USDT';
+
+  const networkChoices = useMemo<readonly NetworkOption[]>(() => {
+    if (currentAsset.symbol === 'USDC' || currentAsset.symbol === 'USDT') {
+      return STABLECOIN_NETWORKS[currentAsset.symbol];
+    }
+    return [];
+  }, [currentAsset.symbol]);
+
+  const activeNetworkOption = useMemo<NetworkOption>(() => {
+    if (isMultiNetworkStablecoin) {
+      return (
+        networkChoices.find((n) => n.id === selectedNetworkId) || networkChoices[0]
+      );
+    }
+    return {
+      id: currentAsset.chainKey,
+      label: currentAsset.network,
+      fullName: currentAsset.network,
+      chainKey: currentAsset.chainKey,
+    };
+  }, [isMultiNetworkStablecoin, networkChoices, selectedNetworkId, currentAsset]);
+
+  const activeNetworkLabel = activeNetworkOption.fullName;
+  const activeChainKey = activeNetworkOption.chainKey;
   const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
+
+  useEffect(() => {
+    if (isMultiNetworkStablecoin && networkChoices.length > 0) {
+      const stillValid = networkChoices.some((n) => n.id === selectedNetworkId);
+      if (!stillValid) {
+        setSelectedNetworkId(networkChoices[0].id);
+      }
+    }
+  }, [isMultiNetworkStablecoin, networkChoices, selectedNetworkId]);
 
   const getPasskeyAddressForChain = useCallback(
     (acct: PasskeyWalletAccount | null): string => {
       if (!acct?.addresses) return '';
-      if (currentAsset.chainKey === 'bitcoin') return acct.addresses.bitcoin || '';
-      if (currentAsset.chainKey === 'solana') return acct.addresses.solana || '';
-      if (currentAsset.chainKey === 'ton') {
-        return (acct.addresses as Record<string, string | undefined>).ton || acct.addresses.solana || '';
-      }
-      return acct.addresses.evm || '';
+      const addrMap = acct.addresses as Record<string, string | undefined>;
+      if (activeChainKey === 'bitcoin') return addrMap.bitcoin || '';
+      if (activeChainKey === 'solana') return addrMap.solana || '';
+      if (activeChainKey === 'tron') return addrMap.tron || addrMap.evm || '';
+      if (activeChainKey === 'ton') return addrMap.ton || addrMap.solana || '';
+      return addrMap.evm || '';
     },
-    [currentAsset.chainKey]
+    [activeChainKey]
   );
 
   const loadDepositAddress = useCallback(
@@ -78,8 +174,12 @@ export default function ReceiveCryptoScreen() {
       const fallbackAddr = getPasskeyAddressForChain(acct);
       setLoadingAddress(true);
       try {
-        const depositInfo = await quidaxApi.getDepositAddress(
-          currentAsset.symbol as SupportedAsset
+        const depositInfo = await (quidaxApi.getDepositAddress as (
+          asset: SupportedAsset,
+          network?: string
+        ) => Promise<{ address?: string } | null | undefined>)(
+          currentAsset.symbol as SupportedAsset,
+          activeNetworkOption.id
         );
         const resolved = String(depositInfo?.address || '').trim();
         setQuidaxAddress(resolved || fallbackAddr);
@@ -89,7 +189,7 @@ export default function ReceiveCryptoScreen() {
         setLoadingAddress(false);
       }
     },
-    [currentAsset.symbol, getPasskeyAddressForChain]
+    [currentAsset.symbol, activeNetworkOption.id, getPasskeyAddressForChain]
   );
 
   useEffect(() => {
@@ -134,7 +234,7 @@ export default function ReceiveCryptoScreen() {
     if (!hasUsableAddress) return;
     const ownerPrefix = formattedTag ? `${formattedTag} ` : '';
     await Share.share({
-      message: `My ${ownerPrefix}Z-Crypt ${currentAsset.symbol} (${currentAsset.network}) address:\n${activeAddress}`,
+      message: `My ${ownerPrefix}Z-Crypt ${currentAsset.symbol} (${activeNetworkLabel}) address:\n${activeAddress}`,
     });
   };
 
@@ -162,7 +262,7 @@ export default function ReceiveCryptoScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.sectionLabel}>SELECT ASSET & NETWORK</Text>
+        <Text style={styles.sectionLabel}>SELECT ASSET</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}>
           {RECEIVE_ASSETS.map((item) => {
             const active = item.symbol === currentAsset.symbol;
@@ -184,6 +284,31 @@ export default function ReceiveCryptoScreen() {
           })}
         </ScrollView>
 
+        {isMultiNetworkStablecoin && (
+          <>
+            <Text style={styles.sectionLabel}>SELECT {currentAsset.symbol} NETWORK</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip}>
+              {networkChoices.map((net) => {
+                const active = net.id === activeNetworkOption.id;
+                return (
+                  <TouchableOpacity
+                    key={net.id}
+                    style={[styles.netChip, active && styles.netChipActive]}
+                    onPress={() => {
+                      setSelectedNetworkId(net.id);
+                      setCopied(false);
+                    }}
+                  >
+                    <Text style={[styles.netChipText, active && styles.netChipTextActive]}>
+                      {net.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
+
         <View style={styles.qrCard}>
           <View style={styles.assetHeader}>
             <CoinIcon symbol={currentAsset.symbol} size={36} />
@@ -191,7 +316,7 @@ export default function ReceiveCryptoScreen() {
               <Text style={styles.assetTitle}>
                 {currentAsset.name} ({currentAsset.symbol})
               </Text>
-              <Text style={styles.assetNet}>{currentAsset.network}</Text>
+              <Text style={styles.assetNet}>{activeNetworkLabel}</Text>
             </View>
           </View>
 
@@ -245,7 +370,7 @@ export default function ReceiveCryptoScreen() {
         <View style={styles.warningCard}>
           <ShieldAlert size={18} color={theme.neonCyan} />
           <Text style={styles.warningText}>
-            Only send {currentAsset.symbol} on {currentAsset.network} to this address. Sending unsupported tokens may result in permanent loss.
+            Only send {currentAsset.symbol} on {activeNetworkLabel} to this address. Sending unsupported tokens or wrong networks may result in permanent loss.
           </Text>
         </View>
       </ScrollView>
@@ -303,6 +428,20 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     chipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
     chipText: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
     chipTextActive: { color: t.neonGreen },
+    netChip: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 12,
+      marginRight: 8,
+    },
+    netChipActive: { backgroundColor: cyanTintBg, borderColor: t.neonCyan },
+    netChipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
+    netChipTextActive: { color: t.neonCyan },
     qrCard: {
       backgroundColor: t.card,
       borderRadius: 22,
