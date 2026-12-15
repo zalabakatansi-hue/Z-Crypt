@@ -1,4 +1,4 @@
-export type ThemeMode = 'auto' | 'light' | 'dark';
+export type ThemeChoice = 'light' | 'dark';
 
 export interface AppTheme {
   bg: string;
@@ -45,5 +45,4 @@ export const LIGHT_THEME: AppTheme = {
   onAccent: '#03150E',
 };
 
-// Default export preserved for any screen not yet migrated to useAppTheme()
 export const Theme = DARK_THEME;
