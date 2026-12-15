@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Appearance, AppState, useColorScheme } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -42,6 +42,9 @@ function getLiveSystemScheme(hookScheme: 'light' | 'dark' | null | undefined): '
 
 function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const hookScheme = useColorScheme();
+  const hookSchemeRef = useRef(hookScheme);
+  hookSchemeRef.current = hookScheme;
+
   const [systemScheme, setSystemScheme] = useState<'light' | 'dark'>(() =>
     getLiveSystemScheme(hookScheme)
   );
@@ -54,7 +57,7 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const syncSystemScheme = () => {
-      setSystemScheme(getLiveSystemScheme(hookScheme));
+      setSystemScheme(getLiveSystemScheme(hookSchemeRef.current));
     };
 
     syncSystemScheme();
@@ -77,7 +80,7 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
       appearanceSub.remove();
       appStateSub.remove();
     };
-  }, [hookScheme]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -111,9 +114,9 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const clearThemeOverride = useCallback(() => {
     setUserOverride(null);
-    setSystemScheme(getLiveSystemScheme(hookScheme));
+    setSystemScheme(getLiveSystemScheme(hookSchemeRef.current));
     SecureStore.deleteItemAsync(THEME_OVERRIDE_KEY).catch(() => {});
-  }, [hookScheme]);
+  }, []);
 
   const effectiveScheme: 'light' | 'dark' = userOverride ?? systemScheme;
 
@@ -136,5 +139,58 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
       />
       {children}
     </ThemeContext.Provider>
+  );
+}
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+function RootNavigator() {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { theme } = useAppTheme();
+
+  useEffect(() => {
+    if (!isLoading) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isLoading]);
+
+  if (isLoading) {
+    return null;
+  }
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: theme.bg },
+      }}
+    >
+      <Stack.Protected guard={!isAuthenticated}>
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={isAuthenticated}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="buy" />
+        <Stack.Screen name="offramp" />
+        <Stack.Screen name="receive" />
+        <Stack.Screen name="send" />
+        <Stack.Screen name="kyc" />
+        <Stack.Screen name="transactions" />
+        <Stack.Screen name="legal" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AppThemeProvider>
+      <AuthProvider>
+        <SafeAreaProvider>
+          <RootNavigator />
+        </SafeAreaProvider>
+      </AuthProvider>
+    </AppThemeProvider>
   );
 }
