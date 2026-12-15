@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,13 +10,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, Shield, FileText, Scale } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 
 type LegalTab = 'privacy' | 'terms' | 'risk';
 
 export default function LegalScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string }>();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const initialTab: LegalTab =
     params.tab === 'terms' || params.tab === 'risk' ? params.tab : 'privacy';
 
@@ -24,10 +28,13 @@ export default function LegalScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-          <ArrowLeft size={22} color={Theme.textPrimary} />
+          <ArrowLeft size={22} color={theme.textPrimary} />
           <Text style={styles.headerTitle}>Legal & Compliance</Text>
         </TouchableOpacity>
 
@@ -36,7 +43,7 @@ export default function LegalScreen() {
             style={[styles.tabChip, activeTab === 'privacy' && styles.tabChipActive]}
             onPress={() => setActiveTab('privacy')}
           >
-            <Shield size={14} color={activeTab === 'privacy' ? Theme.neonGreen : Theme.textSecondary} />
+            <Shield size={14} color={activeTab === 'privacy' ? theme.neonGreen : theme.textSecondary} />
             <Text style={[styles.tabText, activeTab === 'privacy' && styles.tabTextActive]}>
               Privacy Policy
             </Text>
@@ -46,7 +53,7 @@ export default function LegalScreen() {
             style={[styles.tabChip, activeTab === 'terms' && styles.tabChipActive]}
             onPress={() => setActiveTab('terms')}
           >
-            <FileText size={14} color={activeTab === 'terms' ? Theme.neonGreen : Theme.textSecondary} />
+            <FileText size={14} color={activeTab === 'terms' ? theme.neonGreen : theme.textSecondary} />
             <Text style={[styles.tabText, activeTab === 'terms' && styles.tabTextActive]}>
               Terms of Use
             </Text>
@@ -56,7 +63,7 @@ export default function LegalScreen() {
             style={[styles.tabChip, activeTab === 'risk' && styles.tabChipActive]}
             onPress={() => setActiveTab('risk')}
           >
-            <Scale size={14} color={activeTab === 'risk' ? Theme.neonGreen : Theme.textSecondary} />
+            <Scale size={14} color={activeTab === 'risk' ? theme.neonGreen : theme.textSecondary} />
             <Text style={[styles.tabText, activeTab === 'risk' && styles.tabTextActive]}>
               Disclosures
             </Text>
@@ -153,36 +160,41 @@ export default function LegalScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
-  headerTitle: { color: Theme.textPrimary, fontSize: 20, fontWeight: '800' },
-  tabRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  tabChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  tabChipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  tabText: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800' },
-  tabTextActive: { color: Theme.neonGreen },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  docTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  updatedText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4, marginBottom: 14 },
-  sectionHeading: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800', marginTop: 14, marginBottom: 6 },
-  bodyText: { color: Theme.textSecondary, fontSize: 13, lineHeight: 20 },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+    headerTitle: { color: t.textPrimary, fontSize: 20, fontWeight: '800' },
+    tabRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+    tabChip: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    tabChipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '800' },
+    tabTextActive: { color: t.neonGreen },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 18,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    docTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '900' },
+    updatedText: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 4, marginBottom: 14 },
+    sectionHeading: { color: t.neonGreen, fontSize: 13, fontWeight: '800', marginTop: 14, marginBottom: 6 },
+    bodyText: { color: t.textSecondary, fontSize: 13, lineHeight: 20 },
+  });
+}
