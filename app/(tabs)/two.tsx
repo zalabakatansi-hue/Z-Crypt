@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeftRight, ShieldCheck, Clock } from 'lucide-react-native';
-import { Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
 import { recordSwapTransaction } from '../../services/transactionsApi';
 import { pushStatusAlert } from '../../services/alertsStorage';
@@ -60,6 +61,9 @@ function toSafeNum(val: unknown, fallback = 0): number {
 
 export default function SwapScreen() {
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [fromSymbol, setFromSymbol] = useState<string>('SOL');
   const [toSymbol, setToSymbol] = useState<string>('USDT');
   const [amount, setAmount] = useState('1');
@@ -276,7 +280,10 @@ export default function SwapScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -315,7 +322,7 @@ export default function SwapScreen() {
             onChangeText={setAmount}
             keyboardType="decimal-pad"
             placeholder="0.00"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
           />
         </View>
 
@@ -327,7 +334,7 @@ export default function SwapScreen() {
                 style={styles.timerPill}
                 onPress={refreshSwapQuote}
               >
-                <Clock size={12} color={Theme.neonCyan} />
+                <Clock size={12} color={theme.neonCyan} />
                 <Text style={styles.timerText}>
                   {loadingQuote
                     ? 'Refreshing...'
@@ -373,7 +380,7 @@ export default function SwapScreen() {
           </View>
 
           <View style={styles.infoRow}>
-            <ShieldCheck size={15} color={Theme.neonGreen} />
+            <ShieldCheck size={15} color={theme.neonGreen} />
             <Text style={styles.infoText}>
               Quidax 15s locked swap quote • Self-custodial passkey signing
             </Text>
@@ -386,10 +393,10 @@ export default function SwapScreen() {
           disabled={submittingSwap}
         >
           {submittingSwap ? (
-            <ActivityIndicator color={Theme.darkTextOnNeon} />
+            <ActivityIndicator color={theme.darkTextOnNeon} />
           ) : (
             <>
-              <ArrowLeftRight size={17} color={Theme.darkTextOnNeon} />
+              <ArrowLeftRight size={17} color={theme.darkTextOnNeon} />
               <Text style={styles.swapBtnText}>
                 Swap {fromToken.symbol} to {toToken.symbol}
               </Text>
@@ -401,109 +408,115 @@ export default function SwapScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerTitle: { color: Theme.textPrimary, fontSize: 22, fontWeight: '900' },
-  subTitle: {
-    color: Theme.textSecondary,
-    fontSize: 12,
-    marginTop: 3,
-    marginBottom: 16,
-  },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  quoteHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  timerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  timerText: { color: Theme.neonCyan, fontSize: 11, fontWeight: '800' },
-  label: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
-  chipTextActive: { color: Theme.neonGreen },
-  amountInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 20,
-    fontWeight: '900',
-  },
-  outputBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 16,
-    backgroundColor: Theme.cardElevated,
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  outputLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '700' },
-  outputVal: {
-    color: Theme.neonCyan,
-    fontSize: 18,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  feeSubText: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 14,
-  },
-  infoText: { color: Theme.textSecondary, fontSize: 12 },
-  swapBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 15,
-    borderRadius: 16,
-  },
-  swapBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const timerBg = isDark ? '#071F29' : '#E0F2FE';
+  const chipActiveBg = isDark ? '#07291E' : '#DCFCE7';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerTitle: { color: t.textPrimary, fontSize: 22, fontWeight: '900' },
+    subTitle: {
+      color: t.textSecondary,
+      fontSize: 12,
+      marginTop: 3,
+      marginBottom: 16,
+    },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    quoteHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    timerPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: timerBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    timerText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
+    label: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 8,
+    },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    chipActive: { backgroundColor: chipActiveBg, borderColor: t.neonGreen },
+    chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
+    chipTextActive: { color: t.neonGreen },
+    amountInput: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 20,
+      fontWeight: '900',
+    },
+    outputBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      marginTop: 16,
+      backgroundColor: t.cardElevated,
+      padding: 14,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    outputLabel: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
+    outputVal: {
+      color: t.neonCyan,
+      fontSize: 18,
+      fontWeight: '900',
+      marginTop: 2,
+    },
+    feeSubText: { color: t.textSecondary, fontSize: 11, marginTop: 3 },
+    infoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 14,
+    },
+    infoText: { color: t.textSecondary, fontSize: 12 },
+    swapBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 15,
+      borderRadius: 16,
+    },
+    swapBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+  });
+}
