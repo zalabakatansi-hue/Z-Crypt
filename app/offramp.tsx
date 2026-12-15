@@ -1,3 +1,4 @@
+// File: app/offramp.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
@@ -16,19 +17,20 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
-import * as MarketApi from '../services/marketApi';
 import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
+import { formatLiveNgnFeeAsUsd, formatUsdPrice } from '../utils/chartMath';
 
 const SELL_COINS = [
-  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0 },
-  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 1.0 },
-  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 92400 },
-  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 185 },
-  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 640 },
+  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL' },
+  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL' },
+  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native' },
+  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet' },
+  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain' },
 ] as const;
 
 const POPULAR_BANKS: { label: string; code: string }[] = [
@@ -42,8 +44,6 @@ const POPULAR_BANKS: { label: string; code: string }[] = [
 
 const BANK_OPTIONS = [...POPULAR_BANKS.map((b) => b.label), 'Other'] as const;
 
-const DEFAULT_NGN_PER_USD = 1620;
-
 export default function OfframpSellScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
@@ -56,6 +56,7 @@ export default function OfframpSellScreen() {
     return SELL_COINS.find((c) => c.symbol === upper)?.symbol || null;
   }, [params?.coin]);
 
+  const initialSnap = marketSync.getSnapshot();
   const [selectedSymbol, setSelectedSymbol] = useState<string>(paramCoin || 'USDT');
   const [amount, setAmount] = useState<string>('0');
   const [selectedBank, setSelectedBank] = useState<string>('GTBank');
@@ -64,15 +65,21 @@ export default function OfframpSellScreen() {
   const [accountNumber, setAccountNumber] = useState<string>('');
   const [accountName, setAccountName] = useState<string>(user?.fullName || '');
   const [resolvingBank, setResolvingBank] = useState<boolean>(false);
-  const [prices, setPrices] = useState<Record<string, number>>({
-    USDT: 1.0,
-    USDC: 1.0,
-    BTC: 92400,
-    SOL: 185,
-    BNB: 640,
-  });
+  const [marketTokens, setMarketTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
+  const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
   const [quidaxBidNgnPerAsset, setQuidaxBidNgnPerAsset] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsubscribe = marketSync.subscribe((snap) => {
+      setMarketTokens(snap.tokens);
+      if (typeof snap.ngnRate === 'number' && Number.isFinite(snap.ngnRate) && snap.ngnRate > 0) {
+        setNgnRate(snap.ngnRate);
+      }
+    });
+    marketSync.syncNow(false).catch(() => {});
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     if (paramCoin) {
@@ -88,68 +95,86 @@ export default function OfframpSellScreen() {
 
   const activeCoin =
     SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0];
-  const unitUsd = Number(prices[activeCoin.symbol] ?? activeCoin.usdPrice ?? 0);
+
+  const unitUsd = useMemo(() => {
+    const found = marketTokens.find(
+      (t) => t.symbol.toUpperCase() === activeCoin.symbol.toUpperCase()
+    );
+    if (found && typeof found.usdPrice === 'number' && Number.isFinite(found.usdPrice) && found.usdPrice > 0) {
+      return found.usdPrice;
+    }
+    if (activeCoin.symbol === 'USDT' || activeCoin.symbol === 'USDC') {
+      const stable = marketTokens.find((t) => t.symbol === 'USDT' || t.symbol === 'USDC');
+      if (stable && typeof stable.usdPrice === 'number' && stable.usdPrice > 0) {
+        return stable.usdPrice;
+      }
+    }
+    return 0;
+  }, [marketTokens, activeCoin.symbol]);
+
   const numericAmount = Math.max(0, parseFloat(amount) || 0);
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
-          const live = await MarketApi.fetchLiveMarketPrices();
-          if (mounted && live) {
-            setPrices((prev) => ({
-              ...prev,
-              BTC: Number(live.btcUsd) > 0 ? Number(live.btcUsd) : prev.BTC,
-              SOL: Number(live.solUsd) > 0 ? Number(live.solUsd) : prev.SOL,
-              BNB: Number(live.bnbUsd) > 0 ? Number(live.bnbUsd) : prev.BNB,
-            }));
-          }
-        }
-      } catch {
-        // Keep fallback prices
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const fallbackBid = unitUsd * DEFAULT_NGN_PER_USD;
-      try {
         const quote = await quidaxApi.getSellQuote(
           numericAmount > 0 ? numericAmount : 1,
           activeCoin.symbol as SupportedAsset
         );
-        if (mounted && quote?.baseRate > 0) {
-          setQuidaxBidNgnPerAsset(quote.baseRate);
-        } else if (mounted) {
-          setQuidaxBidNgnPerAsset(fallbackBid);
+        if (mounted) {
+          setQuidaxBidNgnPerAsset(
+            typeof quote?.baseRate === 'number' && Number.isFinite(quote.baseRate) && quote.baseRate > 0
+              ? quote.baseRate
+              : null
+          );
         }
       } catch {
         if (mounted) {
-          setQuidaxBidNgnPerAsset(fallbackBid);
+          setQuidaxBidNgnPerAsset(null);
         }
       }
     })();
     return () => {
       mounted = false;
     };
-  }, [activeCoin.symbol, unitUsd, numericAmount]);
+  }, [activeCoin.symbol, numericAmount]);
 
-  const effectiveBidBase = quidaxBidNgnPerAsset ?? unitUsd * DEFAULT_NGN_PER_USD;
+  const liveSpotNgnPerAsset = unitUsd > 0 && ngnRate > 0 ? unitUsd * ngnRate : 0;
+  const effectiveBidBase =
+    quidaxBidNgnPerAsset && quidaxBidNgnPerAsset > 0
+      ? quidaxBidNgnPerAsset
+      : liveSpotNgnPerAsset;
 
-  const sellQuote = useMemo(
-    () =>
-      calculateSellQuote(numericAmount, effectiveBidBase, ZCRYPT_FEE_CONFIG),
-    [numericAmount, effectiveBidBase]
+  const hasLivePricing = effectiveBidBase > 0 && ngnRate > 0;
+
+  const sellQuote = useMemo(() => {
+    if (!hasLivePricing || numericAmount <= 0) {
+      return null;
+    }
+    return calculateSellQuote(numericAmount, effectiveBidBase, ZCRYPT_FEE_CONFIG);
+  }, [hasLivePricing, numericAmount, effectiveBidBase]);
+
+  const estimatedUsd = numericAmount > 0 && unitUsd > 0 ? numericAmount * unitUsd : 0;
+  const estimatedNgn =
+    sellQuote && Number.isFinite(sellQuote.netUserReceives) && sellQuote.netUserReceives > 0
+      ? sellQuote.netUserReceives
+      : 0;
+
+  const spreadPctDisplay = (ZCRYPT_FEE_CONFIG.sellSpreadPct * 100).toFixed(1);
+  const formattedSpreadFeeUsd = sellQuote
+    ? formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate, {
+        showPct: ZCRYPT_FEE_CONFIG.sellSpreadPct * 100,
+      })
+    : `— (${spreadPctDisplay}%)`;
+  const formattedPayoutFeeUsd = formatLiveNgnFeeAsUsd(
+    ZCRYPT_FEE_CONFIG.sellFlatPayoutFeeNgn,
+    ngnRate
   );
-
-  const estimatedUsd = numericAmount * unitUsd;
-  const estimatedNgn = sellQuote.netUserReceives;
+  const formattedStatutoryFeeUsd =
+    sellQuote && sellQuote.statutoryChargeNgn > 0
+      ? formatLiveNgnFeeAsUsd(sellQuote.statutoryChargeNgn, ngnRate)
+      : '';
 
   const isOtherBank = selectedBank === 'Other';
   const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
@@ -165,8 +190,10 @@ export default function OfframpSellScreen() {
 
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (typeof (TransactionsApi as { resolveNigerianBankAccount?: unknown })
-        .resolveNigerianBankAccount !== 'function') {
+      if (
+        typeof (TransactionsApi as { resolveNigerianBankAccount?: unknown })
+          .resolveNigerianBankAccount !== 'function'
+      ) {
         return;
       }
       setResolvingBank(true);
@@ -207,6 +234,13 @@ export default function OfframpSellScreen() {
 
     if (numericAmount <= 0) {
       Alert.alert('Enter Amount', `Enter a ${activeCoin.symbol} amount greater than 0 to sell.`);
+      return;
+    }
+    if (!hasLivePricing || !sellQuote || estimatedNgn <= 0) {
+      Alert.alert(
+        'Live Rate Unavailable',
+        'Waiting for live market pricing. Please try again in a moment.'
+      );
       return;
     }
     if (!resolvedBankName) {
@@ -368,28 +402,20 @@ export default function OfframpSellScreen() {
 
           <View style={styles.quoteBox}>
             <Text style={styles.quoteSub}>
-              Net Rate: ~₦
-              {Math.round(sellQuote.userEffectiveRate).toLocaleString('en-NG')}/
-              {activeCoin.symbol} (
-              {(ZCRYPT_FEE_CONFIG.sellSpreadPct * 100).toFixed(1)}% spread • ₦
-              {ZCRYPT_FEE_CONFIG.sellFlatPayoutFeeNgn} payout fee)
+              Spot Price: {unitUsd > 0 ? formatUsdPrice(unitUsd) : '—'} • Spread Fee:{' '}
+              {formattedSpreadFeeUsd} • Payout Fee: {formattedPayoutFeeUsd}
+              {formattedStatutoryFeeUsd ? ` • Stamp Duty: ${formattedStatutoryFeeUsd}` : ''}
             </Text>
             <Text style={styles.ngnOutput}>
-              ₦
-              {estimatedNgn.toLocaleString('en-NG', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
+              {hasLivePricing && estimatedNgn > 0
+                ? `₦${estimatedNgn.toLocaleString('en-NG', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}`
+                : '—'}
             </Text>
             <Text style={styles.quoteSub}>
-              Estimated value: $
-              {estimatedUsd.toLocaleString('en-US', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-              {sellQuote.statutoryChargeNgn > 0
-                ? ` • Includes ₦${sellQuote.statutoryChargeNgn} stamp duty`
-                : ''}
+              Estimated value: {estimatedUsd > 0 ? formatUsdPrice(estimatedUsd) : '—'}
             </Text>
           </View>
         </View>
@@ -464,9 +490,9 @@ export default function OfframpSellScreen() {
         </View>
 
         <TouchableOpacity
-          style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
+          style={[styles.submitBtn, (submitting || !hasLivePricing) && { opacity: 0.7 }]}
           onPress={handleSubmitSell}
-          disabled={submitting}
+          disabled={submitting || !hasLivePricing}
         >
           {submitting ? (
             <CheckCircle2 size={18} color={theme.darkTextOnNeon} />
@@ -474,7 +500,11 @@ export default function OfframpSellScreen() {
             <Landmark size={18} color={theme.darkTextOnNeon} />
           )}
           <Text style={styles.submitBtnText}>
-            {submitting ? 'Releasing NGN Payout...' : `Sell ${activeCoin.symbol} for NGN`}
+            {submitting
+              ? 'Releasing NGN Payout...'
+              : hasLivePricing
+              ? `Sell ${activeCoin.symbol} for NGN`
+              : 'Waiting for Live Price...'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
