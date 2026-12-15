@@ -64,6 +64,58 @@ export function formatQuoteValue(val: number, currency: QuoteCurrency): string {
   return currency === 'NGN' ? formatNgnPrice(val) : formatUsdPrice(val);
 }
 
+export function formatUsdFeeAmount(
+  usdFee: number,
+  options?: { showApprox?: boolean; showPct?: number }
+): string {
+  const prefix = options?.showApprox === false ? '' : '≈ ';
+  const pctSuffix =
+    typeof options?.showPct === 'number' && Number.isFinite(options.showPct)
+      ? ` (${options.showPct.toFixed(1)}%)`
+      : '';
+
+  if (!Number.isFinite(usdFee) || usdFee <= 0) {
+    return `—${pctSuffix}`;
+  }
+
+  const formattedUsd =
+    usdFee < 0.01 ? `$${usdFee.toFixed(4)}` : `$${usdFee.toFixed(2)}`;
+
+  return `${prefix}${formattedUsd}${pctSuffix}`;
+}
+
+export function formatLiveNgnFeeAsUsd(
+  ngnFee: number,
+  ngnRate: number,
+  options?: { showApprox?: boolean; showPct?: number }
+): string {
+  if (
+    !Number.isFinite(ngnFee) ||
+    ngnFee <= 0 ||
+    !Number.isFinite(ngnRate) ||
+    ngnRate <= 0
+  ) {
+    return formatUsdFeeAmount(0, options);
+  }
+  return formatUsdFeeAmount(ngnFee / ngnRate, options);
+}
+
+export function formatLiveTokenFeeAsUsd(
+  tokenFee: number,
+  tokenUsdPrice: number,
+  options?: { showApprox?: boolean; showPct?: number }
+): string {
+  if (
+    !Number.isFinite(tokenFee) ||
+    tokenFee <= 0 ||
+    !Number.isFinite(tokenUsdPrice) ||
+    tokenUsdPrice <= 0
+  ) {
+    return formatUsdFeeAmount(0, options);
+  }
+  return formatUsdFeeAmount(tokenFee * tokenUsdPrice, options);
+}
+
 export function formatChartVolume(vol?: number): string {
   if (!vol || vol <= 0) return '—';
   if (vol >= 1_000_000_000) return `${(vol / 1_000_000_000).toFixed(2)}B`;
