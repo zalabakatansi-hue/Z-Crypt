@@ -161,17 +161,11 @@ export default function OfframpSellScreen() {
       ? sellQuote.netUserReceives
       : 0;
 
-  const formattedFeeUsd = sellQuote
-    ? formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate).replace(/\s*\([^)]*%\)/, '')
-    : '—';
-  const formattedPayoutFeeUsd = formatLiveNgnFeeAsUsd(
-    ZCRYPT_FEE_CONFIG.sellFlatPayoutFeeNgn,
-    ngnRate
-  ).replace(/\s*\([^)]*%\)/, '');
-  const formattedStatutoryFeeUsd =
-    sellQuote && sellQuote.statutoryChargeNgn > 0
-      ? formatLiveNgnFeeAsUsd(sellQuote.statutoryChargeNgn, ngnRate).replace(/\s*\([^)]*%\)/, '')
-      : '';
+  const formattedFeeUsd = useMemo(() => {
+    if (!sellQuote) return '—';
+    const raw = formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate);
+    return raw.replace(/\s*\([^)]*%\)/, '');
+  }, [sellQuote, ngnRate]);
 
   const isOtherBank = selectedBank === 'Other';
   const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
@@ -396,6 +390,10 @@ export default function OfframpSellScreen() {
             placeholder="0.00"
             placeholderTextColor={theme.textSecondary}
           />
+
+          <View style={styles.quoteBox}>
+            <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
+          </View>
         </View>
 
         <View style={styles.card}>
@@ -554,18 +552,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
-    },
-    feeSectionTitle: {
-      color: t.textSecondary,
-      fontSize: 10,
-      fontWeight: '800',
-      letterSpacing: 0.8,
-      marginBottom: 6,
-    },
-    feeRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 10,
     },
     feeItemText: {
       color: t.textPrimary,
