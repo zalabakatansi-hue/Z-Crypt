@@ -172,6 +172,7 @@ function RootNavigator() {
 
       <Stack.Protected guard={isAuthenticated}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="chart/[symbol]" />
         <Stack.Screen name="buy" />
         <Stack.Screen name="offramp" />
         <Stack.Screen name="receive" />
