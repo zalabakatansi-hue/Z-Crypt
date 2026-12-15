@@ -52,6 +52,11 @@ import { useAuth } from '../../services/authContext';
 type ChartMode = 'candles' | 'line';
 type QuoteCurrency = 'USD' | 'NGN';
 
+interface PendingChartReturn {
+  symbol: SyncedMarketToken['symbol'];
+  landscape: boolean;
+}
+
 const TIMEFRAMES: TimeframeKey[] = [
   '1m',
   '5m',
@@ -160,6 +165,7 @@ export default function MarketsScreen() {
   const [chartWidth, setChartWidth] = useState<number>(320);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
+  const pendingReturnRef = useRef<PendingChartReturn | null>(null);
   const scrubIndexRef = useRef<number | null>(null);
   useEffect(() => {
     scrubIndexRef.current = scrubIndex;
@@ -248,6 +254,7 @@ export default function MarketsScreen() {
   }, []);
 
   const closeChartModal = useCallback(() => {
+    pendingReturnRef.current = null;
     setScrubIndex(null);
     setZoomLevel(1);
     setPanOffset(0);
@@ -257,10 +264,38 @@ export default function MarketsScreen() {
     setSelectedSymbol(null);
   }, []);
 
+  const navigateFromChart = useCallback(
+    (target: Parameters<typeof router.push>[0]) => {
+      if (!selectedToken) {
+        router.push(target);
+        return;
+      }
+      const sym = selectedToken.symbol;
+      const keepLandscape = isLandscapeFull;
+      pendingReturnRef.current = { symbol: sym, landscape: keepLandscape };
+      setSelectedSymbol(null);
+      if (keepLandscape) {
+        lockDeviceOrientation('portrait').catch(() => {});
+      }
+      requestAnimationFrame(() => {
+        router.push(target);
+      });
+    },
+    [selectedToken, isLandscapeFull, router]
+  );
+
   useFocusEffect(
     useCallback(() => {
       marketSync.syncNow(false).catch(() => {});
-      if (selectedSymbol && isLandscapeFull) {
+      if (pendingReturnRef.current) {
+        const { symbol, landscape } = pendingReturnRef.current;
+        pendingReturnRef.current = null;
+        setSelectedSymbol(symbol);
+        if (landscape) {
+          setIsLandscapeFull(true);
+          lockDeviceOrientation('landscape').catch(() => {});
+        }
+      } else if (selectedSymbol && isLandscapeFull) {
         lockDeviceOrientation('landscape').catch(() => {});
       }
     }, [selectedSymbol, isLandscapeFull])
@@ -378,6 +413,7 @@ export default function MarketsScreen() {
   }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles]);
 
   const handleOpenToken = (token: SyncedMarketToken) => {
+    pendingReturnRef.current = null;
     setScrubIndex(null);
     setZoomLevel(1);
     setPanOffset(0);
@@ -1643,33 +1679,31 @@ export default function MarketsScreen() {
                 <View style={styles.fsFooter}>
                   <TouchableOpacity
                     style={styles.buyBtn}
-                    onPress={() => {
-                      router.push({
+                    onPress={() =>
+                      navigateFromChart({
                         pathname: '/buy',
                         params: { coin: selectedToken.symbol },
-                      });
-                    }}
+                      })
+                    }
                   >
                     <Text style={styles.buyBtnText}>Buy {selectedToken.symbol}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.sellBtn}
-                    onPress={() => {
-                      router.push({
+                    onPress={() =>
+                      navigateFromChart({
                         pathname: '/offramp',
                         params: { coin: selectedToken.symbol },
-                      });
-                    }}
+                      })
+                    }
                   >
                     <Text style={styles.sellBtnText}>Sell {selectedToken.symbol}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.swapBtn}
-                    onPress={() => {
-                      router.push('/(tabs)/two');
-                    }}
+                    onPress={() => navigateFromChart('/(tabs)/two')}
                   >
                     <ArrowLeftRight size={15} color={effectiveTheme.textPrimary} />
                   </TouchableOpacity>
