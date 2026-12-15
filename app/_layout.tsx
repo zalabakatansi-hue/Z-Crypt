@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Appearance, useColorScheme } from 'react-native';
+import { Appearance, AppState, useColorScheme } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -32,10 +32,52 @@ export function useAppTheme() {
   return useContext(ThemeContext);
 }
 
+function getLiveSystemScheme(hookScheme: 'light' | 'dark' | null | undefined): 'light' | 'dark' {
+  const nativeScheme = Appearance.getColorScheme();
+  if (nativeScheme === 'light' || nativeScheme === 'dark') {
+    return nativeScheme;
+  }
+  return hookScheme === 'light' ? 'light' : 'dark';
+}
+
 function AppThemeProvider({ children }: { children: React.ReactNode }) {
-  const systemScheme = useColorScheme();
+  const hookScheme = useColorScheme();
+  const [systemScheme, setSystemScheme] = useState<'light' | 'dark'>(() =>
+    getLiveSystemScheme(hookScheme)
+  );
   const [userOverride, setUserOverride] = useState<ThemeChoice | null>(null);
   const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setSystemScheme(getLiveSystemScheme(hookScheme));
+  }, [hookScheme]);
+
+  useEffect(() => {
+    const syncSystemScheme = () => {
+      setSystemScheme(getLiveSystemScheme(hookScheme));
+    };
+
+    syncSystemScheme();
+
+    const appearanceSub = Appearance.addChangeListener(({ colorScheme }) => {
+      if (colorScheme === 'light' || colorScheme === 'dark') {
+        setSystemScheme(colorScheme);
+      } else {
+        syncSystemScheme();
+      }
+    });
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncSystemScheme();
+      }
+    });
+
+    return () => {
+      appearanceSub.remove();
+      appStateSub.remove();
+    };
+  }, [hookScheme]);
 
   useEffect(() => {
     let active = true;
@@ -46,7 +88,6 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
           setUserOverride(saved);
         } else {
           setUserOverride(null);
-          Appearance.setColorScheme(null);
         }
       })
       .catch(() => {
@@ -70,12 +111,11 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const clearThemeOverride = useCallback(() => {
     setUserOverride(null);
+    setSystemScheme(getLiveSystemScheme(hookScheme));
     SecureStore.deleteItemAsync(THEME_OVERRIDE_KEY).catch(() => {});
-    Appearance.setColorScheme(null);
-  }, []);
+  }, [hookScheme]);
 
-  const effectiveScheme: 'light' | 'dark' =
-    userOverride ?? (systemScheme === 'light' ? 'light' : 'dark');
+  const effectiveScheme: 'light' | 'dark' = userOverride ?? systemScheme;
 
   const value = useMemo(
     () => ({
@@ -96,58 +136,5 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
       />
       {children}
     </ThemeContext.Provider>
-  );
-}
-
-SplashScreen.preventAutoHideAsync().catch(() => {});
-
-function RootNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
-  const { theme } = useAppTheme();
-
-  useEffect(() => {
-    if (!isLoading) {
-      SplashScreen.hideAsync().catch(() => {});
-    }
-  }, [isLoading]);
-
-  if (isLoading) {
-    return null;
-  }
-
-  return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: theme.bg },
-      }}
-    >
-      <Stack.Protected guard={!isAuthenticated}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-
-      <Stack.Protected guard={isAuthenticated}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="buy" />
-        <Stack.Screen name="offramp" />
-        <Stack.Screen name="receive" />
-        <Stack.Screen name="send" />
-        <Stack.Screen name="kyc" />
-        <Stack.Screen name="transactions" />
-        <Stack.Screen name="legal" />
-      </Stack.Protected>
-    </Stack>
-  );
-}
-
-export default function RootLayout() {
-  return (
-    <AppThemeProvider>
-      <AuthProvider>
-        <SafeAreaProvider>
-          <RootNavigator />
-        </SafeAreaProvider>
-      </AuthProvider>
-    </AppThemeProvider>
   );
 }
