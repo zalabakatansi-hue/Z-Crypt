@@ -1,13 +1,49 @@
-export const Theme = {
-  bg: '#0D1117',
-  card: '#131922',
-  cardElevated: '#1A222E',
-  border: '#232F3E',
-  neonGreen: '#00F59B',
-  neonCyan: '#00D8FF',
-  darkTextOnNeon: '#061014',
-  textPrimary: '#F0F6FC',
-  textSecondary: '#8B949E',
-  green: '#00F59B',
-  red: '#FF4D6D',
+export type ThemeMode = 'auto' | 'light' | 'dark';
+
+export interface AppTheme {
+  bg: string;
+  bgCard: string;
+  bgCardElevated: string;
+  text: string;
+  textSecondary: string;
+  textMuted: string;
+  border: string;
+  borderStrong: string;
+  emerald: string;
+  bright: string;
+  cyan: string;
+  onAccent: string;
+}
+
+export const DARK_THEME: AppTheme = {
+  bg: '#060A12',
+  bgCard: '#0B111A',
+  bgCardElevated: '#121C29',
+  text: '#F8FAFC',
+  textSecondary: '#CBD5E1',
+  textMuted: '#94A3B8',
+  border: 'rgba(255, 255, 255, 0.13)',
+  borderStrong: 'rgba(255, 255, 255, 0.24)',
+  emerald: '#10B981',
+  bright: '#34F59B',
+  cyan: '#22D3EE',
+  onAccent: '#03150E',
 };
+
+export const LIGHT_THEME: AppTheme = {
+  bg: '#EBF3EF',
+  bgCard: '#FFFFFF',
+  bgCardElevated: '#F2F9F5',
+  text: '#09111B',
+  textSecondary: '#243244',
+  textMuted: '#4B5B70',
+  border: 'rgba(15, 23, 42, 0.12)',
+  borderStrong: 'rgba(15, 23, 42, 0.22)',
+  emerald: '#059669',
+  bright: '#10B981',
+  cyan: '#0284C7',
+  onAccent: '#03150E',
+};
+
+// Default export preserved for any screen not yet migrated to useAppTheme()
+export const Theme = DARK_THEME;
