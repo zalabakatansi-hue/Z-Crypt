@@ -27,6 +27,7 @@ import {
 import { quidaxApi } from '../../services/quidaxApi';
 import { marketSync, SyncedMarketToken } from '../../services/marketSync';
 import { useAuth } from '../../services/authContext';
+import { formatLiveTokenFeeAsUsd } from '../../utils/chartMath';
 
 interface SwapTokenItem {
   symbol: string;
@@ -113,10 +114,7 @@ export default function SwapScreen() {
   );
 
   const liveUsdMap = useMemo(() => {
-    const map: Record<string, number> = {
-      USDT: 1,
-      USDC: 1,
-    };
+    const map: Record<string, number> = {};
     for (const t of marketTokens) {
       if (typeof t.usdPrice === 'number' && Number.isFinite(t.usdPrice) && t.usdPrice > 0) {
         map[t.symbol.toUpperCase()] = t.usdPrice;
@@ -255,7 +253,12 @@ export default function SwapScreen() {
   const hasLivePrice = Boolean(activeQuote && activeQuote.netToAmount > 0);
   const estimatedOut = toSafeNum(activeQuote?.netToAmount, 0);
   const safeFeeOut = toSafeNum(activeQuote?.swapFeeToAmount, 0);
-  const feePctDisplay = (toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008) * 100).toFixed(1);
+  const feePctNumber = toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008) * 100;
+  const feePctDisplay = feePctNumber.toFixed(1);
+  const toTokenUsdPrice = liveUsdMap[toToken.symbol] ?? 0;
+  const formattedSwapFeeUsd = formatLiveTokenFeeAsUsd(safeFeeOut, toTokenUsdPrice, {
+    showPct: feePctNumber,
+  });
 
   const handleSwap = async () => {
     if (numericAmount <= 0) {
@@ -309,14 +312,14 @@ export default function SwapScreen() {
 
       await pushStatusAlert(
         `Swapped ${fromToken.symbol} → ${toToken.symbol}`,
-        `Net output: ${roundedNet.toFixed(4)} ${toToken.symbol} (${feePctDisplay}% swap fee)`
+        `Net output: ${roundedNet.toFixed(4)} ${toToken.symbol} • Fee: ${formattedSwapFeeUsd}`
       );
 
       Alert.alert(
         'Swap Submitted',
         `Swapped ${numericAmount} ${fromToken.symbol} for ~${roundedNet.toFixed(
           4
-        )} ${toToken.symbol} (after ${feePctDisplay}% swap fee).`
+        )} ${toToken.symbol} (Swap Fee: ${formattedSwapFeeUsd}).`
       );
     } catch (err: any) {
       const msg =
@@ -424,8 +427,7 @@ export default function SwapScreen() {
                     {estimatedOut.toFixed(4)} {toToken.symbol}
                   </Text>
                   <Text style={styles.feeSubText}>
-                    Swap Fee ({feePctDisplay}%): ~
-                    {safeFeeOut.toFixed(4)} {toToken.symbol} • Live market rate
+                    Swap Fee: {formattedSwapFeeUsd} • Live market rate
                   </Text>
                 </>
               ) : (
