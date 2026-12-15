@@ -1,3 +1,4 @@
+// File: app/_layout.tsx
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Appearance, AppState, useColorScheme } from 'react-native';
 import { Stack } from 'expo-router';
@@ -119,17 +120,6 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const effectiveScheme: 'light' | 'dark' = userOverride ?? systemScheme;
-
-  useEffect(() => {
-    console.log('[AppThemeProvider]', {
-      hookScheme,
-      nativeScheme: Appearance.getColorScheme(),
-      systemScheme,
-      userOverride,
-      effectiveScheme,
-      hydrated,
-    });
-  }, [hookScheme, systemScheme, userOverride, effectiveScheme, hydrated]);
 
   const value = useMemo(
     () => ({
