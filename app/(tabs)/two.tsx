@@ -254,7 +254,6 @@ export default function SwapScreen() {
   const estimatedOut = toSafeNum(activeQuote?.netToAmount, 0);
   const safeFeeOut = toSafeNum(activeQuote?.swapFeeToAmount, 0);
   const feePctNumber = toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008) * 100;
-  const feePctDisplay = feePctNumber.toFixed(1);
   const toTokenUsdPrice = liveUsdMap[toToken.symbol] ?? 0;
   const formattedSwapFeeUsd = formatLiveTokenFeeAsUsd(safeFeeOut, toTokenUsdPrice, {
     showPct: feePctNumber,
@@ -319,7 +318,7 @@ export default function SwapScreen() {
         'Swap Submitted',
         `Swapped ${numericAmount} ${fromToken.symbol} for ~${roundedNet.toFixed(
           4
-        )} ${toToken.symbol} (Swap Fee: ${formattedSwapFeeUsd}).`
+        )} ${toToken.symbol} (Fee: ${formattedSwapFeeUsd}).`
       );
     } catch (err: any) {
       const msg =
@@ -416,33 +415,10 @@ export default function SwapScreen() {
           </View>
 
           <View style={styles.outputBox}>
-            <CoinIcon symbol={toToken.symbol} size={28} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.outputLabel}>
-                Estimated Receive ({toToken.name})
-              </Text>
-              {hasLivePrice ? (
-                <>
-                  <Text style={styles.outputVal}>
-                    {estimatedOut.toFixed(4)} {toToken.symbol}
-                  </Text>
-                  <Text style={styles.feeSubText}>
-                    Swap Fee: {formattedSwapFeeUsd} • Live market rate
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Text style={styles.outputVal}>
-                    {loadingQuote ? 'Fetching live price...' : 'Live price unavailable'}
-                  </Text>
-                  <Text style={styles.feeSubText}>
-                    {loadingQuote
-                      ? 'Syncing live market feed'
-                      : 'Tap Quote lock badge to retry live feed'}
-                  </Text>
-                </>
-              )}
-            </View>
+            <Text style={styles.feeSectionTitle}>FEES</Text>
+            <Text style={styles.feeItemText}>
+              Fee: {hasLivePrice ? formattedSwapFeeUsd : '—'}
+            </Text>
           </View>
 
           <View style={styles.infoRow}>
@@ -552,9 +528,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       fontWeight: '900',
     },
     outputBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
       marginTop: 16,
       backgroundColor: t.cardElevated,
       padding: 14,
@@ -562,14 +535,18 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderWidth: 1,
       borderColor: t.border,
     },
-    outputLabel: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
-    outputVal: {
-      color: t.neonCyan,
-      fontSize: 18,
-      fontWeight: '900',
-      marginTop: 2,
+    feeSectionTitle: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginBottom: 6,
     },
-    feeSubText: { color: t.textSecondary, fontSize: 11, marginTop: 3 },
+    feeItemText: {
+      color: t.textPrimary,
+      fontSize: 12,
+      fontWeight: '700',
+    },
     infoRow: {
       flexDirection: 'row',
       alignItems: 'center',
