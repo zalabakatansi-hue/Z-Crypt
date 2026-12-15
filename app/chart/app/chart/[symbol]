@@ -1,26 +1,14 @@
 // File: app/chart/[symbol].tsx
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
-  LayoutChangeEvent,
-  PanResponder,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, {
-  Defs,
-  Line,
-  LinearGradient,
-  Path,
-  Rect,
-  Stop,
-  Circle,
-} from 'react-native-svg';
 import {
   X,
   ArrowLeftRight,
@@ -30,10 +18,17 @@ import {
   ZoomOut,
 } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
+import {
+  ChartMode,
+  DARK_CHART_FALLBACK,
+  LIGHT_CHART_FALLBACK,
+  QuoteCurrency,
+  TIMEFRAMES,
+} from '../../constants/chartTheme';
 import { CoinIcon } from '../../components/CoinIcon';
+import { PairChartCanvas } from '../../components/PairChartCanvas';
 import {
   CandlePoint,
   computeSimpleMovingAverage,
@@ -42,74 +37,14 @@ import {
   TimeframeKey,
 } from '../../services/marketSync';
 import { useAuth } from '../../services/authContext';
-
-type ChartMode = 'candles' | 'line';
-type QuoteCurrency = 'USD' | 'NGN';
-
-const TIMEFRAMES: TimeframeKey[] = [
-  '1m',
-  '5m',
-  '15m',
-  '30m',
-  '1H',
-  '1D',
-  '7D',
-  '1M',
-  '1Y',
-];
-
-const DARK_FALLBACK: AppTheme = {
-  bg: '#060B13',
-  card: '#0D1522',
-  cardElevated: '#142033',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  border: '#1E293B',
-  neonGreen: '#00E676',
-  neonCyan: '#22D3EE',
-  darkTextOnNeon: '#04120B',
-  danger: '#FF5C7A',
-} as AppTheme;
-
-const LIGHT_FALLBACK: AppTheme = {
-  bg: '#F8FAFC',
-  card: '#FFFFFF',
-  cardElevated: '#F1F5F9',
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  border: '#E2E8F0',
-  neonGreen: '#059669',
-  neonCyan: '#0284C7',
-  darkTextOnNeon: '#FFFFFF',
-  danger: '#E11D48',
-} as AppTheme;
-
-function buildPolyline(
-  values: (number | null)[],
-  stepX: number,
-  toY: (price: number) => number
-): string {
-  const parts: string[] = [];
-  values.forEach((val, idx) => {
-    if (val === null || !Number.isFinite(val)) return;
-    const x = idx * stepX + stepX / 2;
-    const y = toY(val);
-    parts.push(`${parts.length === 0 ? 'M' : 'L'} ${x.toFixed(1)},${y.toFixed(1)}`);
-  });
-  return parts.join(' ');
-}
-
-async function lockDeviceOrientation(mode: 'landscape' | 'portrait'): Promise<void> {
-  try {
-    if (mode === 'landscape') {
-      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
-    } else {
-      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP);
-    }
-  } catch {
-    // Fallback if native orientation lock isn't available in current runtime
-  }
-}
+import {
+  formatChartTimestamp,
+  formatChartVolume,
+  formatNgnPrice,
+  formatQuoteValue,
+  formatUsdPrice,
+  lockDeviceOrientation,
+} from '../../utils/chartMath';
 
 export default function PairChartScreen() {
   const router = useRouter();
@@ -119,14 +54,9 @@ export default function PairChartScreen() {
   const { width: winW, height: winH } = useWindowDimensions();
 
   const effectiveTheme: AppTheme = useMemo(() => {
-    const base = activeScheme === 'dark' ? DARK_FALLBACK : LIGHT_FALLBACK;
+    const base = activeScheme === 'dark' ? DARK_CHART_FALLBACK : LIGHT_CHART_FALLBACK;
     return { ...base, ...appTheme };
   }, [activeScheme, appTheme]);
-
-  const gridLineColor =
-    activeScheme === 'dark'
-      ? 'rgba(148, 163, 184, 0.14)'
-      : 'rgba(15, 23, 42, 0.09)';
 
   const styles = useMemo(
     () => createStyles(effectiveTheme, activeScheme),
@@ -146,25 +76,11 @@ export default function PairChartScreen() {
   const [candleSource, setCandleSource] = useState<string | null>(null);
   const [chartLoading, setChartLoading] = useState<boolean>(true);
   const [chartError, setChartError] = useState<string | null>(null);
-  const [chartWidth, setChartWidth] = useState<number>(320);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
-
-  const scrubIndexRef = useRef<number | null>(null);
-  useEffect(() => {
-    scrubIndexRef.current = scrubIndex;
-  }, [scrubIndex]);
-
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<number>(0);
 
-  const pinchStartDistance = useRef<number | null>(null);
-  const pinchStartZoom = useRef<number>(1);
-  const panStartPageX = useRef<number | null>(null);
-  const panStartOffset = useRef<number>(0);
-  const didDragMove = useRef<boolean>(false);
-
   const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
-
   const targetSymbol = (params.symbol || 'BTC').toUpperCase() as SyncedMarketToken['symbol'];
 
   const selectedToken = useMemo(() => {
@@ -216,7 +132,6 @@ export default function PairChartScreen() {
 
   const exitLandscape = useCallback(() => {
     setIsLandscapeFull(false);
-    pinchStartDistance.current = null;
     lockDeviceOrientation('portrait').catch(() => {});
   }, []);
 
@@ -368,307 +283,11 @@ export default function PairChartScreen() {
     };
   }, [candles, maxPanOffset, panOffset, desiredVisibleCount, fullMa7, fullMa14, fullMa28]);
 
-  const formatUsd = (val: number) => {
-    if (!Number.isFinite(val) || val <= 0) return '—';
-    if (val >= 100) {
-      return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-    if (val >= 1) {
-      return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
-    }
-    return `$${val.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
-  };
-
-  const formatNgn = (val: number) => {
-    if (!Number.isFinite(val) || val <= 0) return '—';
-    return `₦${val.toLocaleString('en-NG', {
-      minimumFractionDigits: val < 100 ? 2 : 0,
-      maximumFractionDigits: val < 100 ? 2 : 0,
-    })}`;
-  };
-
-  const formatQuotePrice = (val: number) =>
-    quoteCurrency === 'NGN' ? formatNgn(val) : formatUsd(val);
-
-  const formatVolume = (vol?: number) => {
-    if (!vol || vol <= 0) return '—';
-    if (vol >= 1_000_000_000) return `${(vol / 1_000_000_000).toFixed(2)}B`;
-    if (vol >= 1_000_000) return `${(vol / 1_000_000).toFixed(2)}M`;
-    if (vol >= 1_000) return `${(vol / 1_000).toFixed(1)}K`;
-    return vol.toFixed(2);
-  };
-
-  const formatTimestamp = (ts?: number) => {
-    if (!ts) return '';
-    const d = new Date(ts);
-    if (Number.isNaN(d.getTime())) return '';
-    if (['1m', '5m', '15m', '30m', '1H', '1D'].includes(timeframe)) {
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }
-    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-  };
-
-  const mainHeight = isLandscapeFull ? Math.max(210, Math.min(winW, winH) - 112) : 200;
-  const volHeight = isLandscapeFull ? 54 : 82;
-  const totalChartHeight = mainHeight + volHeight;
-  const padTop = 10;
-  const usableMainH = mainHeight - padTop - 10;
-
-  const {
-    minPrice,
-    maxPrice,
-    q1Price,
-    q2Price,
-    q3Price,
-    stepX,
-    maxVol,
-    totalWindowVol,
-    avgVol,
-    bullVolPct,
-    bearVolPct,
-  } = useMemo(() => {
-    if (!visibleCandles.length) {
-      return {
-        minPrice: 0,
-        maxPrice: 1,
-        q1Price: 0.75,
-        q2Price: 0.5,
-        q3Price: 0.25,
-        stepX: 1,
-        maxVol: 1,
-        totalWindowVol: 0,
-        avgVol: 0,
-        bullVolPct: 50,
-        bearVolPct: 50,
-      };
-    }
-
-    let lo = Infinity;
-    let hi = -Infinity;
-    let peakVol = 0;
-    let sumVol = 0;
-    let bullVol = 0;
-    let bearVol = 0;
-    let volBarsCount = 0;
-
-    for (const c of visibleCandles) {
-      if (chartMode === 'line') {
-        lo = Math.min(lo, c.close);
-        hi = Math.max(hi, c.close);
-      } else {
-        lo = Math.min(lo, c.low);
-        hi = Math.max(hi, c.high);
-      }
-      if (typeof c.volume === 'number' && c.volume > 0) {
-        sumVol += c.volume;
-        volBarsCount += 1;
-        if (c.volume > peakVol) {
-          peakVol = c.volume;
-        }
-        if (c.close >= c.open) {
-          bullVol += c.volume;
-        } else {
-          bearVol += c.volume;
-        }
-      }
-    }
-
-    if (lo === hi) {
-      lo *= 0.99;
-      hi *= 1.01;
-    }
-
-    const pad = (hi - lo) * 0.04;
-    const pLo = Math.max(0, lo - pad);
-    const pHi = hi + pad;
-    const span = pHi - pLo;
-    const totalSideVol = bullVol + bearVol;
-    const computedBullPct =
-      totalSideVol > 0 ? Math.round((bullVol / totalSideVol) * 100) : 50;
-    const computedBearPct = totalSideVol > 0 ? 100 - computedBullPct : 50;
-
-    return {
-      minPrice: pLo,
-      maxPrice: pHi,
-      q1Price: pLo + span * 0.75,
-      q2Price: pLo + span * 0.5,
-      q3Price: pLo + span * 0.25,
-      stepX: chartWidth / Math.max(1, visibleCandles.length),
-      maxVol: peakVol > 0 ? peakVol : 1,
-      totalWindowVol: sumVol,
-      avgVol: volBarsCount > 0 ? sumVol / volBarsCount : 0,
-      bullVolPct: computedBullPct,
-      bearVolPct: computedBearPct,
-    };
-  }, [visibleCandles, chartMode, chartWidth]);
-
-  const verticalGridIndices = useMemo(() => {
-    if (visibleCandles.length < 4) return [];
-    const divisions = 5;
-    const indices: number[] = [];
-    for (let i = 1; i < divisions; i++) {
-      const idx = Math.floor((visibleCandles.length * i) / divisions);
-      if (idx > 0 && idx < visibleCandles.length - 1) {
-        indices.push(idx);
-      }
-    }
-    return indices;
-  }, [visibleCandles.length]);
-
-  const toY = (price: number) => {
-    const ratio = (price - minPrice) / (maxPrice - minPrice || 1);
-    return padTop + (1 - ratio) * usableMainH;
-  };
-
-  const updateScrubFromX = useCallback(
-    (xPos: number) => {
-      if (!visibleCandles.length || stepX <= 0) return;
-      const clamped = Math.max(0, Math.min(chartWidth - 1, xPos));
-      const idx = Math.min(
-        visibleCandles.length - 1,
-        Math.max(0, Math.floor(clamped / stepX))
-      );
-      setScrubIndex((prev) => (prev === idx ? prev : idx));
-    },
-    [visibleCandles.length, stepX, chartWidth]
-  );
-
-  const getTouchDistance = (touches: any[]) => {
-    if (!touches || touches.length < 2) return null;
-    const t0 = touches[0];
-    const t1 = touches[1];
-    const x0 = typeof t0.pageX === 'number' ? t0.pageX : t0.locationX ?? 0;
-    const y0 = typeof t0.pageY === 'number' ? t0.pageY : t0.locationY ?? 0;
-    const x1 = typeof t1.pageX === 'number' ? t1.pageX : t1.locationX ?? 0;
-    const y1 = typeof t1.pageY === 'number' ? t1.pageY : t1.locationY ?? 0;
-    return Math.hypot(x0 - x1, y0 - y1);
-  };
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: (evt) => {
-          const touches = evt.nativeEvent.touches;
-          if (touches && touches.length >= 2) {
-            pinchStartDistance.current = getTouchDistance(touches);
-            pinchStartZoom.current = zoomLevel;
-            panStartPageX.current = null;
-            didDragMove.current = true;
-            setScrubIndex(null);
-            return;
-          }
-          pinchStartDistance.current = null;
-          panStartPageX.current = evt.nativeEvent.pageX;
-          panStartOffset.current = panOffset;
-          didDragMove.current = false;
-          updateScrubFromX(evt.nativeEvent.locationX);
-        },
-        onPanResponderMove: (evt) => {
-          const touches = evt.nativeEvent.touches;
-          if (touches && touches.length >= 2) {
-            const dist = getTouchDistance(touches);
-            if (dist && pinchStartDistance.current && pinchStartDistance.current > 10) {
-              const scale = dist / pinchStartDistance.current;
-              const nextZoom = Math.max(
-                1,
-                Math.min(5, Number((pinchStartZoom.current * scale).toFixed(2)))
-              );
-              setZoomLevel(nextZoom);
-              if (nextZoom <= 1.02) setPanOffset(0);
-              setScrubIndex(null);
-            }
-            return;
-          }
-
-          const currentPageX = evt.nativeEvent.pageX;
-          const deltaPageX =
-            panStartPageX.current !== null ? currentPageX - panStartPageX.current : 0;
-
-          if (Math.abs(deltaPageX) > 4) {
-            didDragMove.current = true;
-          }
-
-          if (zoomLevel > 1 && panStartPageX.current !== null && stepX > 0 && Math.abs(deltaPageX) > 5) {
-            setScrubIndex(null);
-            const deltaBars = Math.round(deltaPageX / stepX);
-            const nextOffset = Math.min(
-              maxPanOffset,
-              Math.max(0, panStartOffset.current + deltaBars)
-            );
-            setPanOffset(nextOffset);
-          } else {
-            updateScrubFromX(evt.nativeEvent.locationX);
-          }
-        },
-        onPanResponderRelease: (evt) => {
-          if (!didDragMove.current && pinchStartDistance.current === null) {
-            const clamped = Math.max(0, Math.min(chartWidth - 1, evt.nativeEvent.locationX));
-            const tappedIdx =
-              visibleCandles.length > 0 && stepX > 0
-                ? Math.min(
-                    visibleCandles.length - 1,
-                    Math.max(0, Math.floor(clamped / stepX))
-                  )
-                : null;
-            if (tappedIdx !== null && scrubIndexRef.current === tappedIdx) {
-              setScrubIndex(null);
-            } else if (tappedIdx !== null) {
-              setScrubIndex(tappedIdx);
-            }
-          }
-          pinchStartDistance.current = null;
-          panStartPageX.current = null;
-          didDragMove.current = false;
-        },
-        onPanResponderTerminate: () => {
-          pinchStartDistance.current = null;
-          panStartPageX.current = null;
-          didDragMove.current = false;
-        },
-        onPanResponderTerminationRequest: () => false,
-      }),
-    [
-      visibleCandles.length,
-      stepX,
-      chartWidth,
-      zoomLevel,
-      panOffset,
-      maxPanOffset,
-      updateScrubFromX,
-    ]
-  );
-
   const activeIndex =
     scrubIndex !== null && visibleCandles[scrubIndex]
       ? scrubIndex
       : visibleCandles.length - 1;
   const activeCandle = activeIndex >= 0 ? visibleCandles[activeIndex] : null;
-  const latestCandle =
-    visibleCandles.length > 0 ? visibleCandles[visibleCandles.length - 1] : null;
-
-  const periodReturnPct = useMemo(() => {
-    if (visibleCandles.length < 2) return null;
-    const firstOpen = visibleCandles[0].open;
-    const lastClose = visibleCandles[visibleCandles.length - 1].close;
-    if (!firstOpen || firstOpen <= 0) return null;
-    return ((lastClose - firstOpen) / firstOpen) * 100;
-  }, [visibleCandles]);
-
-  const ma7Path = useMemo(
-    () => buildPolyline(ma7Series, stepX, toY),
-    [ma7Series, stepX, minPrice, maxPrice]
-  );
-  const ma14Path = useMemo(
-    () => buildPolyline(ma14Series, stepX, toY),
-    [ma14Series, stepX, minPrice, maxPrice]
-  );
-  const ma28Path = useMemo(
-    () => buildPolyline(ma28Series, stepX, toY),
-    [ma28Series, stepX, minPrice, maxPrice]
-  );
-
   const activeMA7 = activeIndex >= 0 ? ma7Series[activeIndex] : null;
   const activeMA14 = activeIndex >= 0 ? ma14Series[activeIndex] : null;
   const activeMA28 = activeIndex >= 0 ? ma28Series[activeIndex] : null;
@@ -682,401 +301,77 @@ export default function PairChartScreen() {
 
   const trendColor = isTrendPositive ? effectiveTheme.neonGreen : '#FF5C7A';
 
-  const { linePath, areaPath } = useMemo(() => {
-    if (!visibleCandles.length) return { linePath: '', areaPath: '' };
-    const pts = visibleCandles.map((c, idx) => {
-      const x = idx * stepX + stepX / 2;
-      const y = toY(c.close);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-    const dLine = `M ${pts.join(' L ')}`;
-    const firstX = (stepX / 2).toFixed(1);
-    const lastX = ((visibleCandles.length - 1) * stepX + stepX / 2).toFixed(1);
-    const baseY = (padTop + usableMainH).toFixed(1);
-    const dArea = `${dLine} L ${lastX},${baseY} L ${firstX},${baseY} Z`;
-    return { linePath: dLine, areaPath: dArea };
-  }, [visibleCandles, stepX, minPrice, maxPrice, usableMainH]);
+  const volumeSummary = useMemo(() => {
+    let peakVol = 0;
+    let sumVol = 0;
+    let bullVol = 0;
+    let bearVol = 0;
+    let volBarsCount = 0;
 
-  const candleWidth = Math.max(2.5, Math.min(16, stepX * 0.65));
-  const scrubX = scrubIndex !== null ? scrubIndex * stepX + stepX / 2 : null;
-  const scrubY = activeCandle ? toY(activeCandle.close) : null;
-  const latestY = latestCandle && panOffset === 0 ? toY(latestCandle.close) : null;
-  const hasVolume = visibleCandles.some((c) => typeof c.volume === 'number' && c.volume > 0);
-
-  const handleChartLayout = (e: LayoutChangeEvent) => {
-    const w = Math.floor(e.nativeEvent.layout.width);
-    if (w > 0 && w !== chartWidth) {
-      setChartWidth(w);
+    for (const c of visibleCandles) {
+      if (typeof c.volume === 'number' && c.volume > 0) {
+        sumVol += c.volume;
+        volBarsCount += 1;
+        if (c.volume > peakVol) peakVol = c.volume;
+        if (c.close >= c.open) bullVol += c.volume;
+        else bearVol += c.volume;
+      }
     }
-  };
+
+    const totalSideVol = bullVol + bearVol;
+    const bullPct = totalSideVol > 0 ? Math.round((bullVol / totalSideVol) * 100) : 50;
+    const bearPct = totalSideVol > 0 ? 100 - bullPct : 50;
+
+    return {
+      hasVolume: sumVol > 0,
+      totalWindowVol: sumVol,
+      avgVol: volBarsCount > 0 ? sumVol / volBarsCount : 0,
+      maxVol: peakVol > 0 ? peakVol : 1,
+      bullVolPct: bullPct,
+      bearVolPct: bearPct,
+    };
+  }, [visibleCandles]);
 
   const handleCloseToMarkets = useCallback(() => {
     exitLandscape();
     router.back();
   }, [exitLandscape, router]);
 
-  const renderChartCanvas = () => (
-    <View style={[styles.chartCard, isLandscapeFull && styles.landscapeChartCard]}>
-      <View
-        style={[styles.canvasWrap, { height: totalChartHeight }]}
-        onLayout={handleChartLayout}
-        {...panResponder.panHandlers}
-      >
-        <View style={styles.watermarkWrap} pointerEvents="none">
-          <Text style={styles.watermarkText}>ZCRYPT</Text>
-        </View>
-
-        {panOffset > 0 && (
-          <TouchableOpacity
-            style={styles.jumpLiveBtn}
-            onPress={() => {
-              setPanOffset(0);
-              setScrubIndex(null);
-            }}
-          >
-            <Text style={styles.jumpLiveText}>Latest →</Text>
-          </TouchableOpacity>
-        )}
-
-        {chartLoading ? (
-          <View style={styles.centerState}>
-            <ActivityIndicator size="small" color={effectiveTheme.neonGreen} />
-            <Text style={styles.stateText}>
-              Loading live {targetSymbol} {timeframe} market feed...
-            </Text>
-          </View>
-        ) : chartError || !visibleCandles.length ? (
-          <View style={styles.centerState}>
-            <Text style={styles.stateText}>
-              {chartError || 'Live chart feed unavailable.'}
-            </Text>
-            <TouchableOpacity
-              style={styles.retryBtn}
-              onPress={() => loadLiveCandles(targetSymbol, timeframe, quoteCurrency, true)}
-            >
-              <Text style={styles.retryText}>Retry Live Feed</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <>
-            <Svg width={chartWidth} height={totalChartHeight} style={{ zIndex: 1 }}>
-              <Defs>
-                <LinearGradient id="zcryptTermArea" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0%" stopColor={trendColor} stopOpacity="0.24" />
-                  <Stop offset="100%" stopColor={trendColor} stopOpacity="0.01" />
-                </LinearGradient>
-              </Defs>
-
-              {[maxPrice, q1Price, q2Price, q3Price, minPrice].map((lvl, i) => (
-                <Line
-                  key={`h_${i}`}
-                  x1={0}
-                  y1={toY(lvl)}
-                  x2={chartWidth}
-                  y2={toY(lvl)}
-                  stroke={gridLineColor}
-                  strokeDasharray={i === 0 || i === 4 ? undefined : '3 4'}
-                  strokeWidth={1}
-                />
-              ))}
-
-              {verticalGridIndices.map((idx) => {
-                const gx = idx * stepX + stepX / 2;
-                return (
-                  <Line
-                    key={`vgrid_${idx}`}
-                    x1={gx}
-                    y1={0}
-                    x2={gx}
-                    y2={totalChartHeight}
-                    stroke={gridLineColor}
-                    strokeDasharray="3 4"
-                    strokeWidth={1}
-                  />
-                );
-              })}
-
-              {latestY !== null && (
-                <Line
-                  x1={0}
-                  y1={latestY}
-                  x2={chartWidth}
-                  y2={latestY}
-                  stroke={trendColor}
-                  strokeDasharray="2 3"
-                  strokeWidth={1}
-                />
-              )}
-
-              {chartMode === 'line' ? (
-                <>
-                  <Path d={areaPath} fill="url(#zcryptTermArea)" />
-                  <Path
-                    d={linePath}
-                    fill="none"
-                    stroke={trendColor}
-                    strokeWidth={2.2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </>
-              ) : (
-                visibleCandles.map((c, idx) => {
-                  const centerX = idx * stepX + stepX / 2;
-                  const yHigh = toY(c.high);
-                  const yLow = toY(c.low);
-                  const yOpen = toY(c.open);
-                  const yClose = toY(c.close);
-                  const bullish = c.close >= c.open;
-                  const color = bullish ? effectiveTheme.neonGreen : '#FF5C7A';
-                  const bodyTop = Math.min(yOpen, yClose);
-                  const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
-
-                  return (
-                    <React.Fragment key={c.timestamp ?? idx}>
-                      <Line
-                        x1={centerX}
-                        y1={yHigh}
-                        x2={centerX}
-                        y2={yLow}
-                        stroke={color}
-                        strokeWidth={1.3}
-                      />
-                      <Rect
-                        x={centerX - candleWidth / 2}
-                        y={bodyTop}
-                        width={candleWidth}
-                        height={bodyHeight}
-                        rx={1}
-                        fill={color}
-                      />
-                    </React.Fragment>
-                  );
-                })
-              )}
-
-              {showMA && (
-                <>
-                  {ma7Path ? (
-                    <Path d={ma7Path} fill="none" stroke="#F59E0B" strokeWidth={1.3} />
-                  ) : null}
-                  {ma14Path ? (
-                    <Path
-                      d={ma14Path}
-                      fill="none"
-                      stroke={effectiveTheme.neonCyan}
-                      strokeWidth={1.3}
-                    />
-                  ) : null}
-                  {ma28Path ? (
-                    <Path d={ma28Path} fill="none" stroke="#A855F7" strokeWidth={1.3} />
-                  ) : null}
-                </>
-              )}
-
-              <Line
-                x1={0}
-                y1={mainHeight}
-                x2={chartWidth}
-                y2={mainHeight}
-                stroke={effectiveTheme.border}
-                strokeWidth={1.2}
-              />
-
-              {hasVolume && (
-                <Line
-                  x1={0}
-                  y1={mainHeight + volHeight * 0.5}
-                  x2={chartWidth}
-                  y2={mainHeight + volHeight * 0.5}
-                  stroke={gridLineColor}
-                  strokeDasharray="2 4"
-                  strokeWidth={1}
-                />
-              )}
-
-              {hasVolume &&
-                visibleCandles.map((c, idx) => {
-                  const vol = c.volume ?? 0;
-                  if (vol <= 0) return null;
-                  const centerX = idx * stepX + stepX / 2;
-                  const usableVolH = volHeight - 10;
-                  const barH = Math.max(3, (vol / maxVol) * usableVolH);
-                  const bullish = c.close >= c.open;
-                  const isSelected = scrubIndex === idx;
-                  return (
-                    <Rect
-                      key={`v_${c.timestamp ?? idx}`}
-                      x={centerX - candleWidth / 2}
-                      y={totalChartHeight - barH - 3}
-                      width={candleWidth}
-                      height={barH}
-                      rx={1}
-                      fill={bullish ? effectiveTheme.neonGreen : '#FF5C7A'}
-                      opacity={isSelected ? 0.95 : 0.52}
-                    />
-                  );
-                })}
-
-              {scrubX !== null && scrubY !== null && (
-                <>
-                  <Line
-                    x1={scrubX}
-                    y1={2}
-                    x2={scrubX}
-                    y2={totalChartHeight - 2}
-                    stroke={effectiveTheme.neonCyan}
-                    strokeWidth={1.25}
-                    strokeDasharray="3 3"
-                  />
-                  <Line
-                    x1={0}
-                    y1={scrubY}
-                    x2={chartWidth}
-                    y2={scrubY}
-                    stroke={effectiveTheme.neonCyan}
-                    strokeWidth={1.25}
-                    strokeDasharray="3 3"
-                  />
-                  <Circle
-                    cx={scrubX}
-                    cy={scrubY}
-                    r={4.5}
-                    fill={effectiveTheme.neonCyan}
-                    stroke={effectiveTheme.card}
-                    strokeWidth={1.5}
-                  />
-                </>
-              )}
-            </Svg>
-
-            <View style={[styles.axisRight, { height: mainHeight }]} pointerEvents="none">
-              <Text style={styles.boundText}>{formatQuotePrice(maxPrice)}</Text>
-              <Text style={styles.boundText}>{formatQuotePrice(q1Price)}</Text>
-              <Text style={styles.boundText}>{formatQuotePrice(q2Price)}</Text>
-              <Text style={styles.boundText}>{formatQuotePrice(q3Price)}</Text>
-              <Text style={styles.boundText}>{formatQuotePrice(minPrice)}</Text>
-
-              {scrubIndex !== null && scrubY !== null && activeCandle && (
-                <View
-                  style={[
-                    styles.scrubPriceBadge,
-                    {
-                      top: Math.max(2, Math.min(mainHeight - 18, scrubY - 9)),
-                    },
-                  ]}
-                >
-                  <Text style={styles.scrubPriceText} numberOfLines={1}>
-                    {formatQuotePrice(activeCandle.close)}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {scrubIndex !== null && scrubX !== null && activeCandle && (
-              <View
-                style={[
-                  styles.scrubTimeBadge,
-                  {
-                    left: Math.max(4, Math.min(chartWidth - 78, scrubX - 36)),
-                    bottom: 2,
-                  },
-                ]}
-                pointerEvents="none"
-              >
-                <Text style={styles.scrubTimeText} numberOfLines={1}>
-                  {formatTimestamp(activeCandle.timestamp)}
-                </Text>
-              </View>
-            )}
-
-            {hasVolume && (
-              <View
-                style={[
-                  styles.volAxisRight,
-                  { top: mainHeight + 4, height: volHeight - 8 },
-                ]}
-                pointerEvents="none"
-              >
-                <Text style={styles.boundText}>
-                  {formatVolume(maxVol)} {targetSymbol}
-                </Text>
-                <Text style={styles.boundText}>0</Text>
-              </View>
-            )}
-          </>
-        )}
-      </View>
-
-      {visibleCandles.length > 2 && (
-        <View style={styles.timeAxisRow}>
-          <Text style={styles.timeAxisTick}>
-            {formatTimestamp(visibleCandles[0].timestamp)}
-          </Text>
-          {verticalGridIndices.map((idx) => (
-            <Text key={`t_${idx}`} style={styles.timeAxisTick}>
-              {formatTimestamp(visibleCandles[idx]?.timestamp)}
-            </Text>
-          ))}
-          <Text style={styles.timeAxisTick}>
-            {formatTimestamp(visibleCandles[visibleCandles.length - 1].timestamp)}
-          </Text>
-        </View>
-      )}
-
-      <View style={styles.volFooterRow}>
-        <View style={styles.volMetricsGroup}>
-          <Text style={styles.volCaption}>
-            {hasVolume ? `${scrubIndex !== null ? 'Bar' : 'Last'} Vol: ` : 'Volume: '}
-            <Text style={styles.volStrong}>
-              {hasVolume
-                ? `${formatVolume(activeCandle?.volume)} ${targetSymbol}`
-                : 'Live OHLC feed'}
-            </Text>
-          </Text>
-          {hasVolume && totalWindowVol > 0 ? (
-            <Text style={styles.volCaption}>
-              Sum:{' '}
-              <Text style={styles.volStrong}>
-                {formatVolume(totalWindowVol)} {targetSymbol}
-              </Text>
-            </Text>
-          ) : null}
-        </View>
-        <Text style={styles.volCaption}>
-          {zoomLevel > 1 ? 'Drag to pan • Tap bar to pin/clear' : 'Drag or tap • Pinch to zoom'}
-        </Text>
-      </View>
-
-      <View style={styles.windowSummaryRow}>
-        <Text style={styles.windowLabel}>
-          {timeframe} • {visibleCandles.length}/{candles.length} bars ({zoomLevel.toFixed(1)}x)
-        </Text>
-        <Text
-          style={[
-            styles.windowReturn,
-            {
-              color:
-                periodReturnPct === null
-                  ? effectiveTheme.textSecondary
-                  : periodReturnPct >= 0
-                  ? effectiveTheme.neonGreen
-                  : '#FF5C7A',
-            },
-          ]}
-        >
-          {periodReturnPct === null
-            ? '—'
-            : `${periodReturnPct >= 0 ? '+' : ''}${periodReturnPct.toFixed(2)}%`}
-        </Text>
-      </View>
-    </View>
-  );
-
   const spotUsd = selectedToken?.usdPrice ?? 0;
   const change24h = selectedToken?.change24h ?? 0;
   const displayName = selectedToken?.name ?? targetSymbol;
   const displayBalance = selectedToken?.balance ?? 0;
+
+  const renderCanvas = () => (
+    <PairChartCanvas
+      symbol={targetSymbol}
+      timeframe={timeframe}
+      quoteCurrency={quoteCurrency}
+      chartMode={chartMode}
+      showMA={showMA}
+      isLandscapeFull={isLandscapeFull}
+      winW={winW}
+      winH={winH}
+      theme={effectiveTheme}
+      colorScheme={activeScheme}
+      candles={candles}
+      visibleCandles={visibleCandles}
+      ma7Series={ma7Series}
+      ma14Series={ma14Series}
+      ma28Series={ma28Series}
+      chartLoading={chartLoading}
+      chartError={chartError}
+      trendColor={trendColor}
+      zoomLevel={zoomLevel}
+      panOffset={panOffset}
+      maxPanOffset={maxPanOffset}
+      scrubIndex={scrubIndex}
+      onChangeZoom={setZoomLevel}
+      onChangePanOffset={setPanOffset}
+      onChangeScrubIndex={setScrubIndex}
+      onRetry={() => loadLiveCandles(targetSymbol, timeframe, quoteCurrency, true)}
+    />
+  );
 
   return (
     <SafeAreaView
@@ -1160,19 +455,19 @@ export default function PairChartScreen() {
             <View style={styles.landSubLeft}>
               <Text style={[styles.landSpotPrice, { color: trendColor }]}>
                 {quoteCurrency === 'NGN'
-                  ? formatNgn(spotUsd * ngnRate)
-                  : formatUsd(spotUsd)}
+                  ? formatNgnPrice(spotUsd * ngnRate)
+                  : formatUsdPrice(spotUsd)}
               </Text>
               {showMA && (
                 <View style={styles.landMaGroup}>
                   <Text style={[styles.maLegendItem, { color: '#F59E0B' }]}>
-                    MA7: {activeMA7 ? formatQuotePrice(activeMA7) : '—'}
+                    MA7: {activeMA7 ? formatQuoteValue(activeMA7, quoteCurrency) : '—'}
                   </Text>
                   <Text style={[styles.maLegendItem, { color: effectiveTheme.neonCyan }]}>
-                    MA14: {activeMA14 ? formatQuotePrice(activeMA14) : '—'}
+                    MA14: {activeMA14 ? formatQuoteValue(activeMA14, quoteCurrency) : '—'}
                   </Text>
                   <Text style={[styles.maLegendItem, { color: '#A855F7' }]}>
-                    MA28: {activeMA28 ? formatQuotePrice(activeMA28) : '—'}
+                    MA28: {activeMA28 ? formatQuoteValue(activeMA28, quoteCurrency) : '—'}
                   </Text>
                 </View>
               )}
@@ -1202,7 +497,7 @@ export default function PairChartScreen() {
             </View>
           </View>
 
-          <View style={{ flex: 1, justifyContent: 'center' }}>{renderChartCanvas()}</View>
+          <View style={{ flex: 1, justifyContent: 'center' }}>{renderCanvas()}</View>
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.fsScroll} scrollEnabled={zoomLevel <= 1}>
@@ -1215,14 +510,14 @@ export default function PairChartScreen() {
                 ]}
               >
                 {quoteCurrency === 'NGN'
-                  ? formatNgn(spotUsd * ngnRate)
-                  : formatUsd(spotUsd)}
+                  ? formatNgnPrice(spotUsd * ngnRate)
+                  : formatUsdPrice(spotUsd)}
               </Text>
               <View style={styles.heroSubRow}>
                 <Text style={styles.heroSecondary}>
                   {quoteCurrency === 'NGN'
-                    ? `≈ ${formatUsd(spotUsd)}`
-                    : `≈ ${formatNgn(spotUsd * ngnRate)}`}
+                    ? `≈ ${formatUsdPrice(spotUsd)}`
+                    : `≈ ${formatNgnPrice(spotUsd * ngnRate)}`}
                 </Text>
                 <Text
                   style={[
@@ -1240,11 +535,15 @@ export default function PairChartScreen() {
             <View style={styles.heroRightStats}>
               <View style={styles.miniStatLine}>
                 <Text style={styles.miniStatLabel}>24h High</Text>
-                <Text style={styles.miniStatVal}>{formatUsd(selectedToken?.high24h ?? 0)}</Text>
+                <Text style={styles.miniStatVal}>
+                  {formatUsdPrice(selectedToken?.high24h ?? 0)}
+                </Text>
               </View>
               <View style={styles.miniStatLine}>
                 <Text style={styles.miniStatLabel}>24h Low</Text>
-                <Text style={styles.miniStatVal}>{formatUsd(selectedToken?.low24h ?? 0)}</Text>
+                <Text style={styles.miniStatVal}>
+                  {formatUsdPrice(selectedToken?.low24h ?? 0)}
+                </Text>
               </View>
               <View style={styles.miniStatLine}>
                 <Text style={styles.miniStatLabel}>Balance</Text>
@@ -1329,13 +628,13 @@ export default function PairChartScreen() {
           {showMA && (
             <View style={styles.maLegendRow}>
               <Text style={[styles.maLegendItem, { color: '#F59E0B' }]}>
-                MA7: {activeMA7 ? formatQuotePrice(activeMA7) : '—'}
+                MA7: {activeMA7 ? formatQuoteValue(activeMA7, quoteCurrency) : '—'}
               </Text>
               <Text style={[styles.maLegendItem, { color: effectiveTheme.neonCyan }]}>
-                MA14: {activeMA14 ? formatQuotePrice(activeMA14) : '—'}
+                MA14: {activeMA14 ? formatQuoteValue(activeMA14, quoteCurrency) : '—'}
               </Text>
               <Text style={[styles.maLegendItem, { color: '#A855F7' }]}>
-                MA28: {activeMA28 ? formatQuotePrice(activeMA28) : '—'}
+                MA28: {activeMA28 ? formatQuoteValue(activeMA28, quoteCurrency) : '—'}
               </Text>
             </View>
           )}
@@ -1348,13 +647,15 @@ export default function PairChartScreen() {
                   style={styles.clearScrubBtn}
                 >
                   <Text style={styles.clearScrubText}>
-                    {formatTimestamp(activeCandle.timestamp)} • Clear ×
+                    {formatChartTimestamp(activeCandle.timestamp, timeframe)} • Clear ×
                   </Text>
                 </TouchableOpacity>
               ) : (
                 <View style={styles.timeCaptionSlot}>
                   <Text style={styles.timeCaption} numberOfLines={1}>
-                    {activeCandle ? formatTimestamp(activeCandle.timestamp) : '—'}
+                    {activeCandle
+                      ? formatChartTimestamp(activeCandle.timestamp, timeframe)
+                      : '—'}
                   </Text>
                 </View>
               )}
@@ -1363,28 +664,36 @@ export default function PairChartScreen() {
                 chartMode === 'candles' ? (
                   <View style={styles.ohlcValues}>
                     <Text style={styles.ohlcText}>
-                      O <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.open)}</Text>
+                      O{' '}
+                      <Text style={styles.ohlcStrong}>
+                        {formatQuoteValue(activeCandle.open, quoteCurrency)}
+                      </Text>
                     </Text>
                     <Text style={styles.ohlcText}>
                       H{' '}
                       <Text style={[styles.ohlcStrong, { color: effectiveTheme.neonGreen }]}>
-                        {formatQuotePrice(activeCandle.high)}
+                        {formatQuoteValue(activeCandle.high, quoteCurrency)}
                       </Text>
                     </Text>
                     <Text style={styles.ohlcText}>
                       L{' '}
                       <Text style={[styles.ohlcStrong, { color: '#FF5C7A' }]}>
-                        {formatQuotePrice(activeCandle.low)}
+                        {formatQuoteValue(activeCandle.low, quoteCurrency)}
                       </Text>
                     </Text>
                     <Text style={styles.ohlcText}>
-                      C <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
+                      C{' '}
+                      <Text style={styles.ohlcStrong}>
+                        {formatQuoteValue(activeCandle.close, quoteCurrency)}
+                      </Text>
                     </Text>
                   </View>
                 ) : (
                   <Text style={styles.ohlcText}>
                     {scrubIndex !== null ? 'Scrubbed: ' : 'Close: '}
-                    <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
+                    <Text style={styles.ohlcStrong}>
+                      {formatQuoteValue(activeCandle.close, quoteCurrency)}
+                    </Text>
                   </Text>
                 )
               ) : (
@@ -1395,16 +704,16 @@ export default function PairChartScreen() {
             {candleSource ? <Text style={styles.sourceBadge}>{candleSource}</Text> : null}
           </View>
 
-          {renderChartCanvas()}
+          {renderCanvas()}
 
-          {hasVolume && visibleCandles.length > 0 && (
+          {volumeSummary.hasVolume && visibleCandles.length > 0 && (
             <View style={styles.volWindowCard}>
               <View style={styles.volWindowHeader}>
                 <Text style={styles.volWindowTitle}>
                   {timeframe} Volume Window ({visibleCandles.length} bars)
                 </Text>
                 <Text style={styles.volWindowTotal}>
-                  {formatVolume(totalWindowVol)} {targetSymbol}
+                  {formatChartVolume(volumeSummary.totalWindowVol)} {targetSymbol}
                 </Text>
               </View>
 
@@ -1413,7 +722,7 @@ export default function PairChartScreen() {
                   style={[
                     styles.volBiasBull,
                     {
-                      flex: Math.max(4, bullVolPct),
+                      flex: Math.max(4, volumeSummary.bullVolPct),
                       backgroundColor: effectiveTheme.neonGreen,
                     },
                   ]}
@@ -1422,7 +731,7 @@ export default function PairChartScreen() {
                   style={[
                     styles.volBiasBear,
                     {
-                      flex: Math.max(4, bearVolPct),
+                      flex: Math.max(4, volumeSummary.bearVolPct),
                       backgroundColor: '#FF5C7A',
                     },
                   ]}
@@ -1431,13 +740,14 @@ export default function PairChartScreen() {
 
               <View style={styles.volBiasLabels}>
                 <Text style={[styles.volBiasText, { color: effectiveTheme.neonGreen }]}>
-                  Buy Vol {bullVolPct}%
+                  Buy Vol {volumeSummary.bullVolPct}%
                 </Text>
                 <Text style={styles.volBiasText}>
-                  Avg {formatVolume(avgVol)} • Peak {formatVolume(maxVol)}
+                  Avg {formatChartVolume(volumeSummary.avgVol)} • Peak{' '}
+                  {formatChartVolume(volumeSummary.maxVol)}
                 </Text>
                 <Text style={[styles.volBiasText, { color: '#FF5C7A' }]}>
-                  Sell Vol {bearVolPct}%
+                  Sell Vol {volumeSummary.bearVolPct}%
                 </Text>
               </View>
             </View>
@@ -1473,7 +783,12 @@ export default function PairChartScreen() {
 
           <TouchableOpacity
             style={styles.swapBtn}
-            onPress={() => router.push('/(tabs)/two')}
+            onPress={() =>
+              router.push({
+                pathname: '/(tabs)/two',
+                params: { from: targetSymbol },
+              })
+            }
           >
             <ArrowLeftRight size={15} color={effectiveTheme.textPrimary} />
           </TouchableOpacity>
@@ -1484,10 +799,7 @@ export default function PairChartScreen() {
 }
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
-  const isDark = scheme === 'dark';
-  const sellBg = isDark ? '#2D0F19' : '#FFE4E6';
-  const axisPillBg = isDark ? 'rgba(11, 20, 32, 0.78)' : 'rgba(255, 255, 255, 0.88)';
-  const watermarkColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(9, 17, 27, 0.05)';
+  const sellBg = scheme === 'dark' ? '#2D0F19' : '#FFE4E6';
 
   return StyleSheet.create({
     fullScreen: { flex: 1, backgroundColor: t.bg },
@@ -1689,164 +1001,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     ohlcText: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
     ohlcStrong: { color: t.textPrimary, fontWeight: '800' },
     sourceBadge: { color: t.neonCyan, fontSize: 10, fontWeight: '800' },
-
-    chartCard: {
-      backgroundColor: t.card,
-      borderRadius: 18,
-      padding: 10,
-      borderWidth: 1,
-      borderColor: t.border,
-      width: '100%',
-    },
-    landscapeChartCard: {
-      backgroundColor: t.bg,
-      borderRadius: 0,
-      borderWidth: 0,
-      padding: 4,
-    },
-    canvasWrap: { width: '100%', position: 'relative' },
-    watermarkWrap: {
-      ...StyleSheet.absoluteFillObject,
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 0,
-    },
-    watermarkText: {
-      color: watermarkColor,
-      fontSize: 36,
-      fontWeight: '900',
-      letterSpacing: 8,
-    },
-    jumpLiveBtn: {
-      position: 'absolute',
-      bottom: 8,
-      right: 8,
-      zIndex: 4,
-      backgroundColor: t.cardElevated,
-      borderWidth: 1,
-      borderColor: t.neonCyan,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 8,
-    },
-    jumpLiveText: {
-      color: t.neonCyan,
-      fontSize: 10,
-      fontWeight: '900',
-    },
-    centerState: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 10,
-      paddingHorizontal: 16,
-    },
-    stateText: { color: t.textSecondary, fontSize: 12, fontWeight: '700', textAlign: 'center' },
-    retryBtn: {
-      borderWidth: 1,
-      borderColor: t.neonCyan,
-      borderRadius: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    retryText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
-    axisRight: {
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      left: 0,
-      alignItems: 'flex-end',
-      justifyContent: 'space-between',
-      paddingVertical: 4,
-      zIndex: 2,
-    },
-    scrubPriceBadge: {
-      position: 'absolute',
-      right: 0,
-      backgroundColor: t.neonCyan,
-      paddingHorizontal: 5,
-      paddingVertical: 2,
-      borderRadius: 4,
-      zIndex: 4,
-    },
-    scrubPriceText: {
-      color: t.darkTextOnNeon,
-      fontSize: 9.5,
-      fontWeight: '900',
-    },
-    scrubTimeBadge: {
-      position: 'absolute',
-      backgroundColor: t.cardElevated,
-      borderWidth: 1,
-      borderColor: t.neonCyan,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: 5,
-      zIndex: 4,
-    },
-    scrubTimeText: {
-      color: t.textPrimary,
-      fontSize: 9.5,
-      fontWeight: '800',
-    },
-    volAxisRight: {
-      position: 'absolute',
-      right: 0,
-      alignItems: 'flex-end',
-      justifyContent: 'space-between',
-      zIndex: 2,
-    },
-    boundText: {
-      color: t.textSecondary,
-      fontSize: 9,
-      fontWeight: '700',
-      backgroundColor: axisPillBg,
-      paddingHorizontal: 4,
-      paddingVertical: 1,
-      borderRadius: 4,
-    },
-    timeAxisRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingTop: 4,
-      paddingHorizontal: 2,
-    },
-    timeAxisTick: {
-      color: t.textSecondary,
-      fontSize: 9,
-      fontWeight: '700',
-    },
-    volFooterRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 6,
-      marginTop: 5,
-      paddingTop: 5,
-      borderTopWidth: 1,
-      borderTopColor: t.border,
-    },
-    volMetricsGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 10,
-    },
-    volCaption: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
-    volStrong: { color: t.textPrimary, fontWeight: '800' },
-    windowSummaryRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginTop: 5,
-      paddingTop: 5,
-      borderTopWidth: 1,
-      borderTopColor: t.border,
-    },
-    windowLabel: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
-    windowReturn: { fontSize: 11, fontWeight: '900' },
 
     volWindowCard: {
       backgroundColor: t.card,
