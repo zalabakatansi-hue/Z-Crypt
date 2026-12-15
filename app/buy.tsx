@@ -19,7 +19,6 @@ import {
   CreditCard,
   Copy,
   CheckCircle2,
-  ShieldCheck,
   X,
   PlusCircle,
   ExternalLink,
@@ -36,7 +35,7 @@ import { calculateBuyQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../service
 import { quidaxApi } from '../services/quidaxApi';
 import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
-import { formatLiveNgnFeeAsUsd, formatUsdPrice } from '../utils/chartMath';
+import { formatLiveNgnFeeAsUsd } from '../utils/chartMath';
 
 const BUY_COINS = [
   { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL' },
@@ -502,33 +501,8 @@ export default function BuyCryptoScreen() {
           />
 
           <View style={styles.estimateBox}>
-            <View style={styles.rowGap}>
-              <CoinIcon symbol={activeCoin.symbol} size={28} />
-              <View>
-                <Text style={styles.estimateLabel}>Estimated {activeCoin.name}</Text>
-                <Text style={styles.estimateValue}>
-                  {hasLivePricing && estimatedCrypto > 0
-                    ? `~${formattedCryptoEstimate} ${activeCoin.symbol}`
-                    : '—'}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.feeMetaRow}>
-              <Text style={styles.feeMetaText}>
-                Spot Price: {liveTokenUsd > 0 ? formatUsdPrice(liveTokenUsd) : '—'}
-              </Text>
-              <Text style={styles.feeMetaText}>
-                Spread Fee: {formattedFeeUsd}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.rateBanner}>
-            <ShieldCheck size={16} color={theme.neonGreen} />
-            <Text style={styles.rateText}>
-              Includes {spreadPctDisplay}% spread over live market pricing. Credited to your wallet
-              upon payment confirmation.
-            </Text>
+            <Text style={styles.feeSectionTitle}>FEES</Text>
+            <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
           </View>
         </View>
 
@@ -761,33 +735,15 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderWidth: 1,
       borderColor: t.border,
     },
-    feeMetaRow: {
-      marginTop: 10,
-      paddingTop: 10,
-      borderTopWidth: 1,
-      borderTopColor: t.border,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      flexWrap: 'wrap',
-      gap: 6,
+    feeSectionTitle: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginBottom: 6,
     },
-    feeMetaText: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
-    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    feeItemText: { color: t.textPrimary, fontSize: 12, fontWeight: '700' },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-    estimateLabel: { color: t.textSecondary, fontSize: 12 },
-    estimateValue: { color: t.textPrimary, fontSize: 18, fontWeight: '900', marginTop: 2 },
-    rateBanner: {
-      marginTop: 12,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: emeraldTintBg,
-      borderRadius: 14,
-      padding: 12,
-      borderWidth: 1,
-      borderColor: t.neonGreen,
-    },
-    rateText: { flex: 1, color: t.textPrimary, fontSize: 12, lineHeight: 17 },
     continueBtn: {
       flexDirection: 'row',
       alignItems: 'center',
