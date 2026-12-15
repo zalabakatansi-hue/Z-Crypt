@@ -13,6 +13,14 @@ export interface AppTheme {
   bright: string;
   cyan: string;
   onAccent: string;
+
+  // Aliases kept so existing screens & tab bar compile cleanly
+  card: string;
+  cardElevated: string;
+  textPrimary: string;
+  neonGreen: string;
+  neonCyan: string;
+  darkTextOnNeon: string;
 }
 
 export const DARK_THEME: AppTheme = {
@@ -28,6 +36,13 @@ export const DARK_THEME: AppTheme = {
   bright: '#34F59B',
   cyan: '#22D3EE',
   onAccent: '#03150E',
+
+  card: '#0B111A',
+  cardElevated: '#121C29',
+  textPrimary: '#F8FAFC',
+  neonGreen: '#10B981',
+  neonCyan: '#22D3EE',
+  darkTextOnNeon: '#03150E',
 };
 
 export const LIGHT_THEME: AppTheme = {
@@ -43,6 +58,13 @@ export const LIGHT_THEME: AppTheme = {
   bright: '#10B981',
   cyan: '#0284C7',
   onAccent: '#03150E',
+
+  card: '#FFFFFF',
+  cardElevated: '#F2F9F5',
+  textPrimary: '#09111B',
+  neonGreen: '#059669',
+  neonCyan: '#0284C7',
+  darkTextOnNeon: '#03150E',
 };
 
 export const Theme = DARK_THEME;
