@@ -13,7 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Landmark, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
 import * as MarketApi from '../services/marketApi';
 import * as TransactionsApi from '../services/transactionsApi';
@@ -47,6 +48,8 @@ export default function OfframpSellScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
   const initialCoin =
     SELL_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
@@ -303,7 +306,10 @@ export default function OfframpSellScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -311,7 +317,7 @@ export default function OfframpSellScreen() {
             onPress={() => router.back()}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <ArrowLeft size={20} color={Theme.textPrimary} />
+            <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Sell Crypto for NGN</Text>
@@ -350,7 +356,7 @@ export default function OfframpSellScreen() {
             onChangeText={setAmount}
             keyboardType="decimal-pad"
             placeholder="0.00"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
           />
 
           <View style={styles.quoteBox}>
@@ -410,7 +416,7 @@ export default function OfframpSellScreen() {
                 value={customBankName}
                 onChangeText={setCustomBankName}
                 placeholder="Type your bank name"
-                placeholderTextColor={Theme.textSecondary}
+                placeholderTextColor={theme.textSecondary}
               />
 
               <Text style={styles.fieldLabel}>Paystack Bank Code</Text>
@@ -421,7 +427,7 @@ export default function OfframpSellScreen() {
                 keyboardType="number-pad"
                 maxLength={6}
                 placeholder="e.g. 033 or 100004"
-                placeholderTextColor={Theme.textSecondary}
+                placeholderTextColor={theme.textSecondary}
               />
             </>
           )}
@@ -434,19 +440,19 @@ export default function OfframpSellScreen() {
             keyboardType="number-pad"
             maxLength={10}
             placeholder="0123456789"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
           />
 
           <View style={styles.accountNameHeader}>
             <Text style={styles.fieldLabel}>Account Name</Text>
-            {resolvingBank && <ActivityIndicator size="small" color={Theme.neonCyan} />}
+            {resolvingBank && <ActivityIndicator size="small" color={theme.neonCyan} />}
           </View>
           <TextInput
             style={styles.smallInput}
             value={accountName}
             onChangeText={setAccountName}
             placeholder={resolvingBank ? 'Resolving account name...' : 'Account holder name'}
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
           />
         </View>
 
@@ -456,9 +462,9 @@ export default function OfframpSellScreen() {
           disabled={submitting}
         >
           {submitting ? (
-            <CheckCircle2 size={18} color={Theme.darkTextOnNeon} />
+            <CheckCircle2 size={18} color={theme.darkTextOnNeon} />
           ) : (
-            <Landmark size={18} color={Theme.darkTextOnNeon} />
+            <Landmark size={18} color={theme.darkTextOnNeon} />
           )}
           <Text style={styles.submitBtnText}>
             {submitting ? 'Releasing NGN Payout...' : `Sell ${activeCoin.symbol} for NGN`}
@@ -469,96 +475,100 @@ export default function OfframpSellScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 28 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  backBtn: {
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    padding: 9,
-    borderRadius: 12,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 21, fontWeight: '900' },
-  subTitle: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  label: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
-  chipTextActive: { color: Theme.neonGreen },
-  input: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  quoteBox: {
-    marginTop: 14,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  quoteSub: { color: Theme.textSecondary, fontSize: 12 },
-  ngnOutput: { color: Theme.neonGreen, fontSize: 24, fontWeight: '900', marginVertical: 4 },
-  accountNameHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-    marginBottom: 6,
-  },
-  fieldLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
-  smallInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
-  },
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 15,
-    borderRadius: 16,
-  },
-  submitBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const chipActiveBg = scheme === 'dark' ? '#07291E' : '#DCFCE7';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 28 },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+    backBtn: {
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 9,
+      borderRadius: 12,
+    },
+    headerTitle: { color: t.textPrimary, fontSize: 21, fontWeight: '900' },
+    subTitle: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    label: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 8,
+    },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    chipActive: { backgroundColor: chipActiveBg, borderColor: t.neonGreen },
+    chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
+    chipTextActive: { color: t.neonGreen },
+    input: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 22,
+      fontWeight: '900',
+    },
+    quoteBox: {
+      marginTop: 14,
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    quoteSub: { color: t.textSecondary, fontSize: 12 },
+    ngnOutput: { color: t.neonGreen, fontSize: 24, fontWeight: '900', marginVertical: 4 },
+    accountNameHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 10,
+      marginBottom: 6,
+    },
+    fieldLabel: { color: t.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
+    smallInput: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+      fontSize: 14,
+    },
+    submitBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 15,
+      borderRadius: 16,
+    },
+    submitBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
+  });
+}
