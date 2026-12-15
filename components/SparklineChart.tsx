@@ -24,19 +24,22 @@ export function SparklineChart({
 
   const chart = useMemo(() => {
     const validPoints = Array.isArray(data)
-      ? data.filter((n) => typeof n === 'number' && Number.isFinite(n))
+      ? data.filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)
       : [];
     if (validPoints.length < 2) return null;
 
     const min = Math.min(...validPoints);
     const max = Math.max(...validPoints);
-    const range = max - min || 1;
+    const rawRange = max - min;
+    const range =
+      rawRange > 0 ? rawRange : Math.max(Math.abs(max) * 0.001, 1e-8);
     const padY = 4;
     const innerH = Math.max(1, height - padY * 2);
 
     const coords = validPoints.map((val, idx) => {
       const x = (idx / (validPoints.length - 1)) * width;
-      const normalized = (val - min) / range;
+      const normalized =
+        rawRange > 0 ? (val - min) / range : 0.5;
       const y = padY + (1 - normalized) * innerH;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     });
