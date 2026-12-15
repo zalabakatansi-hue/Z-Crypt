@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  StatusBar,
   Share,
   Clipboard,
   ActivityIndicator,
@@ -20,7 +21,8 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
 import {
   getStoredPasskeyWallet,
@@ -45,6 +47,9 @@ export default function ReceiveCryptoScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [selectedSymbol, setSelectedSymbol] = useState<string>(params.coin || 'USDC');
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [quidaxAddress, setQuidaxAddress] = useState<string>('');
@@ -135,10 +140,14 @@ export default function ReceiveCryptoScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <ArrowLeft size={20} color={Theme.textPrimary} />
+            <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>Receive Crypto</Text>
@@ -149,7 +158,7 @@ export default function ReceiveCryptoScreen() {
             onPress={() => loadDepositAddress(wallet)}
             disabled={loadingAddress}
           >
-            <RefreshCw size={17} color={Theme.neonCyan} />
+            <RefreshCw size={17} color={theme.neonCyan} />
           </TouchableOpacity>
         </View>
 
@@ -188,9 +197,9 @@ export default function ReceiveCryptoScreen() {
 
           <View style={styles.qrFrame}>
             {loadingAddress ? (
-              <ActivityIndicator size="large" color={Theme.neonGreen} />
+              <ActivityIndicator size="large" color={theme.neonGreen} />
             ) : (
-              <QrCode size={150} color={Theme.neonGreen} />
+              <QrCode size={150} color={theme.neonGreen} />
             )}
             <Text style={styles.qrHint}>
               {quidaxAddress
@@ -209,12 +218,12 @@ export default function ReceiveCryptoScreen() {
             <TouchableOpacity style={styles.copyBtn} onPress={handleCopy}>
               {copied ? (
                 <>
-                  <Check size={16} color={Theme.darkTextOnNeon} />
+                  <Check size={16} color={theme.darkTextOnNeon} />
                   <Text style={styles.copyBtnText}>Copied!</Text>
                 </>
               ) : (
                 <>
-                  <Copy size={16} color={Theme.darkTextOnNeon} />
+                  <Copy size={16} color={theme.darkTextOnNeon} />
                   <Text style={styles.copyBtnText}>
                     {hasUsableAddress ? 'Copy Address' : 'Activate Wallet'}
                   </Text>
@@ -227,14 +236,14 @@ export default function ReceiveCryptoScreen() {
               onPress={handleShare}
               disabled={!hasUsableAddress}
             >
-              <Share2 size={16} color={Theme.neonCyan} />
+              <Share2 size={16} color={theme.neonCyan} />
               <Text style={styles.shareBtnText}>Share</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         <View style={styles.warningCard}>
-          <ShieldAlert size={18} color={Theme.neonCyan} />
+          <ShieldAlert size={18} color={theme.neonCyan} />
           <Text style={styles.warningText}>
             Only send {currentAsset.symbol} on {currentAsset.network} to this address. Sending unsupported tokens may result in permanent loss.
           </Text>
@@ -244,128 +253,134 @@ export default function ReceiveCryptoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 18,
-  },
-  headerCenter: { alignItems: 'center' },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Theme.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
-  sectionLabel: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 10,
-  },
-  strip: { marginBottom: 16 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 14,
-    marginRight: 8,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipText: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  chipTextActive: { color: Theme.neonGreen },
-  qrCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 22,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 16,
-  },
-  assetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 18 },
-  assetTitle: { color: Theme.textPrimary, fontSize: 16, fontWeight: '900' },
-  assetNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  qrFrame: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#071F29',
-    borderRadius: 18,
-    paddingVertical: 24,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    marginBottom: 16,
-  },
-  qrHint: {
-    color: Theme.textSecondary,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginTop: 12,
-  },
-  addressBox: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  addressText: {
-    color: Theme.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  btnRow: { flexDirection: 'row', gap: 10 },
-  copyBtn: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    borderRadius: 14,
-    paddingVertical: 13,
-  },
-  copyBtnText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
-  shareBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    borderRadius: 14,
-    paddingVertical: 13,
-  },
-  shareBtnText: { color: Theme.neonCyan, fontSize: 14, fontWeight: '800' },
-  warningCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#071F29',
-    borderRadius: 15,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  warningText: { color: Theme.textSecondary, fontSize: 12, flex: 1, lineHeight: 17 },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 18,
+    },
+    headerCenter: { alignItems: 'center' },
+    backBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: t.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    headerTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    headerTag: { color: t.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
+    sectionLabel: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginBottom: 10,
+    },
+    strip: { marginBottom: 16 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 13,
+      paddingVertical: 9,
+      borderRadius: 14,
+      marginRight: 8,
+    },
+    chipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    chipText: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    chipTextActive: { color: t.neonGreen },
+    qrCard: {
+      backgroundColor: t.card,
+      borderRadius: 22,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 16,
+    },
+    assetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 18 },
+    assetTitle: { color: t.textPrimary, fontSize: 16, fontWeight: '900' },
+    assetNet: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 2 },
+    qrFrame: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: cyanTintBg,
+      borderRadius: 18,
+      paddingVertical: 24,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      marginBottom: 16,
+    },
+    qrHint: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginTop: 12,
+    },
+    addressBox: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    addressText: {
+      color: t.textPrimary,
+      fontSize: 13,
+      fontWeight: '700',
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    btnRow: { flexDirection: 'row', gap: 10 },
+    copyBtn: {
+      flex: 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      borderRadius: 14,
+      paddingVertical: 13,
+    },
+    copyBtnText: { color: t.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
+    shareBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      borderRadius: 14,
+      paddingVertical: 13,
+    },
+    shareBtnText: { color: t.neonCyan, fontSize: 14, fontWeight: '800' },
+    warningCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: cyanTintBg,
+      borderRadius: 15,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    warningText: { color: t.textSecondary, fontSize: 12, flex: 1, lineHeight: 17 },
+  });
+}
