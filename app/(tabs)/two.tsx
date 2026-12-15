@@ -62,6 +62,11 @@ function toSafeNum(val: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function toPositiveNum(val: unknown): number | null {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export default function SwapScreen() {
   const params = useLocalSearchParams<{ from?: string }>();
   const { user } = useAuth();
@@ -90,7 +95,7 @@ export default function SwapScreen() {
     const unsubscribe = marketSync.subscribe((snap) => {
       setMarketTokens(snap.tokens);
     });
-    marketSync.syncNow(false).catch(() => {});
+    marketSync.syncNow(true).catch(() => {});
     return unsubscribe;
   }, []);
 
@@ -116,8 +121,9 @@ export default function SwapScreen() {
   const liveUsdMap = useMemo(() => {
     const map: Record<string, number> = {};
     for (const t of marketTokens) {
-      if (typeof t.usdPrice === 'number' && Number.isFinite(t.usdPrice) && t.usdPrice > 0) {
-        map[t.symbol.toUpperCase()] = t.usdPrice;
+      const price = toPositiveNum(t.usdPrice);
+      if (price !== null) {
+        map[t.symbol.toUpperCase()] = price;
       }
     }
     return map;
@@ -129,7 +135,7 @@ export default function SwapScreen() {
     (quoteIdPrefix = 'live_market'): ActiveSwapQuote | null => {
       const fromUsd = liveUsdMap[fromToken.symbol];
       const toUsd = liveUsdMap[toToken.symbol];
-      if (!fromUsd || !toUsd || fromUsd <= 0 || toUsd <= 0) {
+      if (!fromUsd || !toUsd) {
         return null;
       }
       const rate = fromUsd / toUsd;
@@ -165,6 +171,7 @@ export default function SwapScreen() {
     await marketSync.syncNow(false).catch(() => {});
     setLoadingQuote(true);
     try {
+      const spotQuote = buildLiveMarketQuote('live_spot');
       const res = await quidaxApi.createSwapQuote({
         userId: activeUserId,
         fromAsset: fromToken.symbol as SupportedAsset,
@@ -173,41 +180,41 @@ export default function SwapScreen() {
       });
 
       const breakdown = res?.breakdown as Record<string, unknown> | undefined;
-      const rawNet =
+      const parsedNet = toPositiveNum(
         breakdown?.netUserReceives ??
-        breakdown?.netOutput ??
-        breakdown?.netToAmount;
-      const rawFee =
+          breakdown?.netOutput ??
+          breakdown?.netToAmount
+      );
+      const parsedFee = toPositiveNum(
         breakdown?.platformFee ??
-        breakdown?.feeAmount ??
-        breakdown?.swapFeeToAmount;
-      const rawGross = breakdown?.grossOutput ?? breakdown?.grossToAmount;
+          breakdown?.feeAmount ??
+          breakdown?.swapFeeToAmount
+      );
+      const parsedGross = toPositiveNum(
+        breakdown?.grossOutput ?? breakdown?.grossToAmount
+      );
 
-      const parsedNet = Number(rawNet);
-      const parsedFee = Number(rawFee);
-      const parsedGross = Number(rawGross);
-
-      if (Number.isFinite(parsedNet) && parsedNet > 0) {
+      if (parsedNet !== null) {
         const feePct = toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008);
-        const safeFee = Number.isFinite(parsedFee)
-          ? parsedFee
-          : parsedNet * (feePct / Math.max(0.0001, 1 - feePct));
+        const safeFee =
+          parsedFee !== null
+            ? parsedFee
+            : parsedNet * (feePct / Math.max(0.0001, 1 - feePct));
 
         setSwapQuote({
           quotationId: String(res.quotationId || `live_quote_${Date.now()}`),
           fromAsset: fromToken.symbol,
           toAsset: toToken.symbol,
           fromAmount: numericAmount,
-          grossToAmount:
-            Number.isFinite(parsedGross) && parsedGross > 0
-              ? parsedGross
-              : parsedNet + safeFee,
+          grossToAmount: parsedGross ?? parsedNet + safeFee,
           swapFeeToAmount: toSafeNum(safeFee, 0),
-          netToAmount: toSafeNum(parsedNet, 0),
+          netToAmount: parsedNet,
           isLiveQuote: true,
         });
+      } else if (spotQuote) {
+        setSwapQuote(spotQuote);
       } else {
-        setSwapQuote(buildLiveMarketQuote('live_spot'));
+        setSwapQuote(null);
       }
       setSecondsLeft(toSafeNum(res?.expiresInSeconds, QUOTE_LOCK_SECONDS));
     } catch {
@@ -238,7 +245,13 @@ export default function SwapScreen() {
     return () => clearInterval(interval);
   }, [numericAmount, fromToken.symbol, toToken.symbol, refreshSwapQuote]);
 
+  // Prefer live market pair pricing (fromUsd / toUsd) whenever live prices are available
+  // so the token equivalent and USD equivalent always stay aligned with live market prices.
   const activeQuote = useMemo(() => {
+    const liveSpot = buildLiveMarketQuote('live_market');
+    if (liveSpot && liveSpot.netToAmount > 0) {
+      return liveSpot;
+    }
     if (
       swapQuote &&
       swapQuote.fromAsset === fromToken.symbol &&
@@ -247,8 +260,8 @@ export default function SwapScreen() {
     ) {
       return swapQuote;
     }
-    return buildLiveMarketQuote('live_preview');
-  }, [swapQuote, fromToken.symbol, toToken.symbol, numericAmount, buildLiveMarketQuote]);
+    return null;
+  }, [buildLiveMarketQuote, swapQuote, fromToken.symbol, toToken.symbol, numericAmount]);
 
   const hasLivePrice = Boolean(activeQuote && activeQuote.netToAmount > 0);
   const estimatedOut = toSafeNum(activeQuote?.netToAmount, 0);
@@ -262,7 +275,7 @@ export default function SwapScreen() {
       minimumFractionDigits: 2,
       maximumFractionDigits: precision,
     })} ${toToken.symbol}`;
-  }, [hasLivePrice, fromToken.symbol, toToken.symbol, estimatedOut, toToken.symbol]);
+  }, [hasLivePrice, fromToken.symbol, toToken.symbol, estimatedOut]);
 
   const formattedEstimatedOutUsd = useMemo(() => {
     if (!hasLivePrice || fromToken.symbol === toToken.symbol || toTokenUsdPrice <= 0) {
