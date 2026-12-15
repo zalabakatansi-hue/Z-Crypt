@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   LayoutChangeEvent,
   PanResponder,
+  useColorScheme,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, {
@@ -27,6 +29,8 @@ import {
   RefreshCw,
   X,
   ArrowLeftRight,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
@@ -45,7 +49,43 @@ import { useAuth } from '../../services/authContext';
 type ChartMode = 'candles' | 'line';
 type QuoteCurrency = 'USD' | 'NGN';
 
-const TIMEFRAMES: TimeframeKey[] = ['1H', '1D', '7D', '1M', '1Y'];
+const TIMEFRAMES: TimeframeKey[] = [
+  '1m',
+  '5m',
+  '15m',
+  '30m',
+  '1H',
+  '1D',
+  '7D',
+  '1M',
+  '1Y',
+];
+
+const DARK_FALLBACK: AppTheme = {
+  bg: '#060B13',
+  card: '#0D1522',
+  cardElevated: '#142033',
+  textPrimary: '#F8FAFC',
+  textSecondary: '#94A3B8',
+  border: '#1E293B',
+  neonGreen: '#00E676',
+  neonCyan: '#22D3EE',
+  darkTextOnNeon: '#04120B',
+  danger: '#FF5C7A',
+} as AppTheme;
+
+const LIGHT_FALLBACK: AppTheme = {
+  bg: '#F8FAFC',
+  card: '#FFFFFF',
+  cardElevated: '#F1F5F9',
+  textPrimary: '#0F172A',
+  textSecondary: '#475569',
+  border: '#E2E8F0',
+  neonGreen: '#059669',
+  neonCyan: '#0284C7',
+  darkTextOnNeon: '#FFFFFF',
+  danger: '#E11D48',
+} as AppTheme;
 
 function buildPolyline(
   values: (number | null)[],
@@ -62,11 +102,41 @@ function buildPolyline(
   return parts.join(' ');
 }
 
+async function setLandscapeOrientation(landscape: boolean): Promise<void> {
+  try {
+    const ScreenOrientation = await import('expo-screen-orientation');
+    await ScreenOrientation.lockAsync(
+      landscape
+        ? ScreenOrientation.OrientationLock.LANDSCAPE
+        : ScreenOrientation.OrientationLock.PORTRAIT_UP
+    );
+  } catch {
+    // Optional package fallback
+  }
+}
+
 export default function MarketsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { theme, colorScheme } = useAppTheme();
-  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+  const systemScheme = useColorScheme();
+  const { theme: appTheme } = useAppTheme();
+  const { width: winW, height: winH } = useWindowDimensions();
+
+  const activeScheme: 'light' | 'dark' = systemScheme === 'light' ? 'light' : 'dark';
+  const effectiveTheme: AppTheme = useMemo(() => {
+    const base = activeScheme === 'dark' ? DARK_FALLBACK : LIGHT_FALLBACK;
+    return { ...base, ...appTheme };
+  }, [activeScheme, appTheme]);
+
+  const gridLineColor =
+    activeScheme === 'dark'
+      ? 'rgba(148, 163, 184, 0.13)'
+      : 'rgba(15, 23, 42, 0.08)';
+
+  const styles = useMemo(
+    () => createStyles(effectiveTheme, activeScheme),
+    [effectiveTheme, activeScheme]
+  );
 
   const initialSnap = marketSync.getSnapshot();
   const [tokens, setTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
@@ -75,9 +145,10 @@ export default function MarketsScreen() {
   const [isLive, setIsLive] = useState<boolean>(initialSnap.isLive);
 
   const [selectedSymbol, setSelectedSymbol] = useState<SyncedMarketToken['symbol'] | null>(null);
+  const [landscapeModalOpen, setLandscapeModalOpen] = useState<boolean>(false);
   const [chartMode, setChartMode] = useState<ChartMode>('candles');
   const [showMA, setShowMA] = useState<boolean>(true);
-  const [timeframe, setTimeframe] = useState<TimeframeKey>('1D');
+  const [timeframe, setTimeframe] = useState<TimeframeKey>('15m');
   const [quoteCurrency, setQuoteCurrency] = useState<QuoteCurrency>('USD');
   const [candles, setCandles] = useState<CandlePoint[]>([]);
   const [candleSource, setCandleSource] = useState<string | null>(null);
@@ -110,6 +181,22 @@ export default function MarketsScreen() {
       marketSync.syncNow(false).catch(() => {});
     }, [])
   );
+
+  const closeLandscape = useCallback(() => {
+    setLandscapeModalOpen(false);
+    setLandscapeOrientation(false).catch(() => {});
+  }, []);
+
+  const openLandscape = useCallback(() => {
+    setLandscapeModalOpen(true);
+    setLandscapeOrientation(true).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!selectedSymbol && landscapeModalOpen) {
+      closeLandscape();
+    }
+  }, [selectedSymbol, landscapeModalOpen, closeLandscape]);
 
   const loadLiveCandles = useCallback(
     async (
@@ -174,7 +261,7 @@ export default function MarketsScreen() {
     const poll = setInterval(() => {
       marketSync.syncNow(false).catch(() => {});
       loadLiveCandles(selectedSymbol, timeframe, quoteCurrency, false);
-    }, 15_000);
+    }, 10_000);
 
     return () => clearInterval(poll);
   }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles]);
@@ -225,17 +312,17 @@ export default function MarketsScreen() {
     if (!ts) return '';
     const d = new Date(ts);
     if (Number.isNaN(d.getTime())) return '';
-    if (timeframe === '1H' || timeframe === '1D') {
+    if (['1m', '5m', '15m', '30m', '1H', '1D'].includes(timeframe)) {
       return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
-  const mainHeight = 250;
-  const volHeight = 56;
+  const mainHeight = 230;
+  const volHeight = 52;
   const totalChartHeight = mainHeight + volHeight;
-  const padTop = 14;
-  const padBottom = 14;
+  const padTop = 12;
+  const padBottom = 12;
   const usableMainH = mainHeight - padTop - padBottom;
 
   const { minPrice, maxPrice, q1Price, q2Price, q3Price, stepX, maxVol } = useMemo(() => {
@@ -289,6 +376,19 @@ export default function MarketsScreen() {
     };
   }, [candles, chartMode, chartWidth]);
 
+  const verticalGridIndices = useMemo(() => {
+    if (candles.length < 4) return [];
+    const divisions = 5;
+    const indices: number[] = [];
+    for (let i = 1; i < divisions; i++) {
+      const idx = Math.floor((candles.length * i) / divisions);
+      if (idx > 0 && idx < candles.length - 1) {
+        indices.push(idx);
+      }
+    }
+    return indices;
+  }, [candles.length]);
+
   const toY = (price: number) => {
     const ratio = (price - minPrice) / (maxPrice - minPrice || 1);
     return padTop + (1 - ratio) * usableMainH;
@@ -318,6 +418,14 @@ export default function MarketsScreen() {
   const activeCandle = activeIndex >= 0 ? candles[activeIndex] : null;
   const latestCandle = candles.length > 0 ? candles[candles.length - 1] : null;
 
+  const periodReturnPct = useMemo(() => {
+    if (candles.length < 2) return null;
+    const firstOpen = candles[0].open;
+    const lastClose = candles[candles.length - 1].close;
+    if (!firstOpen || firstOpen <= 0) return null;
+    return ((lastClose - firstOpen) / firstOpen) * 100;
+  }, [candles]);
+
   const ma7Series = useMemo(() => computeSimpleMovingAverage(candles, 7), [candles]);
   const ma14Series = useMemo(() => computeSimpleMovingAverage(candles, 14), [candles]);
   const ma28Series = useMemo(() => computeSimpleMovingAverage(candles, 28), [candles]);
@@ -337,7 +445,7 @@ export default function MarketsScreen() {
     return candles[candles.length - 1].close >= candles[0].open;
   }, [candles, selectedToken]);
 
-  const trendColor = isTrendPositive ? theme.neonGreen : '#FF5C7A';
+  const trendColor = isTrendPositive ? effectiveTheme.neonGreen : '#FF5C7A';
 
   const { linePath, areaPath } = useMemo(() => {
     if (!candles.length) return { linePath: '', areaPath: '' };
@@ -367,6 +475,9 @@ export default function MarketsScreen() {
     }
   };
 
+  const landW = Math.max(winW, winH) - 32;
+  const landH = Math.max(220, Math.min(winW, winH) - 110);
+
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView
@@ -375,7 +486,7 @@ export default function MarketsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleManualRefresh}
-            tintColor={theme.neonGreen}
+            tintColor={effectiveTheme.neonGreen}
           />
         }
       >
@@ -391,7 +502,7 @@ export default function MarketsScreen() {
           </View>
 
           <TouchableOpacity style={styles.refreshBtn} onPress={handleManualRefresh}>
-            <RefreshCw size={16} color={theme.neonCyan} />
+            <RefreshCw size={16} color={effectiveTheme.neonCyan} />
           </TouchableOpacity>
         </View>
 
@@ -434,14 +545,14 @@ export default function MarketsScreen() {
                   ]}
                 >
                   {isUp ? (
-                    <TrendingUp size={11} color={theme.neonGreen} />
+                    <TrendingUp size={11} color={effectiveTheme.neonGreen} />
                   ) : (
                     <TrendingDown size={11} color="#FF5C7A" />
                   )}
                   <Text
                     style={[
                       styles.changeText,
-                      { color: isUp ? theme.neonGreen : '#FF5C7A' },
+                      { color: isUp ? effectiveTheme.neonGreen : '#FF5C7A' },
                     ]}
                   >
                     {isUp ? '+' : ''}
@@ -458,7 +569,10 @@ export default function MarketsScreen() {
         visible={Boolean(selectedToken)}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() => setSelectedSymbol(null)}
+        onRequestClose={() => {
+          closeLandscape();
+          setSelectedSymbol(null);
+        }}
       >
         <SafeAreaView style={styles.fullScreen}>
           {selectedToken && (
@@ -488,9 +602,12 @@ export default function MarketsScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.closeBtn}
-                    onPress={() => setSelectedSymbol(null)}
+                    onPress={() => {
+                      closeLandscape();
+                      setSelectedSymbol(null);
+                    }}
                   >
-                    <X size={20} color={theme.textPrimary} />
+                    <X size={20} color={effectiveTheme.textPrimary} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -504,7 +621,7 @@ export default function MarketsScreen() {
                         {
                           color:
                             selectedToken.change24h >= 0
-                              ? theme.neonGreen
+                              ? effectiveTheme.neonGreen
                               : '#FF5C7A',
                         },
                       ]}
@@ -525,7 +642,7 @@ export default function MarketsScreen() {
                           {
                             color:
                               selectedToken.change24h >= 0
-                                ? theme.neonGreen
+                                ? effectiveTheme.neonGreen
                                 : '#FF5C7A',
                           },
                         ]}
@@ -558,24 +675,28 @@ export default function MarketsScreen() {
                   </View>
                 </View>
 
-                <View style={styles.controlsStrip}>
-                  <View style={styles.tfRow}>
-                    {TIMEFRAMES.map((tf) => {
-                      const active = tf === timeframe;
-                      return (
-                        <TouchableOpacity
-                          key={tf}
-                          style={[styles.tfBtn, active && styles.tfBtnActive]}
-                          onPress={() => setTimeframe(tf)}
-                        >
-                          <Text style={[styles.tfText, active && styles.tfTextActive]}>
-                            {tf}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.tfScrollRow}
+                >
+                  {TIMEFRAMES.map((tf) => {
+                    const active = tf === timeframe;
+                    return (
+                      <TouchableOpacity
+                        key={tf}
+                        style={[styles.tfBtn, active && styles.tfBtnActive]}
+                        onPress={() => setTimeframe(tf)}
+                      >
+                        <Text style={[styles.tfText, active && styles.tfTextActive]}>
+                          {tf}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
 
+                <View style={styles.modeRow}>
                   <View style={styles.rightControls}>
                     <TouchableOpacity
                       style={[styles.maChip, showMA && styles.maChipActive]}
@@ -621,6 +742,11 @@ export default function MarketsScreen() {
                       </TouchableOpacity>
                     </View>
                   </View>
+
+                  <TouchableOpacity style={styles.expandBtn} onPress={openLandscape}>
+                    <Maximize2 size={13} color={effectiveTheme.neonCyan} />
+                    <Text style={styles.expandBtnText}>Full Chart</Text>
+                  </TouchableOpacity>
                 </View>
 
                 {showMA && (
@@ -628,7 +754,7 @@ export default function MarketsScreen() {
                     <Text style={[styles.maLegendItem, { color: '#F59E0B' }]}>
                       MA7: {activeMA7 ? formatQuotePrice(activeMA7) : '—'}
                     </Text>
-                    <Text style={[styles.maLegendItem, { color: theme.neonCyan }]}>
+                    <Text style={[styles.maLegendItem, { color: effectiveTheme.neonCyan }]}>
                       MA14: {activeMA14 ? formatQuotePrice(activeMA14) : '—'}
                     </Text>
                     <Text style={[styles.maLegendItem, { color: '#A855F7' }]}>
@@ -661,7 +787,7 @@ export default function MarketsScreen() {
                             O <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.open)}</Text>
                           </Text>
                           <Text style={styles.ohlcText}>
-                            H <Text style={[styles.ohlcStrong, { color: theme.neonGreen }]}>{formatQuotePrice(activeCandle.high)}</Text>
+                            H <Text style={[styles.ohlcStrong, { color: effectiveTheme.neonGreen }]}>{formatQuotePrice(activeCandle.high)}</Text>
                           </Text>
                           <Text style={styles.ohlcText}>
                             L <Text style={[styles.ohlcStrong, { color: '#FF5C7A' }]}>{formatQuotePrice(activeCandle.low)}</Text>
@@ -698,7 +824,7 @@ export default function MarketsScreen() {
 
                     {chartLoading ? (
                       <View style={styles.centerState}>
-                        <ActivityIndicator size="small" color={theme.neonGreen} />
+                        <ActivityIndicator size="small" color={effectiveTheme.neonGreen} />
                         <Text style={styles.stateText}>
                           Loading live {selectedToken.symbol} {timeframe} market feed...
                         </Text>
@@ -729,16 +855,32 @@ export default function MarketsScreen() {
 
                           {[maxPrice, q1Price, q2Price, q3Price, minPrice].map((lvl, i) => (
                             <Line
-                              key={i}
+                              key={`h_${i}`}
                               x1={0}
                               y1={toY(lvl)}
                               x2={chartWidth}
                               y2={toY(lvl)}
-                              stroke={theme.border}
-                              strokeDasharray={i === 2 ? '2 5' : '4 4'}
+                              stroke={gridLineColor}
+                              strokeDasharray={i === 0 || i === 4 ? undefined : '3 4'}
                               strokeWidth={1}
                             />
                           ))}
+
+                          {verticalGridIndices.map((idx) => {
+                            const gx = idx * stepX + stepX / 2;
+                            return (
+                              <Line
+                                key={`vgrid_${idx}`}
+                                x1={gx}
+                                y1={0}
+                                x2={gx}
+                                y2={totalChartHeight}
+                                stroke={gridLineColor}
+                                strokeDasharray="3 4"
+                                strokeWidth={1}
+                              />
+                            );
+                          })}
 
                           {latestY !== null && (
                             <Line
@@ -772,7 +914,7 @@ export default function MarketsScreen() {
                               const yOpen = toY(c.open);
                               const yClose = toY(c.close);
                               const bullish = c.close >= c.open;
-                              const color = bullish ? theme.neonGreen : '#FF5C7A';
+                              const color = bullish ? effectiveTheme.neonGreen : '#FF5C7A';
                               const bodyTop = Math.min(yOpen, yClose);
                               const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
 
@@ -813,7 +955,7 @@ export default function MarketsScreen() {
                                 <Path
                                   d={ma14Path}
                                   fill="none"
-                                  stroke={theme.neonCyan}
+                                  stroke={effectiveTheme.neonCyan}
                                   strokeWidth={1.3}
                                 />
                               ) : null}
@@ -833,7 +975,7 @@ export default function MarketsScreen() {
                             y1={mainHeight}
                             x2={chartWidth}
                             y2={mainHeight}
-                            stroke={theme.border}
+                            stroke={effectiveTheme.border}
                             strokeWidth={1}
                           />
 
@@ -854,7 +996,7 @@ export default function MarketsScreen() {
                                   y={totalChartHeight - barH - 2}
                                   width={candleWidth}
                                   height={barH}
-                                  fill={bullish ? theme.neonGreen : '#FF5C7A'}
+                                  fill={bullish ? effectiveTheme.neonGreen : '#FF5C7A'}
                                   opacity={0.45}
                                 />
                               );
@@ -867,7 +1009,7 @@ export default function MarketsScreen() {
                                 y1={2}
                                 x2={scrubX}
                                 y2={totalChartHeight - 2}
-                                stroke={theme.neonCyan}
+                                stroke={effectiveTheme.neonCyan}
                                 strokeWidth={1.2}
                                 strokeDasharray="3 3"
                               />
@@ -876,7 +1018,7 @@ export default function MarketsScreen() {
                                 y1={scrubY}
                                 x2={chartWidth}
                                 y2={scrubY}
-                                stroke={theme.neonCyan}
+                                stroke={effectiveTheme.neonCyan}
                                 strokeWidth={1.2}
                                 strokeDasharray="3 3"
                               />
@@ -884,15 +1026,18 @@ export default function MarketsScreen() {
                                 cx={scrubX}
                                 cy={scrubY}
                                 r={4.5}
-                                fill={theme.neonCyan}
-                                stroke={theme.card}
+                                fill={effectiveTheme.neonCyan}
+                                stroke={effectiveTheme.card}
                                 strokeWidth={1.5}
                               />
                             </>
                           )}
                         </Svg>
 
-                        <View style={styles.axisRight} pointerEvents="none">
+                        <View
+                          style={[styles.axisRight, { height: mainHeight }]}
+                          pointerEvents="none"
+                        >
                           <Text style={styles.boundText}>{formatQuotePrice(maxPrice)}</Text>
                           <Text style={styles.boundText}>{formatQuotePrice(q1Price)}</Text>
                           <Text style={styles.boundText}>{formatQuotePrice(q2Price)}</Text>
@@ -903,14 +1048,53 @@ export default function MarketsScreen() {
                     )}
                   </View>
 
+                  {candles.length > 2 && (
+                    <View style={styles.timeAxisRow}>
+                      <Text style={styles.timeAxisTick}>
+                        {formatTimestamp(candles[0].timestamp)}
+                      </Text>
+                      {verticalGridIndices.map((idx) => (
+                        <Text key={`t_${idx}`} style={styles.timeAxisTick}>
+                          {formatTimestamp(candles[idx]?.timestamp)}
+                        </Text>
+                      ))}
+                      <Text style={styles.timeAxisTick}>
+                        {formatTimestamp(candles[candles.length - 1].timestamp)}
+                      </Text>
+                    </View>
+                  )}
+
                   <View style={styles.volFooterRow}>
                     <Text style={styles.volCaption}>
                       {hasVolume
                         ? `Vol (${selectedToken.symbol}): ${formatVolume(activeCandle?.volume)}`
-                        : 'Volume: Unavailable on selected feed'}
+                        : 'Volume: Live OHLC feed'}
                     </Text>
                     <Text style={styles.volCaption}>
-                      {scrubIndex !== null ? 'Drag to scrub' : 'Tap/drag chart to inspect'}
+                      {scrubIndex !== null ? 'Scrubbing' : 'Drag chart to inspect'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.windowSummaryRow}>
+                    <Text style={styles.windowLabel}>
+                      {timeframe} Window ({candles.length} bars)
+                    </Text>
+                    <Text
+                      style={[
+                        styles.windowReturn,
+                        {
+                          color:
+                            periodReturnPct === null
+                              ? effectiveTheme.textSecondary
+                              : periodReturnPct >= 0
+                              ? effectiveTheme.neonGreen
+                              : '#FF5C7A',
+                        },
+                      ]}
+                    >
+                      {periodReturnPct === null
+                        ? '—'
+                        : `${periodReturnPct >= 0 ? '+' : ''}${periodReturnPct.toFixed(2)}%`}
                     </Text>
                   </View>
                 </View>
@@ -921,6 +1105,7 @@ export default function MarketsScreen() {
                   style={styles.buyBtn}
                   onPress={() => {
                     const coin = selectedToken.symbol;
+                    closeLandscape();
                     setSelectedSymbol(null);
                     router.push({ pathname: '/buy', params: { coin } });
                   }}
@@ -932,6 +1117,7 @@ export default function MarketsScreen() {
                   style={styles.sellBtn}
                   onPress={() => {
                     const coin = selectedToken.symbol;
+                    closeLandscape();
                     setSelectedSymbol(null);
                     router.push({ pathname: '/offramp', params: { coin } });
                   }}
@@ -942,13 +1128,244 @@ export default function MarketsScreen() {
                 <TouchableOpacity
                   style={styles.swapBtn}
                   onPress={() => {
+                    closeLandscape();
                     setSelectedSymbol(null);
                     router.push('/(tabs)/two');
                   }}
                 >
-                  <ArrowLeftRight size={15} color={theme.textPrimary} />
+                  <ArrowLeftRight size={15} color={effectiveTheme.textPrimary} />
                 </TouchableOpacity>
               </View>
+
+              <Modal
+                visible={landscapeModalOpen}
+                animationType="fade"
+                presentationStyle="fullScreen"
+                supportedOrientations={['landscape-left', 'landscape-right', 'portrait']}
+                onRequestClose={closeLandscape}
+              >
+                <SafeAreaView style={styles.landscapeScreen}>
+                  <View style={styles.landTopBar}>
+                    <View style={styles.landLeftInfo}>
+                      <Text style={styles.modalTitle}>
+                        {selectedToken.symbol} / {quoteCurrency} • {timeframe}
+                      </Text>
+                      <Text style={[styles.landSpotText, { color: trendColor }]}>
+                        {formatQuotePrice(
+                          quoteCurrency === 'NGN'
+                            ? selectedToken.usdPrice * ngnRate
+                            : selectedToken.usdPrice
+                        )}
+                      </Text>
+                    </View>
+
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.landTfRow}
+                    >
+                      {TIMEFRAMES.map((tf) => (
+                        <TouchableOpacity
+                          key={tf}
+                          style={[styles.tfBtn, tf === timeframe && styles.tfBtnActive]}
+                          onPress={() => setTimeframe(tf)}
+                        >
+                          <Text
+                            style={[styles.tfText, tf === timeframe && styles.tfTextActive]}
+                          >
+                            {tf}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+
+                    <TouchableOpacity style={styles.expandBtn} onPress={closeLandscape}>
+                      <Minimize2 size={14} color={effectiveTheme.neonCyan} />
+                      <Text style={styles.expandBtnText}>Exit</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <View
+                    style={[styles.landCanvasWrap, { width: landW, height: landH }]}
+                    onLayout={handleChartLayout}
+                    {...panResponder.panHandlers}
+                  >
+                    <View style={styles.watermarkWrap} pointerEvents="none">
+                      <Text style={styles.watermarkText}>ZCRYPT</Text>
+                    </View>
+
+                    {candles.length > 0 && (() => {
+                      const landPad = 16;
+                      const usableLandH = landH - landPad * 2;
+                      const toLandY = (price: number) => {
+                        const ratio = (price - minPrice) / (maxPrice - minPrice || 1);
+                        return landPad + (1 - ratio) * usableLandH;
+                      };
+                      const landMa7 = buildPolyline(ma7Series, stepX, toLandY);
+                      const landMa14 = buildPolyline(ma14Series, stepX, toLandY);
+                      const landMa28 = buildPolyline(ma28Series, stepX, toLandY);
+
+                      return (
+                        <>
+                          <Svg width={chartWidth} height={landH} style={{ zIndex: 1 }}>
+                            <Defs>
+                              <LinearGradient id="zcryptLandArea" x1="0" y1="0" x2="0" y2="1">
+                                <Stop offset="0%" stopColor={trendColor} stopOpacity="0.25" />
+                                <Stop offset="100%" stopColor={trendColor} stopOpacity="0.01" />
+                              </LinearGradient>
+                            </Defs>
+
+                            {[maxPrice, q1Price, q2Price, q3Price, minPrice].map((lvl, i) => (
+                              <Line
+                                key={`lh_${i}`}
+                                x1={0}
+                                y1={toLandY(lvl)}
+                                x2={chartWidth}
+                                y2={toLandY(lvl)}
+                                stroke={gridLineColor}
+                                strokeDasharray={i === 0 || i === 4 ? undefined : '3 4'}
+                                strokeWidth={1}
+                              />
+                            ))}
+
+                            {verticalGridIndices.map((idx) => {
+                              const gx = idx * stepX + stepX / 2;
+                              return (
+                                <Line
+                                  key={`lv_${idx}`}
+                                  x1={gx}
+                                  y1={0}
+                                  x2={gx}
+                                  y2={landH}
+                                  stroke={gridLineColor}
+                                  strokeDasharray="3 4"
+                                  strokeWidth={1}
+                                />
+                              );
+                            })}
+
+                            {chartMode === 'line' ? (
+                              <>
+                                <Path
+                                  d={`M ${candles
+                                    .map(
+                                      (c, idx) =>
+                                        `${(idx * stepX + stepX / 2).toFixed(1)},${toLandY(c.close).toFixed(1)}`
+                                    )
+                                    .join(' L ')} L ${((candles.length - 1) * stepX + stepX / 2).toFixed(1)},${(landPad + usableLandH).toFixed(1)} L ${(stepX / 2).toFixed(1)},${(landPad + usableLandH).toFixed(1)} Z`}
+                                  fill="url(#zcryptLandArea)"
+                                />
+                                <Path
+                                  d={`M ${candles
+                                    .map(
+                                      (c, idx) =>
+                                        `${(idx * stepX + stepX / 2).toFixed(1)},${toLandY(c.close).toFixed(1)}`
+                                    )
+                                    .join(' L ')}`}
+                                  fill="none"
+                                  stroke={trendColor}
+                                  strokeWidth={2.4}
+                                />
+                              </>
+                            ) : (
+                              candles.map((c, idx) => {
+                                const centerX = idx * stepX + stepX / 2;
+                                const yHigh = toLandY(c.high);
+                                const yLow = toLandY(c.low);
+                                const yOpen = toLandY(c.open);
+                                const yClose = toLandY(c.close);
+                                const bullish = c.close >= c.open;
+                                const color = bullish ? effectiveTheme.neonGreen : '#FF5C7A';
+                                const bodyTop = Math.min(yOpen, yClose);
+                                const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
+
+                                return (
+                                  <React.Fragment key={c.timestamp ?? idx}>
+                                    <Line
+                                      x1={centerX}
+                                      y1={yHigh}
+                                      x2={centerX}
+                                      y2={yLow}
+                                      stroke={color}
+                                      strokeWidth={1.4}
+                                    />
+                                    <Rect
+                                      x={centerX - candleWidth / 2}
+                                      y={bodyTop}
+                                      width={candleWidth}
+                                      height={bodyHeight}
+                                      rx={1}
+                                      fill={color}
+                                    />
+                                  </React.Fragment>
+                                );
+                              })
+                            )}
+
+                            {showMA && (
+                              <>
+                                {landMa7 ? (
+                                  <Path d={landMa7} fill="none" stroke="#F59E0B" strokeWidth={1.4} />
+                                ) : null}
+                                {landMa14 ? (
+                                  <Path
+                                    d={landMa14}
+                                    fill="none"
+                                    stroke={effectiveTheme.neonCyan}
+                                    strokeWidth={1.4}
+                                  />
+                                ) : null}
+                                {landMa28 ? (
+                                  <Path d={landMa28} fill="none" stroke="#A855F7" strokeWidth={1.4} />
+                                ) : null}
+                              </>
+                            )}
+
+                            {scrubX !== null && activeCandle && (
+                              <>
+                                <Line
+                                  x1={scrubX}
+                                  y1={2}
+                                  x2={scrubX}
+                                  y2={landH - 2}
+                                  stroke={effectiveTheme.neonCyan}
+                                  strokeWidth={1.2}
+                                  strokeDasharray="3 3"
+                                />
+                                <Line
+                                  x1={0}
+                                  y1={toLandY(activeCandle.close)}
+                                  x2={chartWidth}
+                                  y2={toLandY(activeCandle.close)}
+                                  stroke={effectiveTheme.neonCyan}
+                                  strokeWidth={1.2}
+                                  strokeDasharray="3 3"
+                                />
+                                <Circle
+                                  cx={scrubX}
+                                  cy={toLandY(activeCandle.close)}
+                                  r={4.5}
+                                  fill={effectiveTheme.neonCyan}
+                                  stroke={effectiveTheme.card}
+                                  strokeWidth={1.5}
+                                />
+                              </>
+                            )}
+                          </Svg>
+
+                          <View style={[styles.axisRight, { height: landH }]} pointerEvents="none">
+                            <Text style={styles.boundText}>{formatQuotePrice(maxPrice)}</Text>
+                            <Text style={styles.boundText}>{formatQuotePrice(q1Price)}</Text>
+                            <Text style={styles.boundText}>{formatQuotePrice(q2Price)}</Text>
+                            <Text style={styles.boundText}>{formatQuotePrice(q3Price)}</Text>
+                            <Text style={styles.boundText}>{formatQuotePrice(minPrice)}</Text>
+                          </View>
+                        </>
+                      );
+                    })()}
+                  </View>
+                </SafeAreaView>
+              </Modal>
             </>
           )}
         </SafeAreaView>
@@ -962,7 +1379,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const upBadgeBg = isDark ? '#07291E' : '#DCFCE7';
   const downBadgeBg = isDark ? '#2D0F19' : '#FFE4E6';
   const sellBg = isDark ? '#2D0F19' : '#FFE4E6';
-  const axisPillBg = isDark ? 'rgba(11, 20, 32, 0.76)' : 'rgba(255, 255, 255, 0.85)';
+  const axisPillBg = isDark ? 'rgba(11, 20, 32, 0.78)' : 'rgba(255, 255, 255, 0.88)';
   const watermarkColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(9, 17, 27, 0.05)';
 
   return StyleSheet.create({
@@ -1058,7 +1475,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 12,
-      marginBottom: 12,
+      marginBottom: 10,
     },
     heroLeft: { flex: 1.2 },
     heroPrice: { fontSize: 28, fontWeight: '900', letterSpacing: -0.5 },
@@ -1084,17 +1501,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     miniStatLabel: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
     miniStatVal: { color: t.textPrimary, fontSize: 10, fontWeight: '800' },
 
-    controlsStrip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      flexWrap: 'wrap',
-      gap: 8,
-      marginBottom: 8,
-    },
-    tfRow: { flexDirection: 'row', gap: 3 },
+    tfScrollRow: { gap: 4, paddingBottom: 8 },
     tfBtn: {
-      paddingHorizontal: 8,
+      paddingHorizontal: 9,
       paddingVertical: 5,
       borderRadius: 7,
       borderWidth: 1,
@@ -1104,6 +1513,13 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     tfText: { color: t.textSecondary, fontSize: 11, fontWeight: '800' },
     tfTextActive: { color: t.neonCyan },
 
+    modeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginBottom: 8,
+    },
     rightControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     maChip: {
       paddingHorizontal: 8,
@@ -1129,6 +1545,19 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     segBtnActive: { backgroundColor: t.neonGreen },
     segBtnText: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
     segBtnTextActive: { color: t.darkTextOnNeon },
+
+    expandBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 6,
+      borderRadius: 9,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+    },
+    expandBtnText: { color: t.neonCyan, fontSize: 10, fontWeight: '900' },
 
     maLegendRow: {
       flexDirection: 'row',
@@ -1205,11 +1634,14 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     retryText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
     axisRight: {
-      ...StyleSheet.absoluteFillObject,
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      left: 0,
       alignItems: 'flex-end',
       justifyContent: 'space-between',
-      paddingVertical: 6,
-      height: 250,
+      paddingVertical: 4,
+      zIndex: 2,
     },
     boundText: {
       color: t.textSecondary,
@@ -1219,6 +1651,18 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 4,
       paddingVertical: 1,
       borderRadius: 4,
+    },
+    timeAxisRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingTop: 5,
+      paddingHorizontal: 2,
+    },
+    timeAxisTick: {
+      color: t.textSecondary,
+      fontSize: 9,
+      fontWeight: '700',
     },
     volFooterRow: {
       flexDirection: 'row',
@@ -1230,6 +1674,17 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderTopColor: t.border,
     },
     volCaption: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
+    windowSummaryRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 6,
+      paddingTop: 6,
+      borderTopWidth: 1,
+      borderTopColor: t.border,
+    },
+    windowLabel: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
+    windowReturn: { fontSize: 11, fontWeight: '900' },
 
     fsFooter: {
       flexDirection: 'row',
@@ -1269,6 +1724,26 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
       borderRadius: 12,
       paddingVertical: 13,
+    },
+
+    landscapeScreen: { flex: 1, backgroundColor: t.bg, padding: 16 },
+    landTopBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      marginBottom: 10,
+    },
+    landLeftInfo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    landSpotText: { fontSize: 15, fontWeight: '900' },
+    landTfRow: { gap: 4 },
+    landCanvasWrap: {
+      backgroundColor: t.card,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      overflow: 'hidden',
+      position: 'relative',
     },
   });
 }
