@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -36,10 +36,13 @@ import {
   ChevronRight,
   ChevronDown,
   Layers,
+  Sun,
+  Moon,
 } from 'lucide-react-native';
 import * as SecureStore from 'expo-secure-store';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../../constants/theme';
+import { AppTheme, Theme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
 import * as PasskeyWallet from '../../services/passkeyWallet';
 import * as KycStorage from '../../services/kycStorage';
@@ -64,7 +67,6 @@ const CHAIN_SYNC_TIMEOUT_MS = 6_000;
 const PROFILE_ACCOUNT_ROUTE = '/(tabs)/account';
 const DEFAULT_APP_ICON = require('../../assets/images/icon.png');
 
-// Locked at 0 so testing starts from a clean zero balance across all tokens and refreshes
 const PERMANENT_BALANCE_VALUE = 0;
 
 type WalletAssetSymbol = Extract<MarketSymbol, 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB'>;
@@ -293,6 +295,7 @@ interface SwipeableNotificationRowProps {
   isUnread: boolean;
   onPress: () => void;
   onSwipeDelete: (id: string) => void;
+  styles: ReturnType<typeof createStyles>;
 }
 
 function SwipeableNotificationRow({
@@ -301,6 +304,7 @@ function SwipeableNotificationRow({
   isUnread,
   onPress,
   onSwipeDelete,
+  styles,
 }: SwipeableNotificationRowProps) {
   return (
     <SwipeableCleanRow onSwipeDelete={() => onSwipeDelete(item.id)}>
@@ -338,6 +342,9 @@ function SwipeableNotificationRow({
 export default function WalletHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { theme, colorScheme, setThemeChoice } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [ninDisplayName, setNinDisplayName] = useState<string>('');
   const [cryptoNickname, setCryptoNickname] = useState<string>('');
   const [avatarUri, setAvatarUri] = useState<string>('');
@@ -810,7 +817,10 @@ export default function WalletHomeScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
@@ -831,7 +841,7 @@ export default function WalletHomeScreen() {
             }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Menu size={20} color={Theme.textPrimary} />
+            <Menu size={20} color={theme.textPrimary} />
             {totalUnreadNotifications > 0 && (
               <View style={styles.topUnreadBadge}>
                 <Text style={styles.topUnreadBadgeText}>
@@ -848,7 +858,7 @@ export default function WalletHomeScreen() {
               style={styles.alertBody}
               onPress={() => handleBannerExpandAndRead(activeBanner)}
             >
-              <Bell size={16} color={Theme.neonGreen} />
+              <Bell size={16} color={theme.neonGreen} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.alertTitle}>{activeBanner.title}</Text>
                 <Text style={styles.alertMessage} numberOfLines={2}>
@@ -860,7 +870,7 @@ export default function WalletHomeScreen() {
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               onPress={() => setActiveBanner(null)}
             >
-              <X size={16} color={Theme.textSecondary} />
+              <X size={16} color={theme.textSecondary} />
             </TouchableOpacity>
           </View>
         )}
@@ -874,9 +884,9 @@ export default function WalletHomeScreen() {
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               {syncingChain ? (
-                <ActivityIndicator size="small" color={Theme.neonCyan} />
+                <ActivityIndicator size="small" color={theme.neonCyan} />
               ) : (
-                <RefreshCw size={14} color={Theme.neonCyan} />
+                <RefreshCw size={14} color={theme.neonCyan} />
               )}
             </TouchableOpacity>
           </View>
@@ -887,29 +897,29 @@ export default function WalletHomeScreen() {
 
           <View style={styles.primaryRow}>
             <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/buy')}>
-              <PlusCircle size={16} color={Theme.darkTextOnNeon} />
+              <PlusCircle size={16} color={theme.darkTextOnNeon} />
               <Text style={styles.actionBtnText}>Buy Crypto</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.sellBtn} onPress={() => router.push('/offramp')}>
-              <Landmark size={16} color={Theme.neonCyan} />
+              <Landmark size={16} color={theme.neonCyan} />
               <Text style={styles.sellBtnText}>Sell Crypto</Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.actionRow}>
             <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/receive')}>
-              <ArrowDownLeft size={15} color={Theme.neonGreen} />
+              <ArrowDownLeft size={15} color={theme.neonGreen} />
               <Text style={styles.secondaryBtnText}>Receive</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/send')}>
-              <Send size={14} color={Theme.neonGreen} />
+              <Send size={14} color={theme.neonGreen} />
               <Text style={styles.secondaryBtnText}>Send</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.secondaryBtn} onPress={() => router.push('/(tabs)/two')}>
-              <ArrowLeftRight size={14} color={Theme.neonCyan} />
+              <ArrowLeftRight size={14} color={theme.neonCyan} />
               <Text style={styles.secondaryBtnText}>Swap</Text>
             </TouchableOpacity>
           </View>
@@ -919,10 +929,10 @@ export default function WalletHomeScreen() {
           <TouchableOpacity style={styles.kycCard} onPress={() => router.push('/kyc')}>
             <View style={styles.rowBetween}>
               <View style={styles.rowGap}>
-                <ShieldCheck size={18} color={Theme.neonGreen} />
+                <ShieldCheck size={18} color={theme.neonGreen} />
                 <Text style={styles.kycTitle}>One-Time NIN Verification</Text>
               </View>
-              <ArrowUpRight size={18} color={Theme.textSecondary} />
+              <ArrowUpRight size={18} color={theme.textSecondary} />
             </View>
             <Text style={styles.kycSub}>
               Verify your 11-digit NIN + live selfie once to unlock full access and NGN bank payouts.
@@ -934,7 +944,7 @@ export default function WalletHomeScreen() {
           <>
             <View style={styles.sectionHeaderRow}>
               <View style={styles.rowGap}>
-                <History size={15} color={Theme.textSecondary} />
+                <History size={15} color={theme.textSecondary} />
                 <Text style={styles.sectionTitle}>RECENT ACTIVITY</Text>
               </View>
               <TouchableOpacity onPress={() => router.push('/transactions')}>
@@ -967,7 +977,7 @@ export default function WalletHomeScreen() {
         )}
 
         <View style={[styles.sectionHeader, { marginTop: recentTx.length > 0 ? 14 : 4 }]}>
-          <Wallet size={15} color={Theme.textSecondary} />
+          <Wallet size={15} color={theme.textSecondary} />
           <Text style={styles.sectionTitle}>MULTI-CHAIN BALANCES (TAP AN ASSET)</Text>
         </View>
 
@@ -1024,7 +1034,7 @@ export default function WalletHomeScreen() {
                     <Text style={styles.modalTitle}>{formatTxLabel(selectedTx)}</Text>
                   </View>
                   <TouchableOpacity onPress={() => setSelectedTx(null)}>
-                    <X size={20} color={Theme.textSecondary} />
+                    <X size={20} color={theme.textSecondary} />
                   </TouchableOpacity>
                 </View>
 
@@ -1143,7 +1153,7 @@ export default function WalletHomeScreen() {
                   </View>
                 </View>
                 <TouchableOpacity onPress={closeDrawer}>
-                  <X size={20} color={Theme.textSecondary} />
+                  <X size={20} color={theme.textSecondary} />
                 </TouchableOpacity>
               </View>
 
@@ -1152,18 +1162,18 @@ export default function WalletHomeScreen() {
                 onPress={() => handleDrawerNavigate(PROFILE_ACCOUNT_ROUTE)}
               >
                 <View style={styles.rowGap}>
-                  <User size={18} color={Theme.neonCyan} />
+                  <User size={18} color={theme.neonCyan} />
                   <Text style={styles.drawerItemText}>Profile</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.drawerItem} onPress={() => handleDrawerNavigate('/kyc')}>
                 <View style={styles.rowGap}>
-                  <ShieldCheck size={18} color={Theme.neonGreen} />
+                  <ShieldCheck size={18} color={theme.neonGreen} />
                   <Text style={styles.drawerItemText}>KYC (NIN Verification)</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1171,10 +1181,10 @@ export default function WalletHomeScreen() {
                 onPress={() => handleDrawerNavigate('/transactions')}
               >
                 <View style={styles.rowGap}>
-                  <History size={18} color={Theme.neonCyan} />
+                  <History size={18} color={theme.neonCyan} />
                   <Text style={styles.drawerItemText}>Transaction History</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1185,11 +1195,56 @@ export default function WalletHomeScreen() {
                 }}
               >
                 <View style={styles.rowGap}>
-                  <Layers size={18} color={Theme.neonCyan} />
+                  <Layers size={18} color={theme.neonCyan} />
                   <Text style={styles.drawerItemText}>Assets ({fundedAssets.length})</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
+
+              <View style={styles.drawerThemeRow}>
+                <View style={styles.rowGap}>
+                  {colorScheme === 'dark' ? (
+                    <Moon size={18} color={theme.neonCyan} />
+                  ) : (
+                    <Sun size={18} color={theme.neonGreen} />
+                  )}
+                  <Text style={styles.drawerItemText}>Theme</Text>
+                </View>
+                <View style={styles.themePills}>
+                  <TouchableOpacity
+                    style={[
+                      styles.themePill,
+                      colorScheme === 'light' && styles.themePillActive,
+                    ]}
+                    onPress={() => setThemeChoice('light')}
+                  >
+                    <Text
+                      style={[
+                        styles.themePillText,
+                        colorScheme === 'light' && styles.themePillTextActive,
+                      ]}
+                    >
+                      Light
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.themePill,
+                      colorScheme === 'dark' && styles.themePillActive,
+                    ]}
+                    onPress={() => setThemeChoice('dark')}
+                  >
+                    <Text
+                      style={[
+                        styles.themePillText,
+                        colorScheme === 'dark' && styles.themePillTextActive,
+                      ]}
+                    >
+                      Dark
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
 
               <TouchableOpacity
                 style={styles.drawerItem}
@@ -1201,10 +1256,10 @@ export default function WalletHomeScreen() {
                 }
               >
                 <View style={styles.rowGap}>
-                  <UserPlus size={18} color={Theme.neonGreen} />
+                  <UserPlus size={18} color={theme.neonGreen} />
                   <Text style={styles.drawerItemText}>Invite Friends</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1212,10 +1267,10 @@ export default function WalletHomeScreen() {
                 onPress={() => handleDrawerNavigate('/support')}
               >
                 <View style={styles.rowGap}>
-                  <Headphones size={18} color={Theme.neonCyan} />
+                  <Headphones size={18} color={theme.neonCyan} />
                   <Text style={styles.drawerItemText}>Customer Support</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1229,7 +1284,7 @@ export default function WalletHomeScreen() {
                 }}
               >
                 <View style={styles.rowGap}>
-                  <Bell size={18} color={Theme.neonGreen} />
+                  <Bell size={18} color={theme.neonGreen} />
                   <Text style={styles.drawerItemText}>
                     {unreadSystemAlertCount > 0
                       ? `System Notifications (${unreadSystemAlertCount})`
@@ -1237,9 +1292,9 @@ export default function WalletHomeScreen() {
                   </Text>
                 </View>
                 {sidebarNotificationsOpen ? (
-                  <ChevronDown size={16} color={Theme.neonGreen} />
+                  <ChevronDown size={16} color={theme.neonGreen} />
                 ) : (
-                  <ChevronRight size={16} color={Theme.textSecondary} />
+                  <ChevronRight size={16} color={theme.textSecondary} />
                 )}
               </TouchableOpacity>
 
@@ -1262,6 +1317,7 @@ export default function WalletHomeScreen() {
                           isUnread={isUnread}
                           onPress={() => handleNotificationCardPress(item.id)}
                           onSwipeDelete={handleDeleteNotification}
+                          styles={styles}
                         />
                       );
                     })
@@ -1279,10 +1335,10 @@ export default function WalletHomeScreen() {
                 }
               >
                 <View style={styles.rowGap}>
-                  <HelpCircle size={18} color={Theme.neonCyan} />
+                  <HelpCircle size={18} color={theme.neonCyan} />
                   <Text style={styles.drawerItemText}>Help Center</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1290,10 +1346,10 @@ export default function WalletHomeScreen() {
                 onPress={() => handleDrawerNavigate('/feedback')}
               >
                 <View style={styles.rowGap}>
-                  <MessageSquarePlus size={18} color={Theme.neonGreen} />
+                  <MessageSquarePlus size={18} color={theme.neonGreen} />
                   <Text style={styles.drawerItemText}>User Feedback</Text>
                 </View>
-                <ChevronRight size={16} color={Theme.textSecondary} />
+                <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
             </ScrollView>
           </View>
@@ -1317,7 +1373,7 @@ export default function WalletHomeScreen() {
             <View style={styles.rowBetween}>
               <Text style={styles.modalTitle}>Assets with Balance</Text>
               <TouchableOpacity onPress={() => setAssetsModalVisible(false)}>
-                <X size={20} color={Theme.textSecondary} />
+                <X size={20} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -1379,7 +1435,7 @@ export default function WalletHomeScreen() {
                     </Text>
                   </View>
                   <TouchableOpacity onPress={() => setSelectedAsset(null)}>
-                    <X size={20} color={Theme.textSecondary} />
+                    <X size={20} color={theme.textSecondary} />
                   </TouchableOpacity>
                 </View>
 
@@ -1501,377 +1557,419 @@ export default function WalletHomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 16 },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  brandLogo: { width: 26, height: 26, borderRadius: 6 },
-  brandTitle: { color: Theme.textPrimary, fontSize: 19, fontWeight: '900', letterSpacing: 1 },
-  menuBtn: {
-    position: 'relative',
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    padding: 8,
-    borderRadius: 10,
-  },
-  topUnreadBadge: {
-    position: 'absolute',
-    top: -5,
-    right: -5,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
-    borderRadius: 9,
-    backgroundColor: Theme.neonGreen,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topUnreadBadgeText: {
-    color: Theme.darkTextOnNeon,
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  alertBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: '#07291E',
-    borderRadius: 15,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    marginBottom: 14,
-  },
-  alertBody: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  alertTitle: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
-  alertMessage: { color: Theme.textPrimary, fontSize: 11, marginTop: 1 },
-  balanceCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 22,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  balanceLabel: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  usdAmount: { color: Theme.textPrimary, fontSize: 34, fontWeight: '900', marginTop: 8 },
-  primaryRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 13,
-    borderRadius: 14,
-  },
-  actionBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  sellBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingVertical: 13,
-    borderRadius: 14,
-  },
-  sellBtnText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
-  actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  secondaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingVertical: 11,
-    borderRadius: 14,
-  },
-  secondaryBtnText: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
-  kycCard: {
-    backgroundColor: '#071F29',
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    marginBottom: 14,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  assetLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  activityLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  kycTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  kycSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
-  sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
-  seeAllText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  activityCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 11,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 6,
-  },
-  activityTitle: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
-  activitySub: { color: Theme.neonCyan, fontSize: 10, marginTop: 1, fontWeight: '700' },
-  activityAmount: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
-  txStatusBadgeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginTop: 14,
-  },
-  txStatusValue: { color: Theme.neonCyan, fontSize: 12, fontWeight: '900' },
-  txDetailList: {
-    marginTop: 12,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 12,
-  },
-  txDetailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-    gap: 12,
-  },
-  txDetailLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  txDetailValue: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  txDetailMono: {
-    color: Theme.textPrimary,
-    fontSize: 11,
-    fontFamily: 'monospace',
-    maxWidth: 190,
-  },
-  txModalActions: { flexDirection: 'row', gap: 10, marginTop: 18, marginBottom: 8 },
-  assetCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 8,
-  },
-  assetSymbol: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetName: { color: Theme.textSecondary, fontSize: 13, fontWeight: '600' },
-  assetNet: { color: Theme.textSecondary, fontSize: 11, marginTop: 3 },
-  assetUsd: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  assetBal: { color: Theme.textSecondary, fontSize: 12, marginTop: 3 },
-  drawerBackdrop: {
-    flex: 1,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(0,0,0,0.65)',
-  },
-  drawerPanel: {
-    width: '80%',
-    maxWidth: 320,
-    backgroundColor: Theme.card,
-    height: '100%',
-    borderRightWidth: 1,
-    borderRightColor: Theme.border,
-  },
-  drawerScroll: {
-    paddingTop: 54,
-    paddingHorizontal: 18,
-    paddingBottom: 32,
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: 18,
-    marginBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  drawerLogo: { width: 32, height: 32, borderRadius: 8 },
-  drawerTitle: { color: Theme.textPrimary, fontSize: 15, fontWeight: '900' },
-  drawerSub: { color: Theme.textSecondary, fontSize: 11, marginTop: 1 },
-  drawerItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  drawerItemText: { color: Theme.textPrimary, fontSize: 14, fontWeight: '700' },
-  sidebarNotifList: {
-    paddingVertical: 8,
-    gap: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  sidebarNotifEmpty: {
-    color: Theme.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-    paddingVertical: 4,
-  },
-  sidebarNotifCard: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  sidebarNotifCardUnread: {
-    borderColor: Theme.neonCyan,
-  },
-  sidebarNotifCardExpanded: {
-    borderColor: Theme.neonGreen,
-    backgroundColor: '#07291E',
-  },
-  sidebarNotifTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sidebarNotifTitle: {
-    color: Theme.neonGreen,
-    fontSize: 12,
-    fontWeight: '800',
-    flex: 1,
-  },
-  sidebarNotifTime: {
-    color: Theme.textSecondary,
-    fontSize: 10,
-  },
-  sidebarNotifMsg: {
-    color: Theme.textPrimary,
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 4,
-  },
-  sidebarNotifMsgExpanded: {
-    marginTop: 6,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  emptyFundedText: {
-    color: Theme.textSecondary,
-    fontSize: 13,
-    marginTop: 16,
-    marginBottom: 12,
-    lineHeight: 19,
-  },
-  fundedRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalDismissArea: {
-    flex: 1,
-    width: '100%',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  modalNet: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 8 },
-  modalPrice: { color: Theme.textSecondary, fontSize: 13, marginTop: 10 },
-  modalBal: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
-  modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18, marginBottom: 14 },
-  assetModalHistorySection: {
-    borderTopWidth: 1,
-    borderTopColor: Theme.border,
-    paddingTop: 14,
-    marginBottom: 6,
-  },
-  assetModalHistoryHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  assetModalHistoryTitle: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-  },
-  assetModalEmptyTx: {
-    color: Theme.textSecondary,
-    fontSize: 12,
-    paddingVertical: 6,
-  },
-  assetModalTxRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 11,
-    paddingVertical: 8,
-    paddingHorizontal: 11,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 6,
-  },
-  fullHistoryBtn: {
-    marginTop: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingVertical: 11,
-    borderRadius: 13,
-  },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const bannerBg = isDark ? '#07291E' : '#DCFCE7';
+  const sellBg = isDark ? '#071F29' : '#E0F2FE';
+  const kycBg = isDark ? '#071F29' : '#E0F7FA';
+  const backdropBg = isDark ? 'rgba(0,0,0,0.65)' : 'rgba(9,17,27,0.45)';
+  const modalBackdropBg = isDark ? 'rgba(0,0,0,0.7)' : 'rgba(9,17,27,0.5)';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 16 },
+    topBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 12,
+    },
+    brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    brandLogo: { width: 26, height: 26, borderRadius: 6 },
+    brandTitle: { color: t.textPrimary, fontSize: 19, fontWeight: '900', letterSpacing: 1 },
+    menuBtn: {
+      position: 'relative',
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 8,
+      borderRadius: 10,
+    },
+    topUnreadBadge: {
+      position: 'absolute',
+      top: -5,
+      right: -5,
+      minWidth: 18,
+      height: 18,
+      paddingHorizontal: 4,
+      borderRadius: 9,
+      backgroundColor: t.neonGreen,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    topUnreadBadgeText: {
+      color: t.darkTextOnNeon,
+      fontSize: 10,
+      fontWeight: '900',
+    },
+    alertBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      backgroundColor: bannerBg,
+      borderRadius: 15,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+      marginBottom: 14,
+    },
+    alertBody: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    alertTitle: { color: t.neonGreen, fontSize: 12, fontWeight: '900' },
+    alertMessage: { color: t.textPrimary, fontSize: 11, marginTop: 1 },
+    balanceCard: {
+      backgroundColor: t.card,
+      borderRadius: 22,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    balanceLabel: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
+    usdAmount: { color: t.textPrimary, fontSize: 34, fontWeight: '900', marginTop: 8 },
+    primaryRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
+    actionBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 13,
+      borderRadius: 14,
+    },
+    actionBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+    sellBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: sellBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingVertical: 13,
+      borderRadius: 14,
+    },
+    sellBtnText: { color: t.neonCyan, fontSize: 13, fontWeight: '900' },
+    actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+    secondaryBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingVertical: 11,
+      borderRadius: 14,
+    },
+    secondaryBtnText: { color: t.textPrimary, fontSize: 12, fontWeight: '800' },
+    kycCard: {
+      backgroundColor: kycBg,
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      marginBottom: 14,
+    },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    assetLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    activityLeftRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+    kycTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '800' },
+    kycSub: { color: t.textSecondary, fontSize: 12, marginTop: 6, lineHeight: 17 },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+    sectionTitle: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
+    seeAllText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
+    activityCard: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: t.card,
+      borderRadius: 12,
+      paddingVertical: 8,
+      paddingHorizontal: 11,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 6,
+    },
+    activityTitle: { color: t.textPrimary, fontSize: 12, fontWeight: '800' },
+    activitySub: { color: t.neonCyan, fontSize: 10, marginTop: 1, fontWeight: '700' },
+    activityAmount: { color: t.neonGreen, fontSize: 12, fontWeight: '900' },
+    txStatusBadgeRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: sellBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      marginTop: 14,
+    },
+    txStatusValue: { color: t.neonCyan, fontSize: 12, fontWeight: '900' },
+    txDetailList: {
+      marginTop: 12,
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 12,
+    },
+    txDetailRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 11,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+      gap: 12,
+    },
+    txDetailLabel: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    txDetailValue: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    txDetailMono: {
+      color: t.textPrimary,
+      fontSize: 11,
+      fontFamily: 'monospace',
+      maxWidth: 190,
+    },
+    txModalActions: { flexDirection: 'row', gap: 10, marginTop: 18, marginBottom: 8 },
+    assetCard: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: t.card,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 8,
+    },
+    assetSymbol: { color: t.textPrimary, fontSize: 15, fontWeight: '800' },
+    assetName: { color: t.textSecondary, fontSize: 13, fontWeight: '600' },
+    assetNet: { color: t.textSecondary, fontSize: 11, marginTop: 3 },
+    assetUsd: { color: t.textPrimary, fontSize: 15, fontWeight: '800' },
+    assetBal: { color: t.textSecondary, fontSize: 12, marginTop: 3 },
+    drawerBackdrop: {
+      flex: 1,
+      flexDirection: 'row',
+      backgroundColor: backdropBg,
+    },
+    drawerPanel: {
+      width: '80%',
+      maxWidth: 320,
+      backgroundColor: t.card,
+      height: '100%',
+      borderRightWidth: 1,
+      borderRightColor: t.border,
+    },
+    drawerScroll: {
+      paddingTop: 54,
+      paddingHorizontal: 18,
+      paddingBottom: 32,
+    },
+    drawerHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingBottom: 18,
+      marginBottom: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    drawerLogo: { width: 32, height: 32, borderRadius: 8 },
+    drawerTitle: { color: t.textPrimary, fontSize: 15, fontWeight: '900' },
+    drawerSub: { color: t.textSecondary, fontSize: 11, marginTop: 1 },
+    drawerItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 14,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    drawerItemText: { color: t.textPrimary, fontSize: 14, fontWeight: '700' },
+    drawerThemeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 11,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    themePills: {
+      flexDirection: 'row',
+      backgroundColor: t.cardElevated,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 2,
+      gap: 2,
+    },
+    themePill: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    themePillActive: {
+      backgroundColor: t.neonGreen,
+    },
+    themePillText: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+    },
+    themePillTextActive: {
+      color: t.darkTextOnNeon,
+    },
+    sidebarNotifList: {
+      paddingVertical: 8,
+      gap: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    sidebarNotifEmpty: {
+      color: t.textSecondary,
+      fontSize: 12,
+      lineHeight: 17,
+      paddingVertical: 4,
+    },
+    sidebarNotifCard: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    sidebarNotifCardUnread: {
+      borderColor: t.neonCyan,
+    },
+    sidebarNotifCardExpanded: {
+      borderColor: t.neonGreen,
+      backgroundColor: bannerBg,
+    },
+    sidebarNotifTop: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 8,
+    },
+    sidebarNotifTitle: {
+      color: t.neonGreen,
+      fontSize: 12,
+      fontWeight: '800',
+      flex: 1,
+    },
+    sidebarNotifTime: {
+      color: t.textSecondary,
+      fontSize: 10,
+    },
+    sidebarNotifMsg: {
+      color: t.textPrimary,
+      fontSize: 11,
+      lineHeight: 16,
+      marginTop: 4,
+    },
+    sidebarNotifMsgExpanded: {
+      marginTop: 6,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    emptyFundedText: {
+      color: t.textSecondary,
+      fontSize: 13,
+      marginTop: 16,
+      marginBottom: 12,
+      lineHeight: 19,
+    },
+    fundedRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: modalBackdropBg,
+      justifyContent: 'flex-end',
+    },
+    modalDismissArea: {
+      flex: 1,
+      width: '100%',
+    },
+    modalCard: {
+      backgroundColor: t.card,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    modalTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '900' },
+    modalNet: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 8 },
+    modalPrice: { color: t.textSecondary, fontSize: 13, marginTop: 10 },
+    modalBal: { color: t.textPrimary, fontSize: 14, fontWeight: '800', marginTop: 4 },
+    modalActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18, marginBottom: 14 },
+    assetModalHistorySection: {
+      borderTopWidth: 1,
+      borderTopColor: t.border,
+      paddingTop: 14,
+      marginBottom: 6,
+    },
+    assetModalHistoryHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    assetModalHistoryTitle: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+    },
+    assetModalEmptyTx: {
+      color: t.textSecondary,
+      fontSize: 12,
+      paddingVertical: 6,
+    },
+    assetModalTxRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: t.cardElevated,
+      borderRadius: 11,
+      paddingVertical: 8,
+      paddingHorizontal: 11,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 6,
+    },
+    fullHistoryBtn: {
+      marginTop: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingVertical: 11,
+      borderRadius: 13,
+    },
+  });
+}
