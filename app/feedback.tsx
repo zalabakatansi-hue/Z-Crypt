@@ -31,7 +31,7 @@ import * as KycStorage from '../services/kycStorage';
 import * as FeedbackApi from '../services/feedbackApi';
 import { useAuth } from '../services/authContext';
 
-const FEEDBACK_EMAIL = 'feedback@zcrypt.app';
+const FEEDBACK_EMAIL = 'admin@zcrypt.ng';
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
 
