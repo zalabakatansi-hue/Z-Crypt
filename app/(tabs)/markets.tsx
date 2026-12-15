@@ -1,3 +1,4 @@
+// File: app/(tabs)/markets.tsx
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
@@ -10,7 +11,6 @@ import {
   ActivityIndicator,
   LayoutChangeEvent,
   PanResponder,
-  useColorScheme,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -120,11 +120,12 @@ async function lockDeviceOrientation(mode: 'landscape' | 'portrait'): Promise<vo
 export default function MarketsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const systemScheme = useColorScheme();
-  const { theme: appTheme } = useAppTheme();
+  const {
+    theme: appTheme,
+    colorScheme: activeScheme,
+  } = useAppTheme();
   const { width: winW, height: winH } = useWindowDimensions();
 
-  const activeScheme: 'light' | 'dark' = systemScheme === 'light' ? 'light' : 'dark';
   const effectiveTheme: AppTheme = useMemo(() => {
     const base = activeScheme === 'dark' ? DARK_FALLBACK : LIGHT_FALLBACK;
     return { ...base, ...appTheme };
@@ -450,11 +451,11 @@ export default function MarketsScreen() {
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
-  const mainHeight = isLandscapeFull ? Math.max(190, Math.min(winW, winH) - 140) : 200;
-  const volHeight = isLandscapeFull ? 64 : 82;
+  const mainHeight = isLandscapeFull ? Math.max(210, Math.min(winW, winH) - 112) : 200;
+  const volHeight = isLandscapeFull ? 54 : 82;
   const totalChartHeight = mainHeight + volHeight;
-  const padTop = 12;
-  const padBottom = 12;
+  const padTop = 10;
+  const padBottom = 10;
   const usableMainH = mainHeight - padTop - padBottom;
 
   const {
@@ -733,7 +734,7 @@ export default function MarketsScreen() {
   };
 
   const renderChartCanvas = () => (
-    <View style={styles.chartCard}>
+    <View style={[styles.chartCard, isLandscapeFull && styles.landscapeChartCard]}>
       <View
         style={[styles.canvasWrap, { height: totalChartHeight }]}
         onLayout={handleChartLayout}
@@ -1175,19 +1176,22 @@ export default function MarketsScreen() {
           setSelectedSymbol(null);
         }}
       >
-        <SafeAreaView style={styles.fullScreen}>
+        <SafeAreaView
+          style={styles.fullScreen}
+          edges={isLandscapeFull ? ['left', 'right'] : ['top', 'bottom', 'left', 'right']}
+        >
           {selectedToken && (
             <>
-              <View style={styles.fsHeader}>
+              <View style={[styles.fsHeader, isLandscapeFull && styles.landscapeHeader]}>
                 <View style={styles.leftCol}>
-                  <CoinIcon symbol={selectedToken.symbol} size={isLandscapeFull ? 28 : 36} />
+                  <CoinIcon symbol={selectedToken.symbol} size={isLandscapeFull ? 24 : 36} />
                   <View>
-                    <Text style={styles.modalTitle}>
-                      {selectedToken.symbol} / {quoteCurrency}
+                    <Text style={styles.modalTitle} numberOfLines={1}>
+                      {selectedToken.symbol}/{quoteCurrency}
                       {isLandscapeFull ? ` • ${timeframe}` : ''}
                     </Text>
                     {!isLandscapeFull && (
-                      <Text style={styles.modalSub}>
+                      <Text style={styles.modalSub} numberOfLines={1}>
                         {selectedToken.name}
                         {formattedTag ? ` • ${formattedTag}` : ''}
                       </Text>
@@ -1195,29 +1199,30 @@ export default function MarketsScreen() {
                   </View>
                 </View>
 
-                <View style={styles.headerRightGroup}>
-                  {isLandscapeFull && (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.landTfRow}
-                    >
-                      {TIMEFRAMES.map((tf) => (
-                        <TouchableOpacity
-                          key={tf}
-                          style={[styles.tfBtn, tf === timeframe && styles.tfBtnActive]}
-                          onPress={() => setTimeframe(tf)}
+                {isLandscapeFull && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ flex: 1 }}
+                    contentContainerStyle={styles.landTfRow}
+                  >
+                    {TIMEFRAMES.map((tf) => (
+                      <TouchableOpacity
+                        key={tf}
+                        style={[styles.tfBtn, tf === timeframe && styles.tfBtnActive]}
+                        onPress={() => setTimeframe(tf)}
+                      >
+                        <Text
+                          style={[styles.tfText, tf === timeframe && styles.tfTextActive]}
                         >
-                          <Text
-                            style={[styles.tfText, tf === timeframe && styles.tfTextActive]}
-                          >
-                            {tf}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
-                  )}
+                          {tf}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
 
+                <View style={styles.headerRightGroup}>
                   {!isLandscapeFull && (
                     <TouchableOpacity
                       style={styles.currencyToggle}
@@ -1253,7 +1258,7 @@ export default function MarketsScreen() {
                       setSelectedSymbol(null);
                     }}
                   >
-                    <X size={20} color={effectiveTheme.textPrimary} />
+                    <X size={18} color={effectiveTheme.textPrimary} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1261,22 +1266,48 @@ export default function MarketsScreen() {
               {isLandscapeFull ? (
                 <View style={styles.landscapeBody}>
                   <View style={styles.landSubBar}>
-                    <Text style={[styles.landSpotPrice, { color: trendColor }]}>
-                      {quoteCurrency === 'NGN'
-                        ? formatNgn(selectedToken.usdPrice * ngnRate)
-                        : formatUsd(selectedToken.usdPrice)}
-                    </Text>
+                    <View style={styles.landSubLeft}>
+                      <Text style={[styles.landSpotPrice, { color: trendColor }]}>
+                        {quoteCurrency === 'NGN'
+                          ? formatNgn(selectedToken.usdPrice * ngnRate)
+                          : formatUsd(selectedToken.usdPrice)}
+                      </Text>
+                      {showMA && (
+                        <View style={styles.landMaGroup}>
+                          <Text style={[styles.maLegendItem, { color: '#F59E0B' }]}>
+                            MA7: {activeMA7 ? formatQuotePrice(activeMA7) : '—'}
+                          </Text>
+                          <Text style={[styles.maLegendItem, { color: effectiveTheme.neonCyan }]}>
+                            MA14: {activeMA14 ? formatQuotePrice(activeMA14) : '—'}
+                          </Text>
+                          <Text style={[styles.maLegendItem, { color: '#A855F7' }]}>
+                            MA28: {activeMA28 ? formatQuotePrice(activeMA28) : '—'}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
 
-                    <View style={styles.zoomControls}>
-                      <TouchableOpacity style={styles.zoomBtn} onPress={handleZoomOut}>
-                        <ZoomOut size={14} color={effectiveTheme.textPrimary} />
+                    <View style={styles.rightControls}>
+                      <TouchableOpacity
+                        style={[styles.maChip, showMA && styles.maChipActive]}
+                        onPress={() => setShowMA((prev) => !prev)}
+                      >
+                        <Text style={[styles.maChipText, showMA && styles.maChipTextActive]}>
+                          MA
+                        </Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={styles.zoomResetBtn} onPress={handleResetZoom}>
-                        <Text style={styles.zoomResetText}>{zoomLevel.toFixed(1)}x</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.zoomBtn} onPress={handleZoomIn}>
-                        <ZoomIn size={14} color={effectiveTheme.textPrimary} />
-                      </TouchableOpacity>
+
+                      <View style={styles.zoomControls}>
+                        <TouchableOpacity style={styles.zoomBtn} onPress={handleZoomOut}>
+                          <ZoomOut size={13} color={effectiveTheme.textPrimary} />
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.zoomResetBtn} onPress={handleResetZoom}>
+                          <Text style={styles.zoomResetText}>{zoomLevel.toFixed(1)}x</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity style={styles.zoomBtn} onPress={handleZoomIn}>
+                          <ZoomIn size={13} color={effectiveTheme.textPrimary} />
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   </View>
 
@@ -1638,7 +1669,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
       marginBottom: 10,
     },
-    leftCol: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+    leftCol: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
     symbolText: { color: t.textPrimary, fontSize: 15, fontWeight: '900' },
     nameText: { color: t.textSecondary, fontSize: 11, marginTop: 2 },
     chartCol: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -1670,7 +1701,12 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       backgroundColor: t.card,
       gap: 8,
     },
-    headerRightGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+    landscapeHeader: {
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+      gap: 6,
+    },
+    headerRightGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
     currencyToggle: {
       paddingHorizontal: 9,
       paddingVertical: 6,
@@ -1681,9 +1717,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     currencyToggleText: { color: t.neonCyan, fontSize: 11, fontWeight: '900' },
     closeBtn: {
-      width: 34,
-      height: 34,
-      borderRadius: 11,
+      width: 32,
+      height: 32,
+      borderRadius: 10,
       backgroundColor: t.cardElevated,
       borderWidth: 1,
       borderColor: t.border,
@@ -1727,8 +1763,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
     tfScrollRow: { gap: 4, paddingBottom: 8 },
     tfBtn: {
-      paddingHorizontal: 9,
-      paddingVertical: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
       borderRadius: 7,
       borderWidth: 1,
       borderColor: 'transparent',
@@ -1780,14 +1816,14 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       overflow: 'hidden',
     },
     zoomBtn: {
-      paddingHorizontal: 8,
-      paddingVertical: 5,
+      paddingHorizontal: 7,
+      paddingVertical: 4,
       alignItems: 'center',
       justifyContent: 'center',
     },
     zoomResetBtn: {
       paddingHorizontal: 6,
-      paddingVertical: 5,
+      paddingVertical: 4,
       borderLeftWidth: 1,
       borderRightWidth: 1,
       borderColor: t.border,
@@ -1803,7 +1839,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       gap: 4,
       paddingHorizontal: 8,
-      paddingVertical: 6,
+      paddingVertical: 5,
       borderRadius: 9,
       backgroundColor: t.cardElevated,
       borderWidth: 1,
@@ -1856,6 +1892,12 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderWidth: 1,
       borderColor: t.border,
       width: '100%',
+    },
+    landscapeChartCard: {
+      backgroundColor: t.bg,
+      borderRadius: 0,
+      borderWidth: 0,
+      padding: 4,
     },
     canvasWrap: { width: '100%', position: 'relative' },
     watermarkWrap: {
@@ -1933,7 +1975,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingTop: 5,
+      paddingTop: 4,
       paddingHorizontal: 2,
     },
     timeAxisTick: {
@@ -1947,8 +1989,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       flexWrap: 'wrap',
       gap: 6,
-      marginTop: 6,
-      paddingTop: 6,
+      marginTop: 5,
+      paddingTop: 5,
       borderTopWidth: 1,
       borderTopColor: t.border,
     },
@@ -1964,8 +2006,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginTop: 6,
-      paddingTop: 6,
+      marginTop: 5,
+      paddingTop: 5,
       borderTopWidth: 1,
       borderTopColor: t.border,
     },
@@ -2067,23 +2109,39 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
     landscapeBody: {
       flex: 1,
-      paddingHorizontal: 12,
-      paddingBottom: 10,
+      paddingHorizontal: 4,
+      paddingBottom: 4,
       width: '100%',
     },
     landSubBar: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingVertical: 6,
+      paddingHorizontal: 4,
+      paddingVertical: 3,
+      gap: 8,
+    },
+    landSubLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 10,
+      flex: 1,
+    },
+    landMaGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flexWrap: 'wrap',
     },
     landSpotPrice: {
-      fontSize: 16,
+      fontSize: 15,
       fontWeight: '900',
     },
     landTfRow: {
-      gap: 4,
+      gap: 2,
       alignItems: 'center',
+      paddingHorizontal: 4,
     },
   });
 }
