@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -18,9 +18,12 @@ import {
   Lock,
   LogOut,
   UserCheck,
+  Sun,
+  Moon,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
 import {
   getStoredPasskeyWallet,
@@ -33,6 +36,9 @@ import { useAuth } from '../../services/authContext';
 export default function AccountSecurityScreen() {
   const router = useRouter();
   const { user, isAuthenticated, signOut } = useAuth();
+  const { theme, colorScheme, setThemeChoice } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [kycVerified, setKycVerified] = useState(false);
 
@@ -93,7 +99,7 @@ export default function AccountSecurityScreen() {
           <View style={styles.card}>
             <View style={styles.rowBetween}>
               <View style={styles.rowGap}>
-                <UserCheck size={20} color={Theme.neonGreen} />
+                <UserCheck size={20} color={theme.neonGreen} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {formattedTag || user.fullName || user.email}
@@ -116,7 +122,7 @@ export default function AccountSecurityScreen() {
           >
             <View style={styles.rowBetween}>
               <View style={styles.rowGap}>
-                <UserCheck size={20} color={Theme.neonCyan} />
+                <UserCheck size={20} color={theme.neonCyan} />
                 <View>
                   <Text style={styles.cardTitle}>Sign In or Reserve @tag.zc</Text>
                   <Text style={styles.cardSub}>
@@ -124,7 +130,7 @@ export default function AccountSecurityScreen() {
                   </Text>
                 </View>
               </View>
-              <ChevronRight size={18} color={Theme.textSecondary} />
+              <ChevronRight size={18} color={theme.textSecondary} />
             </View>
           </TouchableOpacity>
         )}
@@ -132,7 +138,59 @@ export default function AccountSecurityScreen() {
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
-              <KeyRound size={20} color={Theme.neonGreen} />
+              {colorScheme === 'dark' ? (
+                <Moon size={20} color={theme.neonCyan} />
+              ) : (
+                <Sun size={20} color={theme.neonGreen} />
+              )}
+              <View>
+                <Text style={styles.cardTitle}>Appearance</Text>
+                <Text style={styles.cardSub}>
+                  {colorScheme === 'dark' ? 'Dark theme active' : 'Light theme active'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.themePills}>
+              <TouchableOpacity
+                style={[
+                  styles.themePill,
+                  colorScheme === 'light' && styles.themePillActive,
+                ]}
+                onPress={() => setThemeChoice('light')}
+              >
+                <Text
+                  style={[
+                    styles.themePillText,
+                    colorScheme === 'light' && styles.themePillTextActive,
+                  ]}
+                >
+                  Light
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.themePill,
+                  colorScheme === 'dark' && styles.themePillActive,
+                ]}
+                onPress={() => setThemeChoice('dark')}
+              >
+                <Text
+                  style={[
+                    styles.themePillText,
+                    colorScheme === 'dark' && styles.themePillTextActive,
+                  ]}
+                >
+                  Dark
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.rowBetween}>
+            <View style={styles.rowGap}>
+              <KeyRound size={20} color={theme.neonGreen} />
               <View>
                 <Text style={styles.cardTitle}>MPC Passkey Vault</Text>
                 <Text style={styles.cardSub}>
@@ -153,7 +211,7 @@ export default function AccountSecurityScreen() {
             <View style={styles.rowGap}>
               <ShieldCheck
                 size={20}
-                color={kycVerified ? Theme.neonGreen : Theme.neonCyan}
+                color={kycVerified ? theme.neonGreen : theme.neonCyan}
               />
               <View>
                 <Text style={styles.cardTitle}>NIN & Liveness Compliance</Text>
@@ -164,20 +222,20 @@ export default function AccountSecurityScreen() {
                 </Text>
               </View>
             </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
+            <ChevronRight size={18} color={theme.textSecondary} />
           </View>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/transactions')}>
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
-              <History size={20} color={Theme.neonCyan} />
+              <History size={20} color={theme.neonCyan} />
               <View>
                 <Text style={styles.cardTitle}>Transaction & Alert History</Text>
                 <Text style={styles.cardSub}>View all NGN orders, swaps & notifications</Text>
               </View>
             </View>
-            <ChevronRight size={18} color={Theme.textSecondary} />
+            <ChevronRight size={18} color={theme.textSecondary} />
           </View>
         </TouchableOpacity>
 
@@ -198,7 +256,7 @@ export default function AccountSecurityScreen() {
                   </Text>
                 </View>
               </View>
-              <Copy size={16} color={Theme.neonCyan} />
+              <Copy size={16} color={theme.neonCyan} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -214,7 +272,7 @@ export default function AccountSecurityScreen() {
                   </Text>
                 </View>
               </View>
-              <Copy size={16} color={Theme.neonCyan} />
+              <Copy size={16} color={theme.neonCyan} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -230,13 +288,13 @@ export default function AccountSecurityScreen() {
                   </Text>
                 </View>
               </View>
-              <Copy size={16} color={Theme.neonCyan} />
+              <Copy size={16} color={theme.neonCyan} />
             </TouchableOpacity>
           </>
         )}
 
         <View style={styles.footerRow}>
-          <Lock size={14} color={Theme.textSecondary} />
+          <Lock size={14} color={theme.textSecondary} />
           <Text style={styles.footerText}>
             Z-Crypt never stores your private keys on any server.
           </Text>
@@ -246,76 +304,105 @@ export default function AccountSecurityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  pageTitle: {
-    color: Theme.textPrimary,
-    fontSize: 22,
-    fontWeight: '900',
-    marginBottom: 16,
-  },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 12,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
-  cardTitle: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  cardSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  pillBtn: {
-    backgroundColor: '#07291E',
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-  },
-  pillBtnText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '900' },
-  signOutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(248, 113, 113, 0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.35)',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  signOutText: { color: '#F87171', fontSize: 12, fontWeight: '800' },
-  sectionLabel: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginTop: 10,
-    marginBottom: 10,
-  },
-  addrCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: Theme.card,
-    borderRadius: 15,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 10,
-  },
-  addrTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  addrValue: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 18,
-  },
-  footerText: { color: Theme.textSecondary, fontSize: 12 },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const pillBg = scheme === 'dark' ? '#07291E' : '#DCFCE7';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    pageTitle: {
+      color: t.textPrimary,
+      fontSize: 22,
+      fontWeight: '900',
+      marginBottom: 16,
+    },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 18,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 12,
+    },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+    cardTitle: { color: t.textPrimary, fontSize: 15, fontWeight: '800' },
+    cardSub: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    themePills: {
+      flexDirection: 'row',
+      backgroundColor: t.cardElevated,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 3,
+      gap: 3,
+    },
+    themePill: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    themePillActive: {
+      backgroundColor: t.neonGreen,
+    },
+    themePillText: {
+      color: t.textSecondary,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    themePillTextActive: {
+      color: t.darkTextOnNeon,
+    },
+    pillBtn: {
+      backgroundColor: pillBg,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+    },
+    pillBtnText: { color: t.neonGreen, fontSize: 12, fontWeight: '900' },
+    signOutBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: 'rgba(248, 113, 113, 0.1)',
+      borderWidth: 1,
+      borderColor: 'rgba(248, 113, 113, 0.35)',
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 999,
+    },
+    signOutText: { color: '#F87171', fontSize: 12, fontWeight: '800' },
+    sectionLabel: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginTop: 10,
+      marginBottom: 10,
+    },
+    addrCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      backgroundColor: t.card,
+      borderRadius: 15,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 10,
+    },
+    addrTitle: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    addrValue: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    footerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      marginTop: 18,
+    },
+    footerText: { color: t.textSecondary, fontSize: 12 },
+  });
+}
