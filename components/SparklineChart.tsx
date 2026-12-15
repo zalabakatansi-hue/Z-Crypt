@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import Svg, { Polyline, Defs, LinearGradient, Stop, Polygon } from 'react-native-svg';
+import { useAppTheme } from '../app/_layout';
 
 interface SparklineChartProps {
   data: number[];
@@ -17,24 +18,38 @@ export function SparklineChart({
   isPositive = true,
   showArea = true,
 }: SparklineChartProps) {
-  const pointsArray = Array.isArray(data) && data.length >= 2 ? data : [1, 1.01, 0.99, 1.02];
-  const min = Math.min(...pointsArray);
-  const max = Math.max(...pointsArray);
-  const range = max - min || 1;
-  const padY = 4;
-  const innerH = Math.max(1, height - padY * 2);
+  const { theme, colorScheme } = useAppTheme();
 
-  const coords = pointsArray.map((val, idx) => {
-    const x = (idx / (pointsArray.length - 1)) * width;
-    const normalized = (val - min) / range;
-    const y = padY + (1 - normalized) * innerH;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
+  const { linePoints, areaPoints, strokeColor, gradId, topOpacity } = useMemo(() => {
+    const pointsArray =
+      Array.isArray(data) && data.length >= 2 ? data : [1, 1.01, 0.99, 1.02];
+    const min = Math.min(...pointsArray);
+    const max = Math.max(...pointsArray);
+    const range = max - min || 1;
+    const padY = 4;
+    const innerH = Math.max(1, height - padY * 2);
 
-  const linePoints = coords.join(' ');
-  const areaPoints = `0,${height} ${linePoints} ${width},${height}`;
-  const strokeColor = isPositive ? '#00F59B' : '#FF5C7A';
-  const gradId = `sparkGrad_${isPositive ? 'up' : 'down'}_${width}_${height}`;
+    const coords = pointsArray.map((val, idx) => {
+      const x = (idx / (pointsArray.length - 1)) * width;
+      const normalized = (val - min) / range;
+      const y = padY + (1 - normalized) * innerH;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+
+    const line = coords.join(' ');
+    const area = `0,${height} ${line} ${width},${height}`;
+    const color = isPositive ? theme.neonGreen : theme.danger;
+    const id = `sparkGrad_${colorScheme}_${isPositive ? 'up' : 'down'}_${width}_${height}`;
+    const opacity = colorScheme === 'dark' ? '0.28' : '0.18';
+
+    return {
+      linePoints: line,
+      areaPoints: area,
+      strokeColor: color,
+      gradId: id,
+      topOpacity: opacity,
+    };
+  }, [data, width, height, isPositive, theme.neonGreen, theme.danger, colorScheme]);
 
   return (
     <View style={{ width, height }}>
@@ -43,7 +58,7 @@ export function SparklineChart({
           <>
             <Defs>
               <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
+                <Stop offset="0%" stopColor={strokeColor} stopOpacity={topOpacity} />
                 <Stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
               </LinearGradient>
             </Defs>
