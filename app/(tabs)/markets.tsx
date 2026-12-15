@@ -172,9 +172,9 @@ export default function MarketsScreen() {
 
   const pinchStartDistance = useRef<number | null>(null);
   const pinchStartZoom = useRef<number>(1);
-  const panStartX = useRef<number | null>(null);
+  const panStartPageX = useRef<number | null>(null);
   const panStartOffset = useRef<number>(0);
-  const didPanMove = useRef<boolean>(false);
+  const didDragMove = useRef<boolean>(false);
 
   const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
 
@@ -564,12 +564,18 @@ export default function MarketsScreen() {
     return padTop + (1 - ratio) * usableMainH;
   };
 
-  const updateScrubFromX = (xPos: number) => {
-    if (!visibleCandles.length || stepX <= 0) return;
-    const clamped = Math.max(0, Math.min(chartWidth - 1, xPos));
-    const idx = Math.min(visibleCandles.length - 1, Math.max(0, Math.floor(clamped / stepX)));
-    setScrubIndex(idx);
-  };
+  const updateScrubFromX = useCallback(
+    (xPos: number) => {
+      if (!visibleCandles.length || stepX <= 0) return;
+      const clamped = Math.max(0, Math.min(chartWidth - 1, xPos));
+      const idx = Math.min(
+        visibleCandles.length - 1,
+        Math.max(0, Math.floor(clamped / stepX))
+      );
+      setScrubIndex((prev) => (prev === idx ? prev : idx));
+    },
+    [visibleCandles.length, stepX, chartWidth]
+  );
 
   const getTouchDistance = (touches: any[]) => {
     if (!touches || touches.length < 2) return null;
@@ -592,15 +598,16 @@ export default function MarketsScreen() {
           if (touches && touches.length >= 2) {
             pinchStartDistance.current = getTouchDistance(touches);
             pinchStartZoom.current = zoomLevel;
-            panStartX.current = null;
-            didPanMove.current = true;
+            panStartPageX.current = null;
+            didDragMove.current = true;
             setScrubIndex(null);
             return;
           }
           pinchStartDistance.current = null;
-          panStartX.current = evt.nativeEvent.locationX;
+          panStartPageX.current = evt.nativeEvent.pageX;
           panStartOffset.current = panOffset;
-          didPanMove.current = false;
+          didDragMove.current = false;
+          updateScrubFromX(evt.nativeEvent.locationX);
         },
         onPanResponderMove: (evt) => {
           const touches = evt.nativeEvent.touches;
@@ -619,48 +626,62 @@ export default function MarketsScreen() {
             return;
           }
 
-          const currentX = evt.nativeEvent.locationX;
-          if (panStartX.current !== null && stepX > 0) {
-            const deltaX = currentX - panStartX.current;
-            if (Math.abs(deltaX) > 6) {
-              didPanMove.current = true;
-              if (zoomLevel > 1) {
-                setScrubIndex(null);
-                const deltaBars = Math.round(deltaX / stepX);
-                const nextOffset = Math.min(
-                  maxPanOffset,
-                  Math.max(0, panStartOffset.current + deltaBars)
-                );
-                setPanOffset(nextOffset);
-              } else {
-                updateScrubFromX(currentX);
-              }
-            }
+          const currentPageX = evt.nativeEvent.pageX;
+          const deltaPageX =
+            panStartPageX.current !== null ? currentPageX - panStartPageX.current : 0;
+
+          if (Math.abs(deltaPageX) > 4) {
+            didDragMove.current = true;
+          }
+
+          if (zoomLevel > 1 && panStartPageX.current !== null && stepX > 0 && Math.abs(deltaPageX) > 5) {
+            setScrubIndex(null);
+            const deltaBars = Math.round(deltaPageX / stepX);
+            const nextOffset = Math.min(
+              maxPanOffset,
+              Math.max(0, panStartOffset.current + deltaBars)
+            );
+            setPanOffset(nextOffset);
+          } else {
+            updateScrubFromX(evt.nativeEvent.locationX);
           }
         },
         onPanResponderRelease: (evt) => {
-          if (!didPanMove.current && pinchStartDistance.current === null) {
-            if (scrubIndexRef.current !== null) {
+          if (!didDragMove.current && pinchStartDistance.current === null) {
+            const clamped = Math.max(0, Math.min(chartWidth - 1, evt.nativeEvent.locationX));
+            const tappedIdx =
+              visibleCandles.length > 0 && stepX > 0
+                ? Math.min(
+                    visibleCandles.length - 1,
+                    Math.max(0, Math.floor(clamped / stepX))
+                  )
+                : null;
+            if (tappedIdx !== null && scrubIndexRef.current === tappedIdx) {
               setScrubIndex(null);
-            } else {
-              updateScrubFromX(evt.nativeEvent.locationX);
+            } else if (tappedIdx !== null) {
+              setScrubIndex(tappedIdx);
             }
-          } else if (zoomLevel <= 1) {
-            setScrubIndex(null);
           }
           pinchStartDistance.current = null;
-          panStartX.current = null;
-          didPanMove.current = false;
+          panStartPageX.current = null;
+          didDragMove.current = false;
         },
         onPanResponderTerminate: () => {
           pinchStartDistance.current = null;
-          panStartX.current = null;
-          didPanMove.current = false;
-          setScrubIndex(null);
+          panStartPageX.current = null;
+          didDragMove.current = false;
         },
         onPanResponderTerminationRequest: () => false,
       }),
-    [visibleCandles.length, stepX, chartWidth, zoomLevel, panOffset, maxPanOffset]
+    [
+      visibleCandles.length,
+      stepX,
+      chartWidth,
+      zoomLevel,
+      panOffset,
+      maxPanOffset,
+      updateScrubFromX,
+    ]
   );
 
   const activeIndex =
@@ -948,7 +969,7 @@ export default function MarketsScreen() {
                     x2={scrubX}
                     y2={totalChartHeight - 2}
                     stroke={effectiveTheme.neonCyan}
-                    strokeWidth={1.2}
+                    strokeWidth={1.25}
                     strokeDasharray="3 3"
                   />
                   <Line
@@ -957,7 +978,7 @@ export default function MarketsScreen() {
                     x2={chartWidth}
                     y2={scrubY}
                     stroke={effectiveTheme.neonCyan}
-                    strokeWidth={1.2}
+                    strokeWidth={1.25}
                     strokeDasharray="3 3"
                   />
                   <Circle
@@ -978,7 +999,39 @@ export default function MarketsScreen() {
               <Text style={styles.boundText}>{formatQuotePrice(q2Price)}</Text>
               <Text style={styles.boundText}>{formatQuotePrice(q3Price)}</Text>
               <Text style={styles.boundText}>{formatQuotePrice(minPrice)}</Text>
+
+              {scrubIndex !== null && scrubY !== null && activeCandle && (
+                <View
+                  style={[
+                    styles.scrubPriceBadge,
+                    {
+                      top: Math.max(2, Math.min(mainHeight - 18, scrubY - 9)),
+                    },
+                  ]}
+                >
+                  <Text style={styles.scrubPriceText} numberOfLines={1}>
+                    {formatQuotePrice(activeCandle.close)}
+                  </Text>
+                </View>
+              )}
             </View>
+
+            {scrubIndex !== null && scrubX !== null && activeCandle && (
+              <View
+                style={[
+                  styles.scrubTimeBadge,
+                  {
+                    left: Math.max(4, Math.min(chartWidth - 78, scrubX - 36)),
+                    bottom: 2,
+                  },
+                ]}
+                pointerEvents="none"
+              >
+                <Text style={styles.scrubTimeText} numberOfLines={1}>
+                  {formatTimestamp(activeCandle.timestamp)}
+                </Text>
+              </View>
+            )}
 
             {hasVolume && selectedToken && (
               <View
@@ -1036,7 +1089,7 @@ export default function MarketsScreen() {
           ) : null}
         </View>
         <Text style={styles.volCaption}>
-          {zoomLevel > 1 ? 'Drag to pan • Tap to clear' : 'Pinch or +/- to zoom'}
+          {zoomLevel > 1 ? 'Drag to pan • Tap bar to pin/clear' : 'Drag or tap • Pinch to zoom'}
         </Text>
       </View>
 
@@ -1479,24 +1532,26 @@ export default function MarketsScreen() {
                   )}
 
                   <View style={styles.ohlcRow}>
-                    {activeCandle ? (
-                      <View style={styles.ohlcLeft}>
-                        {scrubIndex !== null ? (
-                          <TouchableOpacity
-                            onPress={() => setScrubIndex(null)}
-                            style={styles.clearScrubBtn}
-                          >
-                            <Text style={styles.clearScrubText}>
-                              {formatTimestamp(activeCandle.timestamp)} • Clear ×
-                            </Text>
-                          </TouchableOpacity>
-                        ) : (
-                          <Text style={styles.timeCaption}>
-                            {formatTimestamp(activeCandle.timestamp)}
+                    <View style={styles.ohlcLeft}>
+                      {scrubIndex !== null && activeCandle ? (
+                        <TouchableOpacity
+                          onPress={() => setScrubIndex(null)}
+                          style={styles.clearScrubBtn}
+                        >
+                          <Text style={styles.clearScrubText}>
+                            {formatTimestamp(activeCandle.timestamp)} • Clear ×
                           </Text>
-                        )}
+                        </TouchableOpacity>
+                      ) : (
+                        <View style={styles.timeCaptionSlot}>
+                          <Text style={styles.timeCaption} numberOfLines={1}>
+                            {activeCandle ? formatTimestamp(activeCandle.timestamp) : '—'}
+                          </Text>
+                        </View>
+                      )}
 
-                        {chartMode === 'candles' ? (
+                      {activeCandle ? (
+                        chartMode === 'candles' ? (
                           <View style={styles.ohlcValues}>
                             <Text style={styles.ohlcText}>
                               O <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.open)}</Text>
@@ -1516,11 +1571,11 @@ export default function MarketsScreen() {
                             {scrubIndex !== null ? 'Scrubbed: ' : 'Close: '}
                             <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
                           </Text>
-                        )}
-                      </View>
-                    ) : (
-                      <Text style={styles.ohlcText}>—</Text>
-                    )}
+                        )
+                      ) : (
+                        <Text style={styles.ohlcText}>—</Text>
+                      )}
+                    </View>
 
                     {candleSource ? (
                       <Text style={styles.sourceBadge}>{candleSource}</Text>
@@ -1860,27 +1915,30 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      flexWrap: 'wrap',
+      minHeight: 24,
       gap: 6,
       marginBottom: 8,
     },
     ohlcLeft: {
       flexDirection: 'row',
       alignItems: 'center',
-      flexWrap: 'wrap',
+      flex: 1,
       gap: 7,
+    },
+    timeCaptionSlot: {
+      minWidth: 44,
     },
     timeCaption: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
     clearScrubBtn: {
       backgroundColor: t.cardElevated,
       paddingHorizontal: 7,
-      paddingVertical: 2,
+      paddingVertical: 3,
       borderRadius: 6,
       borderWidth: 1,
       borderColor: t.neonCyan,
     },
     clearScrubText: { color: t.neonCyan, fontSize: 10, fontWeight: '800' },
-    ohlcValues: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+    ohlcValues: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, flex: 1 },
     ohlcText: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
     ohlcStrong: { color: t.textPrimary, fontWeight: '800' },
     sourceBadge: { color: t.neonCyan, fontSize: 10, fontWeight: '800' },
@@ -1954,6 +2012,35 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       justifyContent: 'space-between',
       paddingVertical: 4,
       zIndex: 2,
+    },
+    scrubPriceBadge: {
+      position: 'absolute',
+      right: 0,
+      backgroundColor: t.neonCyan,
+      paddingHorizontal: 5,
+      paddingVertical: 2,
+      borderRadius: 4,
+      zIndex: 4,
+    },
+    scrubPriceText: {
+      color: t.darkTextOnNeon,
+      fontSize: 9.5,
+      fontWeight: '900',
+    },
+    scrubTimeBadge: {
+      position: 'absolute',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 5,
+      zIndex: 4,
+    },
+    scrubTimeText: {
+      color: t.textPrimary,
+      fontSize: 9.5,
+      fontWeight: '800',
     },
     volAxisRight: {
       position: 'absolute',
