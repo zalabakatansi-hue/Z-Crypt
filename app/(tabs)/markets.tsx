@@ -19,6 +19,7 @@ import Svg, {
   Path,
   Rect,
   Stop,
+  Circle,
 } from 'react-native-svg';
 import {
   TrendingUp,
@@ -59,7 +60,6 @@ export default function MarketsScreen() {
   const [refreshing, setRefreshing] = useState<boolean>(initialSnap.isSyncing);
   const [isLive, setIsLive] = useState<boolean>(initialSnap.isLive);
 
-  // Full-screen detail & chart state
   const [selectedSymbol, setSelectedSymbol] = useState<SyncedMarketToken['symbol'] | null>(null);
   const [chartMode, setChartMode] = useState<ChartMode>('candles');
   const [timeframe, setTimeframe] = useState<TimeframeKey>('1D');
@@ -124,6 +124,31 @@ export default function MarketsScreen() {
     [candles.length]
   );
 
+  // Reflect latest live spot tick into the active candle when tokens/ngnRate update
+  useEffect(() => {
+    if (!selectedToken || !candles.length) return;
+    const liveSpot =
+      quoteCurrency === 'NGN'
+        ? selectedToken.usdPrice * ngnRate
+        : selectedToken.usdPrice;
+    if (!Number.isFinite(liveSpot) || liveSpot <= 0) return;
+
+    setCandles((prev) => {
+      if (!prev.length) return prev;
+      const lastIdx = prev.length - 1;
+      const last = prev[lastIdx];
+      const updatedLast: CandlePoint = {
+        ...last,
+        close: liveSpot,
+        high: Math.max(last.high, liveSpot),
+        low: Math.min(last.low, liveSpot),
+      };
+      const next = [...prev];
+      next[lastIdx] = updatedLast;
+      return next;
+    });
+  }, [selectedToken?.usdPrice, ngnRate, quoteCurrency, selectedSymbol]);
+
   useEffect(() => {
     if (!selectedSymbol) {
       setScrubIndex(null);
@@ -155,24 +180,43 @@ export default function MarketsScreen() {
     }
   }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles]);
 
-  const formatUsd = (val: number) =>
-    val >= 100
-      ? `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-      : `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  const formatUsd = (val: number) => {
+    if (val >= 100) {
+      return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+    if (val >= 1) {
+      return `$${val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+    }
+    return `$${val.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 6 })}`;
+  };
 
-  const formatNgn = (val: number) => `₦${Math.round(val).toLocaleString('en-NG')}`;
+  const formatNgn = (val: number) =>
+    `₦${val.toLocaleString('en-NG', {
+      minimumFractionDigits: val < 100 ? 2 : 0,
+      maximumFractionDigits: val < 100 ? 2 : 0,
+    })}`;
 
   const formatQuotePrice = (val: number) =>
     quoteCurrency === 'NGN' ? formatNgn(val) : formatUsd(val);
 
-  const chartHeight = 300;
-  const padTop = 16;
-  const padBottom = 18;
+  const formatTimestamp = (ts?: number) => {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    if (timeframe === '1H' || timeframe === '1D') {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
+
+  const chartHeight = 320;
+  const padTop = 18;
+  const padBottom = 20;
   const usableChartH = chartHeight - padTop - padBottom;
 
-  const { minPrice, maxPrice, stepX } = useMemo(() => {
+  const { minPrice, maxPrice, midPrice, stepX } = useMemo(() => {
     if (!candles.length) {
-      return { minPrice: 0, maxPrice: 1, stepX: 1 };
+      return { minPrice: 0, maxPrice: 1, midPrice: 0.5, stepX: 1 };
     }
 
     let lo = Infinity;
@@ -192,9 +236,14 @@ export default function MarketsScreen() {
       hi *= 1.01;
     }
 
+    const pad = (hi - lo) * 0.04;
+    const paddedLo = Math.max(0, lo - pad);
+    const paddedHi = hi + pad;
+
     return {
-      minPrice: lo,
-      maxPrice: hi,
+      minPrice: paddedLo,
+      maxPrice: paddedHi,
+      midPrice: (paddedLo + paddedHi) / 2,
       stepX: chartWidth / Math.max(1, candles.length),
     };
   }, [candles, chartMode, chartWidth]);
@@ -218,8 +267,7 @@ export default function MarketsScreen() {
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: (evt) => updateScrubFromX(evt.nativeEvent.locationX),
         onPanResponderMove: (evt) => updateScrubFromX(evt.nativeEvent.locationX),
-        onPanResponderRelease: () => setScrubIndex(null),
-        onPanResponderTerminate: () => setScrubIndex(null),
+        onPanResponderTerminationRequest: () => false,
       }),
     [candles.length, stepX, chartWidth]
   );
@@ -253,8 +301,9 @@ export default function MarketsScreen() {
     return { linePath: dLine, areaPath: dArea };
   }, [candles, stepX, minPrice, maxPrice, usableChartH]);
 
-  const candleWidth = Math.max(2, Math.min(12, stepX * 0.62));
+  const candleWidth = Math.max(2.5, Math.min(13, stepX * 0.65));
   const scrubX = scrubIndex !== null ? scrubIndex * stepX + stepX / 2 : null;
+  const scrubY = activeCandle ? toY(activeCandle.close) : null;
 
   const handleChartLayout = (e: LayoutChangeEvent) => {
     const w = Math.floor(e.nativeEvent.layout.width);
@@ -368,7 +417,7 @@ export default function MarketsScreen() {
                     </Text>
                     <Text style={styles.modalSub}>
                       {formattedTag ? `${formattedTag} • ` : ''}
-                      {selectedToken.network} • Balance: {selectedToken.balance} {selectedToken.symbol}
+                      {selectedToken.network} • Bal: {selectedToken.balance} {selectedToken.symbol}
                     </Text>
                   </View>
                 </View>
@@ -393,10 +442,36 @@ export default function MarketsScreen() {
 
               <ScrollView contentContainerStyle={styles.fsScroll}>
                 <View style={styles.modalPriceRow}>
-                  <Text style={styles.modalUsd}>{formatUsd(selectedToken.usdPrice)}</Text>
-                  <Text style={styles.modalNgn}>
-                    {formatNgn(selectedToken.usdPrice * ngnRate)}
-                  </Text>
+                  <View>
+                    <Text style={styles.modalUsd}>{formatUsd(selectedToken.usdPrice)}</Text>
+                    <Text style={styles.modalNgn}>
+                      {formatNgn(selectedToken.usdPrice * ngnRate)}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.heroChangePill,
+                      selectedToken.change24h >= 0
+                        ? styles.changeBadgeUp
+                        : styles.changeBadgeDown,
+                    ]}
+                  >
+                    {selectedToken.change24h >= 0 ? (
+                      <TrendingUp size={13} color={theme.neonGreen} />
+                    ) : (
+                      <TrendingDown size={13} color="#FF5C7A" />
+                    )}
+                    <Text
+                      style={[
+                        styles.heroChangeText,
+                        { color: selectedToken.change24h >= 0 ? theme.neonGreen : '#FF5C7A' },
+                      ]}
+                    >
+                      {selectedToken.change24h >= 0 ? '+' : ''}
+                      {selectedToken.change24h.toFixed(2)}%
+                    </Text>
+                  </View>
                 </View>
 
                 <View style={styles.chartCard}>
@@ -456,27 +531,44 @@ export default function MarketsScreen() {
 
                   <View style={styles.ohlcRow}>
                     {activeCandle ? (
-                      chartMode === 'candles' ? (
-                        <View style={styles.ohlcValues}>
-                          <Text style={styles.ohlcText}>
-                            O <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.open)}</Text>
+                      <View style={styles.ohlcLeft}>
+                        {scrubIndex !== null ? (
+                          <TouchableOpacity
+                            onPress={() => setScrubIndex(null)}
+                            style={styles.clearScrubBtn}
+                          >
+                            <Text style={styles.clearScrubText}>
+                              {formatTimestamp(activeCandle.timestamp)} • Reset
+                            </Text>
+                          </TouchableOpacity>
+                        ) : (
+                          <Text style={styles.timeCaption}>
+                            {formatTimestamp(activeCandle.timestamp)}
                           </Text>
+                        )}
+
+                        {chartMode === 'candles' ? (
+                          <View style={styles.ohlcValues}>
+                            <Text style={styles.ohlcText}>
+                              O <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.open)}</Text>
+                            </Text>
+                            <Text style={styles.ohlcText}>
+                              H <Text style={[styles.ohlcStrong, { color: theme.neonGreen }]}>{formatQuotePrice(activeCandle.high)}</Text>
+                            </Text>
+                            <Text style={styles.ohlcText}>
+                              L <Text style={[styles.ohlcStrong, { color: '#FF5C7A' }]}>{formatQuotePrice(activeCandle.low)}</Text>
+                            </Text>
+                            <Text style={styles.ohlcText}>
+                              C <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
+                            </Text>
+                          </View>
+                        ) : (
                           <Text style={styles.ohlcText}>
-                            H <Text style={[styles.ohlcStrong, { color: theme.neonGreen }]}>{formatQuotePrice(activeCandle.high)}</Text>
+                            {scrubIndex !== null ? 'Scrubbed: ' : 'Latest: '}
+                            <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
                           </Text>
-                          <Text style={styles.ohlcText}>
-                            L <Text style={[styles.ohlcStrong, { color: '#FF5C7A' }]}>{formatQuotePrice(activeCandle.low)}</Text>
-                          </Text>
-                          <Text style={styles.ohlcText}>
-                            C <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
-                          </Text>
-                        </View>
-                      ) : (
-                        <Text style={styles.ohlcText}>
-                          {scrubIndex !== null ? 'Scrubbed: ' : 'Latest: '}
-                          <Text style={styles.ohlcStrong}>{formatQuotePrice(activeCandle.close)}</Text>
-                        </Text>
-                      )
+                        )}
+                      </View>
                     ) : (
                       <Text style={styles.ohlcText}>—</Text>
                     )}
@@ -529,6 +621,15 @@ export default function MarketsScreen() {
                             y2={padTop}
                             stroke={theme.border}
                             strokeDasharray="4 4"
+                            strokeWidth={1}
+                          />
+                          <Line
+                            x1={0}
+                            y1={padTop + usableChartH / 2}
+                            x2={chartWidth}
+                            y2={padTop + usableChartH / 2}
+                            stroke={theme.border}
+                            strokeDasharray="2 5"
                             strokeWidth={1}
                           />
                           <Line
@@ -588,21 +689,41 @@ export default function MarketsScreen() {
                             })
                           )}
 
-                          {scrubX !== null && (
-                            <Line
-                              x1={scrubX}
-                              y1={4}
-                              x2={scrubX}
-                              y2={chartHeight - 4}
-                              stroke={theme.neonCyan}
-                              strokeWidth={1.5}
-                              strokeDasharray="3 3"
-                            />
+                          {scrubX !== null && scrubY !== null && (
+                            <>
+                              <Line
+                                x1={scrubX}
+                                y1={4}
+                                x2={scrubX}
+                                y2={chartHeight - 4}
+                                stroke={theme.neonCyan}
+                                strokeWidth={1.2}
+                                strokeDasharray="3 3"
+                              />
+                              <Line
+                                x1={0}
+                                y1={scrubY}
+                                x2={chartWidth}
+                                y2={scrubY}
+                                stroke={theme.neonCyan}
+                                strokeWidth={1.2}
+                                strokeDasharray="3 3"
+                              />
+                              <Circle
+                                cx={scrubX}
+                                cy={scrubY}
+                                r={4.5}
+                                fill={theme.neonCyan}
+                                stroke={theme.card}
+                                strokeWidth={1.5}
+                              />
+                            </>
                           )}
                         </Svg>
 
-                        <View style={styles.boundsOverlay} pointerEvents="none">
+                        <View style={styles.axisRight} pointerEvents="none">
                           <Text style={styles.boundText}>{formatQuotePrice(maxPrice)}</Text>
+                          <Text style={styles.boundText}>{formatQuotePrice(midPrice)}</Text>
                           <Text style={styles.boundText}>{formatQuotePrice(minPrice)}</Text>
                         </View>
                       </>
@@ -683,6 +804,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const upBadgeBg = isDark ? '#07291E' : '#DCFCE7';
   const downBadgeBg = isDark ? '#2D0F19' : '#FFE4E6';
   const sellBg = isDark ? '#071F29' : '#E0F2FE';
+  const axisPillBg = isDark ? 'rgba(11, 20, 32, 0.72)' : 'rgba(255, 255, 255, 0.82)';
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
@@ -737,7 +859,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     changeBadgeDown: { backgroundColor: downBadgeBg },
     changeText: { fontSize: 11, fontWeight: '800' },
 
-    // Full-screen chart view
     fullScreen: { flex: 1, backgroundColor: t.bg },
     fsHeader: {
       flexDirection: 'row',
@@ -774,12 +895,21 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     modalSub: { color: t.textSecondary, fontSize: 11, marginTop: 2 },
     modalPriceRow: {
       flexDirection: 'row',
-      alignItems: 'baseline',
+      alignItems: 'center',
       justifyContent: 'space-between',
       marginBottom: 14,
     },
     modalUsd: { color: t.textPrimary, fontSize: 30, fontWeight: '900' },
-    modalNgn: { color: t.neonGreen, fontSize: 17, fontWeight: '800' },
+    modalNgn: { color: t.neonGreen, fontSize: 16, fontWeight: '800', marginTop: 2 },
+    heroChangePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 12,
+    },
+    heroChangeText: { fontSize: 13, fontWeight: '900' },
 
     chartCard: {
       backgroundColor: t.card,
@@ -827,6 +957,22 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       gap: 6,
       marginBottom: 8,
     },
+    ohlcLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    timeCaption: { color: t.neonCyan, fontSize: 10, fontWeight: '800' },
+    clearScrubBtn: {
+      backgroundColor: t.cardElevated,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+    },
+    clearScrubText: { color: t.neonCyan, fontSize: 10, fontWeight: '800' },
     ohlcValues: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     ohlcText: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
     ohlcStrong: { color: t.textPrimary, fontWeight: '800' },
@@ -849,12 +995,21 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingVertical: 6,
     },
     retryText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
-    boundsOverlay: {
+    axisRight: {
       ...StyleSheet.absoluteFillObject,
+      alignItems: 'flex-end',
       justifyContent: 'space-between',
-      paddingVertical: 2,
+      paddingVertical: 4,
     },
-    boundText: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
+    boundText: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '700',
+      backgroundColor: axisPillBg,
+      paddingHorizontal: 5,
+      paddingVertical: 1,
+      borderRadius: 4,
+    },
 
     statsRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
     statBox: {
