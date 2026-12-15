@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  StatusBar,
   Alert,
   Share,
   ActivityIndicator,
@@ -27,7 +28,8 @@ import {
   Mail,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import * as KycStorage from '../services/kycStorage';
 import * as SupportApi from '../services/supportApi';
 import { useAuth } from '../services/authContext';
@@ -171,6 +173,9 @@ function createTicketId(): string {
 export default function SystemSupportScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [ticketId, setTicketId] = useState(() => createTicketId());
   const [selectedTopicId, setSelectedTopicId] = useState<IssueTopicId>('ORDER_PAYOUT');
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -493,20 +498,24 @@ export default function SystemSupportScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <ArrowLeft size={20} color={Theme.textPrimary} />
+            <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <View style={styles.rowGap}>
-              <Headphones size={18} color={Theme.neonCyan} />
+              <Headphones size={18} color={theme.neonCyan} />
               <Text style={styles.headerTitle}>Customer Support</Text>
             </View>
             {formattedTag ? <Text style={styles.headerTag}>{formattedTag}</Text> : null}
           </View>
           <TouchableOpacity style={styles.backBtn} onPress={resetChat}>
-            <RotateCcw size={17} color={Theme.textSecondary} />
+            <RotateCcw size={17} color={theme.textSecondary} />
           </TouchableOpacity>
         </View>
 
@@ -517,7 +526,7 @@ export default function SystemSupportScreen() {
           </View>
           <View style={styles.rowGap}>
             <TouchableOpacity style={styles.copyBtn} onPress={handleEmailSupport}>
-              <Mail size={14} color={Theme.neonCyan} />
+              <Mail size={14} color={theme.neonCyan} />
               <Text style={styles.copyBtnText}>Email</Text>
             </TouchableOpacity>
             {liveSession && (
@@ -527,19 +536,19 @@ export default function SystemSupportScreen() {
                 disabled={refreshingQueue}
               >
                 {refreshingQueue ? (
-                  <ActivityIndicator size="small" color={Theme.neonCyan} />
+                  <ActivityIndicator size="small" color={theme.neonCyan} />
                 ) : (
-                  <RefreshCw size={14} color={Theme.neonCyan} />
+                  <RefreshCw size={14} color={theme.neonCyan} />
                 )}
               </TouchableOpacity>
             )}
             <TouchableOpacity style={styles.copyBtn} onPress={handleCopyBrief}>
               {copiedBrief ? (
-                <CheckCircle2 size={14} color={Theme.neonGreen} />
+                <CheckCircle2 size={14} color={theme.neonGreen} />
               ) : (
-                <Copy size={14} color={Theme.neonCyan} />
+                <Copy size={14} color={theme.neonCyan} />
               )}
-              <Text style={[styles.copyBtnText, copiedBrief && { color: Theme.neonGreen }]}>
+              <Text style={[styles.copyBtnText, copiedBrief && { color: theme.neonGreen }]}>
                 {copiedBrief ? 'Shared' : 'Share Brief'}
               </Text>
             </TouchableOpacity>
@@ -549,7 +558,7 @@ export default function SystemSupportScreen() {
         {liveSession && (
           <View style={styles.queueBanner}>
             <View style={styles.rowGap}>
-              <Clock size={15} color={Theme.neonGreen} />
+              <Clock size={15} color={theme.neonGreen} />
               <Text style={styles.queueBannerTitle}>
                 {liveSession.status === 'assigned'
                   ? `Connected with ${liveSession.assignedAgentName || 'Z-Crypt Agent'}`
@@ -605,16 +614,16 @@ export default function SystemSupportScreen() {
                 {msg.title && (
                   <View style={styles.bubbleHeaderRow}>
                     {isUser ? (
-                      <UserCheck size={13} color={Theme.neonCyan} />
+                      <UserCheck size={13} color={theme.neonCyan} />
                     ) : isAgent ? (
-                      <Headphones size={14} color={Theme.neonCyan} />
+                      <Headphones size={14} color={theme.neonCyan} />
                     ) : (
-                      <Bot size={14} color={Theme.neonGreen} />
+                      <Bot size={14} color={theme.neonGreen} />
                     )}
                     <Text
                       style={[
                         styles.bubbleTitle,
-                        isAgent && { color: Theme.neonCyan },
+                        isAgent && { color: theme.neonCyan },
                       ]}
                     >
                       {msg.title}
@@ -636,11 +645,11 @@ export default function SystemSupportScreen() {
                 value={liveReplyInput}
                 onChangeText={setLiveReplyInput}
                 placeholder="Send a follow-up message to the agent..."
-                placeholderTextColor={Theme.textSecondary}
+                placeholderTextColor={theme.textSecondary}
                 onSubmitEditing={handleSendLiveReply}
               />
               <TouchableOpacity style={styles.sendSmallBtn} onPress={handleSendLiveReply}>
-                <Send size={16} color={Theme.darkTextOnNeon} />
+                <Send size={16} color={theme.darkTextOnNeon} />
               </TouchableOpacity>
             </View>
           </View>
@@ -675,14 +684,14 @@ export default function SystemSupportScreen() {
                     value={answerColumnInput}
                     onChangeText={setAnswerColumnInput}
                     placeholder="Write your answer here..."
-                    placeholderTextColor={Theme.textSecondary}
+                    placeholderTextColor={theme.textSecondary}
                     onSubmitEditing={() => submitAnswerForCurrentQuestion(answerColumnInput)}
                   />
                   <TouchableOpacity
                     style={styles.sendSmallBtn}
                     onPress={() => submitAnswerForCurrentQuestion(answerColumnInput)}
                   >
-                    <Send size={16} color={Theme.darkTextOnNeon} />
+                    <Send size={16} color={theme.darkTextOnNeon} />
                   </TouchableOpacity>
                 </View>
               </View>
@@ -705,7 +714,7 @@ export default function SystemSupportScreen() {
                 value={referenceInput}
                 onChangeText={setReferenceInput}
                 placeholder="e.g. ord_12345 or 0xabc..."
-                placeholderTextColor={Theme.textSecondary}
+                placeholderTextColor={theme.textSecondary}
                 autoCapitalize="none"
               />
 
@@ -715,9 +724,9 @@ export default function SystemSupportScreen() {
                 disabled={submittingQueue}
               >
                 {submittingQueue ? (
-                  <ActivityIndicator size="small" color={Theme.darkTextOnNeon} />
+                  <ActivityIndicator size="small" color={theme.darkTextOnNeon} />
                 ) : (
-                  <Headphones size={16} color={Theme.darkTextOnNeon} />
+                  <Headphones size={16} color={theme.darkTextOnNeon} />
                 )}
                 <Text style={styles.primaryBtnText}>
                   {submittingQueue
@@ -733,198 +742,204 @@ export default function SystemSupportScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  headerCenter: { alignItems: 'center' },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Theme.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ticketStrip: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 12,
-  },
-  miniLabel: {
-    color: Theme.textSecondary,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 6,
-  },
-  ticketValue: {
-    color: Theme.neonGreen,
-    fontSize: 15,
-    fontWeight: '900',
-    fontFamily: 'monospace',
-  },
-  copyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
-  },
-  copyBtnText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  queueBanner: {
-    backgroundColor: '#07291E',
-    borderRadius: 16,
-    padding: 13,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    marginBottom: 12,
-  },
-  queueBannerTitle: { color: Theme.neonGreen, fontSize: 13, fontWeight: '900' },
-  queueBannerSub: { color: Theme.textPrimary, fontSize: 11, marginTop: 4, lineHeight: 16 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 12,
-  },
-  topicWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  topicChip: {
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 11,
-  },
-  topicChipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  topicText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  topicTextActive: { color: Theme.neonGreen, fontWeight: '800' },
-  chatBox: {
-    backgroundColor: Theme.card,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 12,
-    gap: 10,
-  },
-  bubble: {
-    borderRadius: 14,
-    padding: 12,
-    maxWidth: '92%',
-  },
-  assistantBubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  agentBubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-  },
-  userBubble: {
-    alignSelf: 'flex-end',
-    backgroundColor: '#07291E',
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-  },
-  bubbleHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  bubbleTitle: { color: Theme.neonGreen, fontSize: 11, fontWeight: '900' },
-  bubbleText: { color: Theme.textPrimary, fontSize: 13, lineHeight: 18 },
-  questionPrompt: {
-    color: Theme.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-    marginBottom: 10,
-  },
-  optionsCol: { gap: 8 },
-  optionBtn: {
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    borderRadius: 12,
-    paddingVertical: 11,
-    paddingHorizontal: 13,
-  },
-  optionBtnText: { color: Theme.textPrimary, fontSize: 13, fontWeight: '700' },
-  answerColumnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  answerInput: {
-    flex: 1,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    fontSize: 13,
-  },
-  sendSmallBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Theme.neonGreen,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  summaryRow: {
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  summaryQ: { color: Theme.textSecondary, fontSize: 11, fontWeight: '700' },
-  summaryA: { color: Theme.neonGreen, fontSize: 13, fontWeight: '800', marginTop: 3 },
-  refInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    fontSize: 13,
-  },
-  primaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 14,
-    borderRadius: 14,
-    marginTop: 14,
-  },
-  primaryBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 14,
+    },
+    headerCenter: { alignItems: 'center' },
+    backBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: t.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    headerTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    headerTag: { color: t.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    ticketStrip: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: t.card,
+      borderRadius: 16,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 12,
+    },
+    miniLabel: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 6,
+    },
+    ticketValue: {
+      color: t.neonGreen,
+      fontSize: 15,
+      fontWeight: '900',
+      fontFamily: 'monospace',
+    },
+    copyBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 10,
+    },
+    copyBtnText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
+    queueBanner: {
+      backgroundColor: emeraldTintBg,
+      borderRadius: 16,
+      padding: 13,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+      marginBottom: 12,
+    },
+    queueBannerTitle: { color: t.neonGreen, fontSize: 13, fontWeight: '900' },
+    queueBannerSub: { color: t.textPrimary, fontSize: 11, marginTop: 4, lineHeight: 16 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 18,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 12,
+    },
+    topicWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    topicChip: {
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 11,
+    },
+    topicChipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    topicText: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    topicTextActive: { color: t.neonGreen, fontWeight: '800' },
+    chatBox: {
+      backgroundColor: t.card,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 12,
+      gap: 10,
+    },
+    bubble: {
+      borderRadius: 14,
+      padding: 12,
+      maxWidth: '92%',
+    },
+    assistantBubble: {
+      alignSelf: 'flex-start',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    agentBubble: {
+      alignSelf: 'flex-start',
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+    },
+    userBubble: {
+      alignSelf: 'flex-end',
+      backgroundColor: emeraldTintBg,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+    },
+    bubbleHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 4,
+    },
+    bubbleTitle: { color: t.neonGreen, fontSize: 11, fontWeight: '900' },
+    bubbleText: { color: t.textPrimary, fontSize: 13, lineHeight: 18 },
+    questionPrompt: {
+      color: t.textPrimary,
+      fontSize: 14,
+      fontWeight: '800',
+      marginBottom: 10,
+    },
+    optionsCol: { gap: 8 },
+    optionBtn: {
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      borderRadius: 12,
+      paddingVertical: 11,
+      paddingHorizontal: 13,
+    },
+    optionBtnText: { color: t.textPrimary, fontSize: 13, fontWeight: '700' },
+    answerColumnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    answerInput: {
+      flex: 1,
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+      fontSize: 13,
+    },
+    sendSmallBtn: {
+      width: 42,
+      height: 42,
+      borderRadius: 12,
+      backgroundColor: t.neonGreen,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    summaryRow: {
+      paddingVertical: 9,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    summaryQ: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
+    summaryA: { color: t.neonGreen, fontSize: 13, fontWeight: '800', marginTop: 3 },
+    refInput: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 13,
+      paddingVertical: 10,
+      fontSize: 13,
+    },
+    primaryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 14,
+      borderRadius: 14,
+      marginTop: 14,
+    },
+    primaryBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+  });
+}
