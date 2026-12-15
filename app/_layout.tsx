@@ -120,6 +120,17 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const effectiveScheme: 'light' | 'dark' = userOverride ?? systemScheme;
 
+  useEffect(() => {
+    console.log('[AppThemeProvider]', {
+      hookScheme,
+      nativeScheme: Appearance.getColorScheme(),
+      systemScheme,
+      userOverride,
+      effectiveScheme,
+      hydrated,
+    });
+  }, [hookScheme, systemScheme, userOverride, effectiveScheme, hydrated]);
+
   const value = useMemo(
     () => ({
       colorScheme: effectiveScheme,
