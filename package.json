@@ -21,6 +21,7 @@
     "expo-linking": "*",
     "expo-local-authentication": "*",
     "expo-router": "*",
+    "expo-screen-orientation": "*",
     "expo-secure-store": "*",
     "expo-splash-screen": "*",
     "expo-status-bar": "*",
