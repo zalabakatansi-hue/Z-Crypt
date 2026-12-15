@@ -12,7 +12,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeftRight, ShieldCheck, Clock } from 'lucide-react-native';
+import { ArrowLeftRight } from 'lucide-react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
@@ -82,8 +82,8 @@ export default function SwapScreen() {
     () => marketSync.getSnapshot().tokens
   );
   const [swapQuote, setSwapQuote] = useState<ActiveSwapQuote | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
-  const [loadingQuote, setLoadingQuote] = useState<boolean>(false);
+  const [, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
+  const [, setLoadingQuote] = useState<boolean>(false);
   const [submittingSwap, setSubmittingSwap] = useState<boolean>(false);
 
   useEffect(() => {
@@ -253,11 +253,33 @@ export default function SwapScreen() {
   const hasLivePrice = Boolean(activeQuote && activeQuote.netToAmount > 0);
   const estimatedOut = toSafeNum(activeQuote?.netToAmount, 0);
   const safeFeeOut = toSafeNum(activeQuote?.swapFeeToAmount, 0);
-  const feePctNumber = toSafeNum(ZCRYPT_FEE_CONFIG?.swapFeePct, 0.008) * 100;
   const toTokenUsdPrice = liveUsdMap[toToken.symbol] ?? 0;
-  const formattedSwapFeeUsd = formatLiveTokenFeeAsUsd(safeFeeOut, toTokenUsdPrice, {
-    showPct: feePctNumber,
-  });
+
+  const formattedEstimatedOut = useMemo(() => {
+    if (!hasLivePrice || fromToken.symbol === toToken.symbol) return '—';
+    const precision = estimatedOut >= 100 ? 2 : estimatedOut >= 1 ? 4 : 6;
+    return `${estimatedOut.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: precision,
+    })} ${toToken.symbol}`;
+  }, [hasLivePrice, fromToken.symbol, toToken.symbol, estimatedOut, toToken.symbol]);
+
+  const formattedEstimatedOutUsd = useMemo(() => {
+    if (!hasLivePrice || fromToken.symbol === toToken.symbol || toTokenUsdPrice <= 0) {
+      return '—';
+    }
+    const usdVal = estimatedOut * toTokenUsdPrice;
+    if (!Number.isFinite(usdVal) || usdVal <= 0) return '—';
+    return `≈ $${usdVal.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }, [hasLivePrice, fromToken.symbol, toToken.symbol, estimatedOut, toTokenUsdPrice]);
+
+  const formattedSwapFeeUsd = useMemo(() => {
+    const rawFormatted = formatLiveTokenFeeAsUsd(safeFeeOut, toTokenUsdPrice);
+    return rawFormatted.replace(/\s*\([^)]*%\)/, '');
+  }, [safeFeeOut, toTokenUsdPrice]);
 
   const handleSwap = async () => {
     if (numericAmount <= 0) {
@@ -379,22 +401,7 @@ export default function SwapScreen() {
         </View>
 
         <View style={styles.card}>
-          <View style={styles.quoteHeaderRow}>
-            <Text style={styles.label}>TO TOKEN</Text>
-            {numericAmount > 0 && fromToken.symbol !== toToken.symbol && (
-              <TouchableOpacity
-                style={styles.timerPill}
-                onPress={refreshSwapQuote}
-              >
-                <Clock size={12} color={theme.neonCyan} />
-                <Text style={styles.timerText}>
-                  {loadingQuote
-                    ? 'Refreshing...'
-                    : `Quote lock: ${secondsLeft}s`}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          <Text style={styles.label}>TO TOKEN</Text>
 
           <View style={styles.chipRow}>
             {SWAP_TOKENS.map((t) => {
@@ -415,16 +422,16 @@ export default function SwapScreen() {
           </View>
 
           <View style={styles.outputBox}>
+            <Text style={styles.equivalentLabel}>YOU RECEIVE ({toToken.symbol})</Text>
+            <View style={styles.equivalentRow}>
+              <Text style={styles.equivalentAmount}>{formattedEstimatedOut}</Text>
+              <Text style={styles.equivalentUsd}>{formattedEstimatedOutUsd}</Text>
+            </View>
+
+            <View style={styles.feeDivider} />
             <Text style={styles.feeSectionTitle}>FEES</Text>
             <Text style={styles.feeItemText}>
               Fee: {hasLivePrice ? formattedSwapFeeUsd : '—'}
-            </Text>
-          </View>
-
-          <View style={styles.infoRow}>
-            <ShieldCheck size={15} color={theme.neonGreen} />
-            <Text style={styles.infoText}>
-              Quidax 15s locked swap quote • Self-custodial passkey signing
             </Text>
           </View>
         </View>
@@ -455,7 +462,6 @@ export default function SwapScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const timerBg = isDark ? '#071F29' : '#E0F2FE';
   const chipActiveBg = isDark ? '#07291E' : '#DCFCE7';
 
   return StyleSheet.create({
@@ -476,24 +482,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
       marginBottom: 14,
     },
-    quoteHeaderRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 8,
-    },
-    timerPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      backgroundColor: timerBg,
-      borderWidth: 1,
-      borderColor: t.neonCyan,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
-      borderRadius: 999,
-    },
-    timerText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
     label: {
       color: t.textSecondary,
       fontSize: 11,
@@ -535,6 +523,34 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderWidth: 1,
       borderColor: t.border,
     },
+    equivalentLabel: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginBottom: 4,
+    },
+    equivalentRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: 8,
+    },
+    equivalentAmount: {
+      color: t.textPrimary,
+      fontSize: 18,
+      fontWeight: '900',
+    },
+    equivalentUsd: {
+      color: t.neonCyan,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    feeDivider: {
+      height: 1,
+      backgroundColor: t.border,
+      marginVertical: 10,
+    },
     feeSectionTitle: {
       color: t.textSecondary,
       fontSize: 10,
@@ -547,13 +563,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       fontSize: 12,
       fontWeight: '700',
     },
-    infoRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginTop: 14,
-    },
-    infoText: { color: t.textSecondary, fontSize: 12 },
     swapBtn: {
       flexDirection: 'row',
       alignItems: 'center',
