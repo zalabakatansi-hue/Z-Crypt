@@ -159,10 +159,16 @@ export default function MarketsScreen() {
   const [chartWidth, setChartWidth] = useState<number>(320);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
-  // Zoom level: 1 = full loaded window, higher = zoomed in (fewer visible candles, bigger candles)
+  // Zoom & horizontal pan state
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  // Number of candles shifted backward from the latest candle (0 = anchored at live edge)
+  const [panOffset, setPanOffset] = useState<number>(0);
+
   const pinchStartDistance = useRef<number | null>(null);
   const pinchStartZoom = useRef<number>(1);
+  const panStartX = useRef<number | null>(null);
+  const panStartOffset = useRef<number>(0);
+  const didPanMove = useRef<boolean>(false);
 
   const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
 
@@ -207,18 +213,37 @@ export default function MarketsScreen() {
     };
   }, []);
 
+  const desiredVisibleCount = useMemo(() => {
+    if (!candles.length) return 0;
+    const minCount = Math.min(12, candles.length);
+    return Math.max(minCount, Math.round(candles.length / zoomLevel));
+  }, [candles.length, zoomLevel]);
+
+  const maxPanOffset = Math.max(0, candles.length - desiredVisibleCount);
+
+  useEffect(() => {
+    if (panOffset > maxPanOffset) {
+      setPanOffset(maxPanOffset);
+    }
+  }, [panOffset, maxPanOffset]);
+
   const handleZoomIn = useCallback(() => {
     setZoomLevel((z) => Math.min(4, Number((z * 1.35).toFixed(2))));
     setScrubIndex(null);
   }, []);
 
   const handleZoomOut = useCallback(() => {
-    setZoomLevel((z) => Math.max(1, Number((z / 1.35).toFixed(2))));
+    setZoomLevel((z) => {
+      const next = Math.max(1, Number((z / 1.35).toFixed(2)));
+      if (next === 1) setPanOffset(0);
+      return next;
+    });
     setScrubIndex(null);
   }, []);
 
   const handleResetZoom = useCallback(() => {
     setZoomLevel(1);
+    setPanOffset(0);
     setScrubIndex(null);
   }, []);
 
@@ -278,10 +303,12 @@ export default function MarketsScreen() {
     if (!selectedSymbol) {
       setScrubIndex(null);
       setZoomLevel(1);
+      setPanOffset(0);
       exitLandscape();
       return;
     }
 
+    setPanOffset(0);
     loadLiveCandles(selectedSymbol, timeframe, quoteCurrency, true);
 
     const poll = setInterval(() => {
@@ -295,6 +322,7 @@ export default function MarketsScreen() {
   const handleOpenToken = (token: SyncedMarketToken) => {
     setScrubIndex(null);
     setZoomLevel(1);
+    setPanOffset(0);
     setCandles([]);
     setCandleSource(null);
     setChartError(null);
@@ -308,14 +336,31 @@ export default function MarketsScreen() {
     }
   }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles]);
 
-  // Slice visible candles based on zoomLevel (anchored to latest candles)
-  const visibleCandles = useMemo(() => {
-    if (!candles.length) return [];
-    const minCount = Math.min(12, candles.length);
-    const desired = Math.max(minCount, Math.round(candles.length / zoomLevel));
-    if (desired >= candles.length) return candles;
-    return candles.slice(candles.length - desired);
-  }, [candles, zoomLevel]);
+  // Compute full-series MAs before slicing so zoomed/panned views preserve accurate MA lines
+  const fullMa7 = useMemo(() => computeSimpleMovingAverage(candles, 7), [candles]);
+  const fullMa14 = useMemo(() => computeSimpleMovingAverage(candles, 14), [candles]);
+  const fullMa28 = useMemo(() => computeSimpleMovingAverage(candles, 28), [candles]);
+
+  const { visibleCandles, ma7Series, ma14Series, ma28Series } = useMemo(() => {
+    if (!candles.length) {
+      return {
+        visibleCandles: [] as CandlePoint[],
+        ma7Series: [] as (number | null)[],
+        ma14Series: [] as (number | null)[],
+        ma28Series: [] as (number | null)[],
+      };
+    }
+    const clampedOffset = Math.min(maxPanOffset, Math.max(0, panOffset));
+    const endIdx = candles.length - clampedOffset;
+    const startIdx = Math.max(0, endIdx - desiredVisibleCount);
+
+    return {
+      visibleCandles: candles.slice(startIdx, endIdx),
+      ma7Series: fullMa7.slice(startIdx, endIdx),
+      ma14Series: fullMa14.slice(startIdx, endIdx),
+      ma28Series: fullMa28.slice(startIdx, endIdx),
+    };
+  }, [candles, maxPanOffset, panOffset, desiredVisibleCount, fullMa7, fullMa14, fullMa28]);
 
   const formatUsd = (val: number) => {
     if (val >= 100) {
@@ -454,10 +499,18 @@ export default function MarketsScreen() {
           if (touches && touches.length >= 2) {
             pinchStartDistance.current = getTouchDistance(touches);
             pinchStartZoom.current = zoomLevel;
+            panStartX.current = null;
             return;
           }
           pinchStartDistance.current = null;
-          updateScrubFromX(evt.nativeEvent.locationX);
+          panStartX.current = evt.nativeEvent.locationX;
+          panStartOffset.current = panOffset;
+          didPanMove.current = false;
+
+          // If not zoomed in, immediately scrub on touch
+          if (zoomLevel <= 1) {
+            updateScrubFromX(evt.nativeEvent.locationX);
+          }
         },
         onPanResponderMove: (evt) => {
           const touches = evt.nativeEvent.touches;
@@ -470,19 +523,44 @@ export default function MarketsScreen() {
                 Math.min(4, Number((pinchStartZoom.current * scale).toFixed(2)))
               );
               setZoomLevel(nextZoom);
+              if (nextZoom === 1) setPanOffset(0);
               setScrubIndex(null);
             }
             return;
           }
+
+          const currentX = evt.nativeEvent.locationX;
+          if (zoomLevel > 1 && panStartX.current !== null && stepX > 0) {
+            const deltaX = currentX - panStartX.current;
+            if (Math.abs(deltaX) > 4) {
+              didPanMove.current = true;
+              setScrubIndex(null);
+              // Dragging finger right reveals older candles (increases panOffset)
+              const deltaBars = Math.round(deltaX / stepX);
+              const nextOffset = Math.min(
+                maxPanOffset,
+                Math.max(0, panStartOffset.current + deltaBars)
+              );
+              setPanOffset(nextOffset);
+            }
+            return;
+          }
+
           pinchStartDistance.current = null;
-          updateScrubFromX(evt.nativeEvent.locationX);
+          updateScrubFromX(currentX);
         },
-        onPanResponderRelease: () => {
+        onPanResponderRelease: (evt) => {
+          // Single tap when zoomed in inspects the tapped candle
+          if (zoomLevel > 1 && !didPanMove.current && pinchStartDistance.current === null) {
+            updateScrubFromX(evt.nativeEvent.locationX);
+          }
           pinchStartDistance.current = null;
+          panStartX.current = null;
+          didPanMove.current = false;
         },
         onPanResponderTerminationRequest: () => false,
       }),
-    [visibleCandles.length, stepX, chartWidth, zoomLevel]
+    [visibleCandles.length, stepX, chartWidth, zoomLevel, panOffset, maxPanOffset]
   );
 
   const activeIndex =
@@ -500,19 +578,6 @@ export default function MarketsScreen() {
     if (!firstOpen || firstOpen <= 0) return null;
     return ((lastClose - firstOpen) / firstOpen) * 100;
   }, [visibleCandles]);
-
-  const ma7Series = useMemo(
-    () => computeSimpleMovingAverage(visibleCandles, 7),
-    [visibleCandles]
-  );
-  const ma14Series = useMemo(
-    () => computeSimpleMovingAverage(visibleCandles, 14),
-    [visibleCandles]
-  );
-  const ma28Series = useMemo(
-    () => computeSimpleMovingAverage(visibleCandles, 28),
-    [visibleCandles]
-  );
 
   const ma7Path = useMemo(
     () => buildPolyline(ma7Series, stepX, toY),
@@ -558,7 +623,7 @@ export default function MarketsScreen() {
   const candleWidth = Math.max(2.5, Math.min(16, stepX * 0.65));
   const scrubX = scrubIndex !== null ? scrubIndex * stepX + stepX / 2 : null;
   const scrubY = activeCandle ? toY(activeCandle.close) : null;
-  const latestY = latestCandle ? toY(latestCandle.close) : null;
+  const latestY = latestCandle && panOffset === 0 ? toY(latestCandle.close) : null;
   const hasVolume = visibleCandles.some((c) => typeof c.volume === 'number' && c.volume > 0);
 
   const handleChartLayout = (e: LayoutChangeEvent) => {
@@ -578,6 +643,18 @@ export default function MarketsScreen() {
         <View style={styles.watermarkWrap} pointerEvents="none">
           <Text style={styles.watermarkText}>ZCRYPT</Text>
         </View>
+
+        {panOffset > 0 && (
+          <TouchableOpacity
+            style={styles.jumpLiveBtn}
+            onPress={() => {
+              setPanOffset(0);
+              setScrubIndex(null);
+            }}
+          >
+            <Text style={styles.jumpLiveText}>Latest →</Text>
+          </TouchableOpacity>
+        )}
 
         {chartLoading ? (
           <View style={styles.centerState}>
@@ -814,7 +891,9 @@ export default function MarketsScreen() {
             : 'Volume: Live OHLC feed'}
         </Text>
         <Text style={styles.volCaption}>
-          Pinch or use +/- to zoom • Drag to scrub
+          {zoomLevel > 1
+            ? 'Drag to pan history • Tap candle to inspect'
+            : 'Pinch or +/- to zoom • Drag to scrub'}
         </Text>
       </View>
 
@@ -1579,6 +1658,23 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       fontSize: 36,
       fontWeight: '900',
       letterSpacing: 8,
+    },
+    jumpLiveBtn: {
+      position: 'absolute',
+      bottom: 8,
+      right: 8,
+      zIndex: 4,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 8,
+    },
+    jumpLiveText: {
+      color: t.neonCyan,
+      fontSize: 10,
+      fontWeight: '900',
     },
     centerState: {
       flex: 1,
