@@ -35,6 +35,7 @@ import {
   ZoomOut,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
@@ -106,7 +107,6 @@ function buildPolyline(
 
 async function lockDeviceOrientation(mode: 'landscape' | 'portrait'): Promise<void> {
   try {
-    const ScreenOrientation = await import('expo-screen-orientation');
     if (mode === 'landscape') {
       await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
     } else {
