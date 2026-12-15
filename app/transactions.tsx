@@ -5,13 +5,15 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  StatusBar,
   RefreshControl,
   Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, History, CheckCircle2, Clock, X } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
 import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 import { fetchTransactions, ZCryptTransaction } from '../services/transactionsApi';
@@ -98,6 +100,9 @@ function matchesFilter(tx: ZCryptTransaction, filter: TxFilterKey): boolean {
 export default function TransactionsHistoryScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [transactions, setTransactions] = useState<ZCryptTransaction[]>([]);
   const [activeFilter, setActiveFilter] = useState<TxFilterKey>('ALL');
   const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
@@ -133,19 +138,23 @@ export default function TransactionsHistoryScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={loadOrders}
-            tintColor={Theme.neonGreen}
+            tintColor={theme.neonGreen}
           />
         }
       >
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <ArrowLeft size={20} color={Theme.textPrimary} />
+            <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>Transaction History</Text>
@@ -177,7 +186,7 @@ export default function TransactionsHistoryScreen() {
 
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeader}>
-            <History size={14} color={Theme.neonCyan} />
+            <History size={14} color={theme.neonCyan} />
             <Text style={styles.sectionTitle}>ON-RAMP, OFF-RAMP & ON-CHAIN ORDERS</Text>
           </View>
 
@@ -203,14 +212,14 @@ export default function TransactionsHistoryScreen() {
                       <Text style={styles.txTitle}>{formatTxTitle(tx)}</Text>
                       <View style={styles.statusRow}>
                         {isPending ? (
-                          <Clock size={12} color={Theme.neonCyan} />
+                          <Clock size={12} color={theme.neonCyan} />
                         ) : (
-                          <CheckCircle2 size={12} color={Theme.neonGreen} />
+                          <CheckCircle2 size={12} color={theme.neonGreen} />
                         )}
                         <Text
                           style={[
                             styles.statusText,
-                            { color: isPending ? Theme.neonCyan : Theme.neonGreen },
+                            { color: isPending ? theme.neonCyan : theme.neonGreen },
                           ]}
                         >
                           {formatTxStatus(tx.status)}
@@ -254,7 +263,7 @@ export default function TransactionsHistoryScreen() {
                     <Text style={styles.modalTitle}>{formatTxTitle(selectedTx)}</Text>
                   </View>
                   <TouchableOpacity onPress={() => setSelectedTx(null)}>
-                    <X size={20} color={Theme.textSecondary} />
+                    <X size={20} color={theme.textSecondary} />
                   </TouchableOpacity>
                 </View>
 
@@ -337,129 +346,136 @@ export default function TransactionsHistoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  headerCenter: { alignItems: 'center' },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Theme.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  headerTag: { color: Theme.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
-  filterStrip: { marginBottom: 14 },
-  filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginRight: 8,
-  },
-  filterChipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  filterChipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
-  filterChipTextActive: { color: Theme.neonGreen },
-  sectionBlock: { marginBottom: 18 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-  sectionTitle: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  emptyCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  emptyText: { color: Theme.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  txCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Theme.card,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 10,
-  },
-  leftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  txTitle: { color: Theme.textPrimary, fontSize: 14, fontWeight: '800' },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
-  statusText: { fontSize: 11, fontWeight: '700' },
-  ngnVal: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
-  cryptoVal: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  txStatusBadgeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginTop: 14,
-  },
-  txStatusValue: { color: Theme.neonCyan, fontSize: 12, fontWeight: '900' },
-  txDetailList: {
-    marginTop: 12,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 12,
-  },
-  txDetailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-    gap: 12,
-  },
-  txDetailLabel: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  txDetailValue: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  txDetailMono: {
-    color: Theme.textPrimary,
-    fontSize: 11,
-    fontFamily: 'monospace',
-    maxWidth: 190,
-  },
-  doneBtn: {
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 13,
-    borderRadius: 14,
-    alignItems: 'center',
-    marginTop: 18,
-    marginBottom: 8,
-  },
-  doneBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+  const backdropBg = isDark ? 'rgba(0,0,0,0.7)' : 'rgba(9,17,27,0.5)';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 14,
+    },
+    headerCenter: { alignItems: 'center' },
+    backBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: t.card,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    headerTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    headerTag: { color: t.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
+    filterStrip: { marginBottom: 14 },
+    filterChip: {
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginRight: 8,
+    },
+    filterChipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    filterChipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
+    filterChipTextActive: { color: t.neonGreen },
+    sectionBlock: { marginBottom: 18 },
+    sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+    sectionTitle: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    emptyCard: {
+      backgroundColor: t.card,
+      borderRadius: 16,
+      padding: 18,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    emptyText: { color: t.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+    txCard: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: t.card,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 10,
+    },
+    leftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    txTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '800' },
+    statusRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+    statusText: { fontSize: 11, fontWeight: '700' },
+    ngnVal: { color: t.neonGreen, fontSize: 14, fontWeight: '900' },
+    cryptoVal: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: backdropBg,
+      justifyContent: 'flex-end',
+    },
+    modalCard: {
+      backgroundColor: t.card,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    modalTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    txStatusBadgeRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      marginTop: 14,
+    },
+    txStatusValue: { color: t.neonCyan, fontSize: 12, fontWeight: '900' },
+    txDetailList: {
+      marginTop: 12,
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 12,
+    },
+    txDetailRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 11,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+      gap: 12,
+    },
+    txDetailLabel: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    txDetailValue: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    txDetailMono: {
+      color: t.textPrimary,
+      fontSize: 11,
+      fontFamily: 'monospace',
+      maxWidth: 190,
+    },
+    doneBtn: {
+      backgroundColor: t.neonGreen,
+      paddingVertical: 13,
+      borderRadius: 14,
+      alignItems: 'center',
+      marginTop: 18,
+      marginBottom: 8,
+    },
+    doneBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+  });
+}
