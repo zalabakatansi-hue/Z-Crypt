@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,12 +8,14 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { useAuth } from '../../services/authContext';
 import {
   isBiometricSessionAvailable,
@@ -25,6 +27,9 @@ import {
 
 export default function SignInScreen() {
   const { signIn, authenticateBiometric } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -99,6 +104,10 @@ export default function SignInScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
@@ -120,7 +129,7 @@ export default function SignInScreen() {
               value={email}
               onChangeText={setEmail}
               placeholder="you@domain.com"
-              placeholderTextColor={Theme.textSecondary}
+              placeholderTextColor={theme.textSecondary}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -137,7 +146,7 @@ export default function SignInScreen() {
               value={password}
               onChangeText={setPassword}
               placeholder="••••••••"
-              placeholderTextColor={Theme.textSecondary}
+              placeholderTextColor={theme.textSecondary}
               secureTextEntry
               style={styles.input}
             />
@@ -148,7 +157,7 @@ export default function SignInScreen() {
               style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
             >
               {loading ? (
-                <ActivityIndicator color={Theme.darkTextOnNeon} />
+                <ActivityIndicator color={theme.darkTextOnNeon} />
               ) : (
                 <Text style={styles.primaryBtnText}>Sign In</Text>
               )}
@@ -183,67 +192,71 @@ export default function SignInScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Theme.bg },
-  flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(52, 245, 155, 0.3)',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 14,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Theme.neonGreen, marginRight: 8 },
-  badgeText: { color: Theme.neonGreen, fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
-  title: { color: Theme.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
-  subtitle: { color: Theme.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  label: { color: Theme.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  link: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
-  input: {
-    backgroundColor: Theme.bg,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    color: Theme.textPrimary,
-    fontSize: 15,
-    marginBottom: 16,
-  },
-  primaryBtn: {
-    backgroundColor: Theme.neonGreen,
-    borderRadius: 14,
-    paddingVertical: 15,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  primaryBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
-  biometricBtn: {
-    marginTop: 12,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(52, 245, 155, 0.35)',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
-  },
-  biometricText: { color: Theme.neonGreen, fontSize: 13, fontWeight: '700' },
-  previewBtn: { marginTop: 12, alignItems: 'center', paddingVertical: 6 },
-  previewText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
-  footerText: { color: Theme.textSecondary, fontSize: 13 },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: t.bg },
+    flex: { flex: 1 },
+    container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+    badge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(52, 245, 155, 0.3)' : t.neonGreen,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      marginBottom: 14,
+    },
+    dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: t.neonGreen, marginRight: 8 },
+    badgeText: { color: t.neonGreen, fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
+    title: { color: t.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
+    subtitle: { color: t.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 24,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    label: { color: t.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    link: { color: t.neonCyan, fontSize: 12, fontWeight: '700' },
+    input: {
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      color: t.textPrimary,
+      fontSize: 15,
+      marginBottom: 16,
+    },
+    primaryBtn: {
+      backgroundColor: t.neonGreen,
+      borderRadius: 14,
+      paddingVertical: 15,
+      alignItems: 'center',
+      marginTop: 4,
+    },
+    primaryBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
+    biometricBtn: {
+      marginTop: 12,
+      borderRadius: 14,
+      paddingVertical: 13,
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(52, 245, 155, 0.35)' : t.neonGreen,
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.08)' : '#DCFCE7',
+    },
+    biometricText: { color: t.neonGreen, fontSize: 13, fontWeight: '700' },
+    previewBtn: { marginTop: 12, alignItems: 'center', paddingVertical: 6 },
+    previewText: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
+    footerText: { color: t.textSecondary, fontSize: 13 },
+  });
+}
