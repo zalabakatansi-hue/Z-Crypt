@@ -10,13 +10,16 @@ const QUIDAX_SECRET_KEY = process.env.QUIDAX_SECRET_KEY;
 const QUIDAX_BASE_URL = (
   process.env.QUIDAX_BASE_URL || 'https://www.quidax.com/api/v1'
 ).replace(/\/+$/, '');
-const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'tansi@zcrypt.ng';
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@zcrypt.ng';
+const FEEDBACK_EMAIL = process.env.FEEDBACK_EMAIL || 'admin@zcrypt.ng';
+const MAIL_FROM = process.env.MAIL_FROM || 'noreply@zcrypt.ng';
 
 app.use(
   express.json({
     limit: '10mb',
     verify: (req, _res, buf) => {
-      if (req.originalUrl === '/api/paystack/webhook') {
+      const cleanPath = (req.originalUrl || '').split('?')[0];
+      if (cleanPath === '/api/paystack/webhook') {
         req.rawBody = buf;
       }
     },
@@ -24,12 +27,14 @@ app.use(
 );
 app.use(cors());
 
-// In-memory transaction ledger & webhook idempotency cache (use DB/Redis for multi-instance prod)
+// In-memory stores (use Postgres/Redis for multi-instance prod)
 const txStore = new Map();
 const processedWebhookEvents = new Map();
 const WEBHOOK_TTL_MS = 24 * 60 * 60 * 1000;
 
-// In-memory auth stores (replace with Postgres/Redis for multi-instance prod)
+const supportTickets = new Map();
+const feedbackThreads = new Map();
+
 const AUTH_SECRET =
   process.env.AUTH_SECRET ||
   crypto
@@ -227,6 +232,8 @@ app.get('/', (_req, res) => {
     paystackConfigured: Boolean(PAYSTACK_SECRET),
     quidaxConfigured: Boolean(QUIDAX_SECRET_KEY),
     supportEmail: SUPPORT_EMAIL,
+    feedbackEmail: FEEDBACK_EMAIL,
+    mailFrom: MAIL_FROM,
     timestamp: new Date().toISOString(),
   });
 });
@@ -294,7 +301,7 @@ app.post('/api/auth/register', (req, res) => {
     userId: user.id,
   });
 
-  console.log(`[Auth OTP] ${cleanEmail} -> ${otpCode}`);
+  console.log(`[Auth OTP] from=${MAIL_FROM} to=${cleanEmail} code=${otpCode}`);
 
   return res.status(201).json({
     ok: true,
@@ -352,7 +359,16 @@ app.post('/api/auth/refresh', (req, res) => {
     return res.status(401).json({ ok: false, error: 'Account not found.' });
   }
 
+  revokedRefreshTokens.add(refreshToken);
   return res.status(200).json({ ok: true, ...issueAuthSession(user) });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const { refreshToken } = req.body || {};
+  if (refreshToken && typeof refreshToken === 'string') {
+    revokedRefreshTokens.add(refreshToken);
+  }
+  return res.status(200).json({ ok: true });
 });
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
@@ -369,10 +385,144 @@ app.post('/api/auth/forgot-password', (req, res) => {
   if (!cleanEmail || !cleanEmail.includes('@')) {
     return res.status(400).json({ ok: false, error: 'Enter a valid email address.' });
   }
-  console.log(`[Auth Reset] Requested for ${cleanEmail}`);
+  console.log(`[Auth Reset] from=${MAIL_FROM} requested for ${cleanEmail}`);
   return res.status(200).json({
     ok: true,
     message: 'If an account exists for that email, a reset link has been sent.',
+  });
+});
+
+// ============================================================================
+// SUPPORT & FEEDBACK ROUTES (/api/support/*, /api/feedback/*)
+// ============================================================================
+
+app.post('/api/support/tickets', (req, res) => {
+  const body = req.body || {};
+  const ticketId =
+    body.ticketId || `ZC-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const now = new Date().toISOString();
+
+  const session = {
+    ticketId,
+    category: body.category || 'General Support',
+    referenceId: body.referenceId || 'None provided',
+    memberName: body.memberName || 'Z-Crypt Member',
+    kycStatus: body.kycStatus || 'Unverified',
+    fxMode: body.fxMode || 'NGN',
+    answers: Array.isArray(body.answers) ? body.answers : [],
+    status: 'queued',
+    queuePosition: supportTickets.size + 1,
+    assignedAgentName: null,
+    routedTo: SUPPORT_EMAIL,
+    syncedWithBackend: true,
+    updatedAt: now,
+    messages: [
+      {
+        id: `sys_${Date.now()}`,
+        sender: 'system',
+        body: `Ticket ${ticketId} queued with Z-Crypt support (${SUPPORT_EMAIL}). An agent will review your guided answers shortly.`,
+        createdAt: now,
+      },
+    ],
+  };
+
+  console.log(`[Support Ticket] from=${MAIL_FROM} to=${SUPPORT_EMAIL} id=${ticketId}`);
+  supportTickets.set(ticketId, session);
+  return res.status(201).json({ ok: true, session });
+});
+
+app.get('/api/support/tickets/:ticketId', (req, res) => {
+  const session = supportTickets.get(req.params.ticketId);
+  if (!session) {
+    return res.status(404).json({ ok: false, error: 'Ticket not found.' });
+  }
+  return res.status(200).json({ ok: true, session });
+});
+
+app.post('/api/support/tickets/:ticketId/messages', (req, res) => {
+  const session = supportTickets.get(req.params.ticketId);
+  if (!session) {
+    return res.status(404).json({ ok: false, error: 'Ticket not found.' });
+  }
+  const text = String(req.body?.body || req.body?.text || '').trim();
+  if (!text) {
+    return res.status(400).json({ ok: false, error: 'Message body is required.' });
+  }
+
+  const now = new Date().toISOString();
+  session.messages.push({
+    id: `msg_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    sender: 'user',
+    body: text,
+    createdAt: now,
+  });
+  session.updatedAt = now;
+  return res.status(200).json({ ok: true, session });
+});
+
+app.post('/api/feedback', (req, res) => {
+  const body = req.body || {};
+  const feedbackId =
+    body.feedbackId || `FB-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const now = new Date().toISOString();
+
+  const item = {
+    feedbackId,
+    category: body.category || 'Feature Request',
+    rating: Number(body.rating) || 5,
+    screenArea: body.screenArea || 'Home / Portfolio',
+    summary: String(body.summary || '').trim(),
+    memberName: body.memberName || 'Z-Crypt Tester',
+    kycStatus: body.kycStatus || 'Unverified',
+    fxMode: body.fxMode || 'NGN',
+    routedTo: FEEDBACK_EMAIL,
+    createdAt: now,
+    messages: [
+      {
+        id: `fb_u_${Date.now()}`,
+        sender: 'user',
+        body: String(body.summary || '').trim(),
+        createdAt: now,
+      },
+      {
+        id: `fb_s_${Date.now() + 1}`,
+        sender: 'system',
+        body: `Logged feedback ${feedbackId} for Z-Crypt admin (${FEEDBACK_EMAIL}).`,
+        createdAt: now,
+      },
+    ],
+  };
+
+  console.log(`[Feedback] from=${MAIL_FROM} to=${FEEDBACK_EMAIL} id=${feedbackId}`);
+  feedbackThreads.set(feedbackId, item);
+  return res.status(201).json({
+    ok: true,
+    item,
+    history: Array.from(feedbackThreads.values()).reverse(),
+  });
+});
+
+app.post('/api/feedback/:feedbackId/notes', (req, res) => {
+  const item = feedbackThreads.get(req.params.feedbackId);
+  if (!item) {
+    return res.status(404).json({ ok: false, error: 'Feedback thread not found.' });
+  }
+  const text = String(req.body?.note || req.body?.body || '').trim();
+  if (!text) {
+    return res.status(400).json({ ok: false, error: 'Note text is required.' });
+  }
+
+  item.messages.push({
+    id: `fb_n_${Date.now()}`,
+    sender: 'user',
+    body: text,
+    createdAt: new Date().toISOString(),
+  });
+
+  return res.status(200).json({
+    ok: true,
+    item,
+    history: Array.from(feedbackThreads.values()).reverse(),
   });
 });
 
@@ -432,7 +582,7 @@ app.post('/api/buy/bank-transfer', async (req, res) => {
       method: 'POST',
       headers: paystackHeaders(),
       body: JSON.stringify({
-        email: email || `support@${SUPPORT_EMAIL.split('@')[1] || 'zcrypt.ng'}`,
+        email: email || SUPPORT_EMAIL,
         amount: String(amountKobo),
         reference,
         bank_transfer: {
@@ -512,7 +662,7 @@ app.post('/api/buy/card', async (req, res) => {
       method: 'POST',
       headers: paystackHeaders(),
       body: JSON.stringify({
-        email: email || `support@${SUPPORT_EMAIL.split('@')[1] || 'zcrypt.ng'}`,
+        email: email || SUPPORT_EMAIL,
         amount: amountKobo,
         reference,
         channels: ['card'],
