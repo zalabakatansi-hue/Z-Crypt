@@ -235,12 +235,6 @@ export default function MarketsScreen() {
     return unsubscribe;
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      marketSync.syncNow(false).catch(() => {});
-    }, [])
-  );
-
   const exitLandscape = useCallback(() => {
     setIsLandscapeFull(false);
     pinchStartDistance.current = null;
@@ -252,6 +246,25 @@ export default function MarketsScreen() {
     setScrubIndex(null);
     lockDeviceOrientation('landscape').catch(() => {});
   }, []);
+
+  const closeChartModal = useCallback(() => {
+    setScrubIndex(null);
+    setZoomLevel(1);
+    setPanOffset(0);
+    setIsLandscapeFull(false);
+    pinchStartDistance.current = null;
+    lockDeviceOrientation('portrait').catch(() => {});
+    setSelectedSymbol(null);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      marketSync.syncNow(false).catch(() => {});
+      if (selectedSymbol && isLandscapeFull) {
+        lockDeviceOrientation('landscape').catch(() => {});
+      }
+    }, [selectedSymbol, isLandscapeFull])
+  );
 
   useEffect(() => {
     return () => {
@@ -351,15 +364,10 @@ export default function MarketsScreen() {
 
   useEffect(() => {
     if (!selectedSymbol) {
-      setScrubIndex(null);
-      setZoomLevel(1);
-      setPanOffset(0);
-      exitLandscape();
       return;
     }
 
-    setPanOffset(0);
-    loadLiveCandles(selectedSymbol, timeframe, quoteCurrency, true);
+    loadLiveCandles(selectedSymbol, timeframe, quoteCurrency, candles.length === 0);
 
     const poll = setInterval(() => {
       marketSync.syncNow(false).catch(() => {});
@@ -367,7 +375,7 @@ export default function MarketsScreen() {
     }, 10_000);
 
     return () => clearInterval(poll);
-  }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles, exitLandscape]);
+  }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles]);
 
   const handleOpenToken = (token: SyncedMarketToken) => {
     setScrubIndex(null);
@@ -1224,10 +1232,7 @@ export default function MarketsScreen() {
         animationType="slide"
         presentationStyle="fullScreen"
         supportedOrientations={['portrait', 'landscape-left', 'landscape-right']}
-        onRequestClose={() => {
-          exitLandscape();
-          setSelectedSymbol(null);
-        }}
+        onRequestClose={closeChartModal}
       >
         <SafeAreaView
           style={styles.fullScreen}
@@ -1306,10 +1311,7 @@ export default function MarketsScreen() {
 
                   <TouchableOpacity
                     style={styles.closeBtn}
-                    onPress={() => {
-                      exitLandscape();
-                      setSelectedSymbol(null);
-                    }}
+                    onPress={closeChartModal}
                   >
                     <X size={18} color={effectiveTheme.textPrimary} />
                   </TouchableOpacity>
@@ -1642,10 +1644,10 @@ export default function MarketsScreen() {
                   <TouchableOpacity
                     style={styles.buyBtn}
                     onPress={() => {
-                      const coin = selectedToken.symbol;
-                      exitLandscape();
-                      setSelectedSymbol(null);
-                      router.push({ pathname: '/buy', params: { coin } });
+                      router.push({
+                        pathname: '/buy',
+                        params: { coin: selectedToken.symbol },
+                      });
                     }}
                   >
                     <Text style={styles.buyBtnText}>Buy {selectedToken.symbol}</Text>
@@ -1654,10 +1656,10 @@ export default function MarketsScreen() {
                   <TouchableOpacity
                     style={styles.sellBtn}
                     onPress={() => {
-                      const coin = selectedToken.symbol;
-                      exitLandscape();
-                      setSelectedSymbol(null);
-                      router.push({ pathname: '/offramp', params: { coin } });
+                      router.push({
+                        pathname: '/offramp',
+                        params: { coin: selectedToken.symbol },
+                      });
                     }}
                   >
                     <Text style={styles.sellBtnText}>Sell {selectedToken.symbol}</Text>
@@ -1666,8 +1668,6 @@ export default function MarketsScreen() {
                   <TouchableOpacity
                     style={styles.swapBtn}
                     onPress={() => {
-                      exitLandscape();
-                      setSelectedSymbol(null);
                       router.push('/(tabs)/two');
                     }}
                   >
