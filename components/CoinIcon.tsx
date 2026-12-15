@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import Svg, {
@@ -10,6 +10,8 @@ import Svg, {
   Stop,
   Text as SvgText,
 } from 'react-native-svg';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from '../app/_layout';
 
 export type CoinSymbol =
   | 'BTC'
@@ -37,7 +39,12 @@ const TOKEN_CDN_ICONS: Record<string, string> = {
   TON: 'https://assets.coingecko.com/coins/images/17980/large/ton_symbol.png',
 };
 
-function renderFallbackSvg(sym: string, size: number) {
+function renderFallbackSvg(
+  sym: string,
+  size: number,
+  theme: AppTheme,
+  colorScheme: 'light' | 'dark'
+) {
   switch (sym) {
     case 'BTC':
       return (
@@ -143,14 +150,23 @@ function renderFallbackSvg(sym: string, size: number) {
         </Svg>
       );
 
-    default:
+    default: {
+      const badgeFill = colorScheme === 'dark' ? theme.cardElevated : '#DCFCE7';
+      const badgeStroke = colorScheme === 'dark' ? theme.border : theme.neonGreen;
       return (
         <Svg width={size} height={size} viewBox="0 0 32 32">
-          <Circle cx="16" cy="16" r="16" fill="#1E293B" />
+          <Circle
+            cx="16"
+            cy="16"
+            r="15"
+            fill={badgeFill}
+            stroke={badgeStroke}
+            strokeWidth="1.5"
+          />
           <SvgText
             x="16"
             y="20.2"
-            fill="#34F59B"
+            fill={theme.neonGreen}
             fontSize="10.5"
             fontWeight="900"
             textAnchor="middle"
@@ -159,10 +175,12 @@ function renderFallbackSvg(sym: string, size: number) {
           </SvgText>
         </Svg>
       );
+    }
   }
 }
 
 export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
+  const { theme, colorScheme } = useAppTheme();
   const sym = symbol.toUpperCase();
   const uri = TOKEN_CDN_ICONS[sym];
   const [failed, setFailed] = useState(false);
@@ -172,6 +190,10 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
   }, [sym]);
 
   const showRemoteImage = Boolean(uri) && !failed;
+  const remoteBg = useMemo(
+    () => (colorScheme === 'dark' ? 'rgba(0, 0, 0, 0.2)' : theme.cardElevated),
+    [colorScheme, theme.cardElevated]
+  );
 
   return (
     <View
@@ -181,7 +203,7 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: showRemoteImage ? 'rgba(0, 0, 0, 0.2)' : 'transparent',
+          backgroundColor: showRemoteImage ? remoteBg : 'transparent',
         },
       ]}
     >
@@ -194,7 +216,7 @@ export function CoinIcon({ symbol, size = 36 }: CoinIconProps) {
           onError={() => setFailed(true)}
         />
       ) : (
-        renderFallbackSvg(sym, size)
+        renderFallbackSvg(sym, size, theme, colorScheme)
       )}
     </View>
   );
