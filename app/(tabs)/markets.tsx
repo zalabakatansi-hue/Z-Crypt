@@ -34,7 +34,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react-native';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
@@ -51,11 +51,6 @@ import { useAuth } from '../../services/authContext';
 
 type ChartMode = 'candles' | 'line';
 type QuoteCurrency = 'USD' | 'NGN';
-
-interface PendingChartReturn {
-  symbol: SyncedMarketToken['symbol'];
-  landscape: boolean;
-}
 
 const TIMEFRAMES: TimeframeKey[] = [
   '1m',
@@ -165,7 +160,6 @@ export default function MarketsScreen() {
   const [chartWidth, setChartWidth] = useState<number>(320);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
-  const pendingReturnRef = useRef<PendingChartReturn | null>(null);
   const scrubIndexRef = useRef<number | null>(null);
   useEffect(() => {
     scrubIndexRef.current = scrubIndex;
@@ -254,7 +248,6 @@ export default function MarketsScreen() {
   }, []);
 
   const closeChartModal = useCallback(() => {
-    pendingReturnRef.current = null;
     setScrubIndex(null);
     setZoomLevel(1);
     setPanOffset(0);
@@ -266,39 +259,10 @@ export default function MarketsScreen() {
 
   const navigateFromChart = useCallback(
     (target: Parameters<typeof router.push>[0]) => {
-      if (!selectedToken) {
-        router.push(target);
-        return;
-      }
-      const sym = selectedToken.symbol;
-      const keepLandscape = isLandscapeFull;
-      pendingReturnRef.current = { symbol: sym, landscape: keepLandscape };
-      setSelectedSymbol(null);
-      if (keepLandscape) {
-        lockDeviceOrientation('portrait').catch(() => {});
-      }
-      requestAnimationFrame(() => {
-        router.push(target);
-      });
+      // Navigate immediately without closing/re-opening the modal or delaying with rAF
+      router.push(target);
     },
-    [selectedToken, isLandscapeFull, router]
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      marketSync.syncNow(false).catch(() => {});
-      if (pendingReturnRef.current) {
-        const { symbol, landscape } = pendingReturnRef.current;
-        pendingReturnRef.current = null;
-        setSelectedSymbol(symbol);
-        if (landscape) {
-          setIsLandscapeFull(true);
-          lockDeviceOrientation('landscape').catch(() => {});
-        }
-      } else if (selectedSymbol && isLandscapeFull) {
-        lockDeviceOrientation('landscape').catch(() => {});
-      }
-    }, [selectedSymbol, isLandscapeFull])
+    [router]
   );
 
   useEffect(() => {
@@ -413,7 +377,6 @@ export default function MarketsScreen() {
   }, [selectedSymbol, timeframe, quoteCurrency, loadLiveCandles]);
 
   const handleOpenToken = (token: SyncedMarketToken) => {
-    pendingReturnRef.current = null;
     setScrubIndex(null);
     setZoomLevel(1);
     setPanOffset(0);
