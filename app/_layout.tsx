@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Appearance, useColorScheme } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -35,31 +35,44 @@ export function useAppTheme() {
 function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [userOverride, setUserOverride] = useState<ThemeChoice | null>(null);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
+    let active = true;
     SecureStore.getItemAsync(THEME_OVERRIDE_KEY)
       .then((saved) => {
+        if (!active) return;
         if (saved === 'light' || saved === 'dark') {
           setUserOverride(saved);
-          Appearance.setColorScheme(saved);
         } else {
+          setUserOverride(null);
           Appearance.setColorScheme(null);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) {
+          setUserOverride(null);
+        }
+      })
+      .finally(() => {
+        if (active) setHydrated(true);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const setThemeChoice = (choice: ThemeChoice) => {
+  const setThemeChoice = useCallback((choice: ThemeChoice) => {
     setUserOverride(choice);
     SecureStore.setItemAsync(THEME_OVERRIDE_KEY, choice).catch(() => {});
-    Appearance.setColorScheme(choice);
-  };
+  }, []);
 
-  const clearThemeOverride = () => {
+  const clearThemeOverride = useCallback(() => {
     setUserOverride(null);
     SecureStore.deleteItemAsync(THEME_OVERRIDE_KEY).catch(() => {});
     Appearance.setColorScheme(null);
-  };
+  }, []);
 
   const effectiveScheme: 'light' | 'dark' =
     userOverride ?? (systemScheme === 'light' ? 'light' : 'dark');
@@ -67,12 +80,12 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       colorScheme: effectiveScheme,
-      isUserOverride: userOverride !== null,
+      isUserOverride: hydrated ? userOverride !== null : false,
       theme: effectiveScheme === 'dark' ? DARK_THEME : LIGHT_THEME,
       setThemeChoice,
       clearThemeOverride,
     }),
-    [effectiveScheme, userOverride]
+    [effectiveScheme, userOverride, hydrated, setThemeChoice, clearThemeOverride]
   );
 
   return (
