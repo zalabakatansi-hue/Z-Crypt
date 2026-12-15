@@ -399,14 +399,26 @@ export default function MarketsScreen() {
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
-  const mainHeight = isLandscapeFull ? Math.max(210, Math.min(winW, winH) - 125) : 230;
-  const volHeight = isLandscapeFull ? 44 : 52;
+  const mainHeight = isLandscapeFull ? Math.max(190, Math.min(winW, winH) - 140) : 200;
+  const volHeight = isLandscapeFull ? 64 : 82;
   const totalChartHeight = mainHeight + volHeight;
   const padTop = 12;
   const padBottom = 12;
   const usableMainH = mainHeight - padTop - padBottom;
 
-  const { minPrice, maxPrice, q1Price, q2Price, q3Price, stepX, maxVol } = useMemo(() => {
+  const {
+    minPrice,
+    maxPrice,
+    q1Price,
+    q2Price,
+    q3Price,
+    stepX,
+    maxVol,
+    totalWindowVol,
+    avgVol,
+    bullVolPct,
+    bearVolPct,
+  } = useMemo(() => {
     if (!visibleCandles.length) {
       return {
         minPrice: 0,
@@ -416,12 +428,20 @@ export default function MarketsScreen() {
         q3Price: 0.25,
         stepX: 1,
         maxVol: 1,
+        totalWindowVol: 0,
+        avgVol: 0,
+        bullVolPct: 50,
+        bearVolPct: 50,
       };
     }
 
     let lo = Infinity;
     let hi = -Infinity;
     let peakVol = 0;
+    let sumVol = 0;
+    let bullVol = 0;
+    let bearVol = 0;
+    let volBarsCount = 0;
 
     for (const c of visibleCandles) {
       if (chartMode === 'line') {
@@ -431,8 +451,17 @@ export default function MarketsScreen() {
         lo = Math.min(lo, c.low);
         hi = Math.max(hi, c.high);
       }
-      if (typeof c.volume === 'number' && c.volume > peakVol) {
-        peakVol = c.volume;
+      if (typeof c.volume === 'number' && c.volume > 0) {
+        sumVol += c.volume;
+        volBarsCount += 1;
+        if (c.volume > peakVol) {
+          peakVol = c.volume;
+        }
+        if (c.close >= c.open) {
+          bullVol += c.volume;
+        } else {
+          bearVol += c.volume;
+        }
       }
     }
 
@@ -445,6 +474,10 @@ export default function MarketsScreen() {
     const pLo = Math.max(0, lo - pad);
     const pHi = hi + pad;
     const span = pHi - pLo;
+    const totalSideVol = bullVol + bearVol;
+    const computedBullPct =
+      totalSideVol > 0 ? Math.round((bullVol / totalSideVol) * 100) : 50;
+    const computedBearPct = totalSideVol > 0 ? 100 - computedBullPct : 50;
 
     return {
       minPrice: pLo,
@@ -454,6 +487,10 @@ export default function MarketsScreen() {
       q3Price: pLo + span * 0.25,
       stepX: chartWidth / Math.max(1, visibleCandles.length),
       maxVol: peakVol > 0 ? peakVol : 1,
+      totalWindowVol: sumVol,
+      avgVol: volBarsCount > 0 ? sumVol / volBarsCount : 0,
+      bullVolPct: computedBullPct,
+      bearVolPct: computedBearPct,
     };
   }, [visibleCandles, chartMode, chartWidth]);
 
@@ -507,7 +544,6 @@ export default function MarketsScreen() {
           panStartOffset.current = panOffset;
           didPanMove.current = false;
 
-          // If not zoomed in, immediately scrub on touch
           if (zoomLevel <= 1) {
             updateScrubFromX(evt.nativeEvent.locationX);
           }
@@ -535,7 +571,6 @@ export default function MarketsScreen() {
             if (Math.abs(deltaX) > 4) {
               didPanMove.current = true;
               setScrubIndex(null);
-              // Dragging finger right reveals older candles (increases panOffset)
               const deltaBars = Math.round(deltaX / stepX);
               const nextOffset = Math.min(
                 maxPanOffset,
@@ -550,7 +585,6 @@ export default function MarketsScreen() {
           updateScrubFromX(currentX);
         },
         onPanResponderRelease: (evt) => {
-          // Single tap when zoomed in inspects the tapped candle
           if (zoomLevel > 1 && !didPanMove.current && pinchStartDistance.current === null) {
             updateScrubFromX(evt.nativeEvent.locationX);
           }
@@ -802,25 +836,40 @@ export default function MarketsScreen() {
                 x2={chartWidth}
                 y2={mainHeight}
                 stroke={effectiveTheme.border}
-                strokeWidth={1}
+                strokeWidth={1.2}
               />
+
+              {hasVolume && (
+                <Line
+                  x1={0}
+                  y1={mainHeight + volHeight * 0.5}
+                  x2={chartWidth}
+                  y2={mainHeight + volHeight * 0.5}
+                  stroke={gridLineColor}
+                  strokeDasharray="2 4"
+                  strokeWidth={1}
+                />
+              )}
 
               {hasVolume &&
                 visibleCandles.map((c, idx) => {
                   const vol = c.volume ?? 0;
                   if (vol <= 0) return null;
                   const centerX = idx * stepX + stepX / 2;
-                  const barH = Math.max(2, (vol / maxVol) * (volHeight - 8));
+                  const usableVolH = volHeight - 10;
+                  const barH = Math.max(3, (vol / maxVol) * usableVolH);
                   const bullish = c.close >= c.open;
+                  const isSelected = scrubIndex === idx;
                   return (
                     <Rect
                       key={`v_${c.timestamp ?? idx}`}
                       x={centerX - candleWidth / 2}
-                      y={totalChartHeight - barH - 2}
+                      y={totalChartHeight - barH - 3}
                       width={candleWidth}
                       height={barH}
+                      rx={1}
                       fill={bullish ? effectiveTheme.neonGreen : '#FF5C7A'}
-                      opacity={0.45}
+                      opacity={isSelected ? 0.95 : 0.52}
                     />
                   );
                 })}
@@ -864,6 +913,21 @@ export default function MarketsScreen() {
               <Text style={styles.boundText}>{formatQuotePrice(q3Price)}</Text>
               <Text style={styles.boundText}>{formatQuotePrice(minPrice)}</Text>
             </View>
+
+            {hasVolume && selectedToken && (
+              <View
+                style={[
+                  styles.volAxisRight,
+                  { top: mainHeight + 4, height: volHeight - 8 },
+                ]}
+                pointerEvents="none"
+              >
+                <Text style={styles.boundText}>
+                  {formatVolume(maxVol)} {selectedToken.symbol}
+                </Text>
+                <Text style={styles.boundText}>0</Text>
+              </View>
+            )}
           </>
         )}
       </View>
@@ -885,15 +949,28 @@ export default function MarketsScreen() {
       )}
 
       <View style={styles.volFooterRow}>
+        <View style={styles.volMetricsGroup}>
+          <Text style={styles.volCaption}>
+            {hasVolume && selectedToken
+              ? `${scrubIndex !== null ? 'Bar' : 'Last'} Vol: `
+              : 'Volume: '}
+            <Text style={styles.volStrong}>
+              {hasVolume && selectedToken
+                ? `${formatVolume(activeCandle?.volume)} ${selectedToken.symbol}`
+                : 'Live OHLC feed'}
+            </Text>
+          </Text>
+          {hasVolume && selectedToken && totalWindowVol > 0 ? (
+            <Text style={styles.volCaption}>
+              Sum:{' '}
+              <Text style={styles.volStrong}>
+                {formatVolume(totalWindowVol)} {selectedToken.symbol}
+              </Text>
+            </Text>
+          ) : null}
+        </View>
         <Text style={styles.volCaption}>
-          {hasVolume && selectedToken
-            ? `Vol (${selectedToken.symbol}): ${formatVolume(activeCandle?.volume)}`
-            : 'Volume: Live OHLC feed'}
-        </Text>
-        <Text style={styles.volCaption}>
-          {zoomLevel > 1
-            ? 'Drag to pan history • Tap candle to inspect'
-            : 'Pinch or +/- to zoom • Drag to scrub'}
+          {zoomLevel > 1 ? 'Drag to pan • Tap to inspect' : 'Pinch or +/- to zoom'}
         </Text>
       </View>
 
@@ -1337,6 +1414,57 @@ export default function MarketsScreen() {
                   </View>
 
                   {renderChartCanvas()}
+
+                  {hasVolume && visibleCandles.length > 0 && (
+                    <View style={styles.volWindowCard}>
+                      <View style={styles.volWindowHeader}>
+                        <Text style={styles.volWindowTitle}>
+                          {timeframe} Volume Window ({visibleCandles.length} bars)
+                        </Text>
+                        <Text style={styles.volWindowTotal}>
+                          {formatVolume(totalWindowVol)} {selectedToken.symbol}
+                        </Text>
+                      </View>
+
+                      <View style={styles.volBiasBar}>
+                        <View
+                          style={[
+                            styles.volBiasBull,
+                            {
+                              flex: Math.max(4, bullVolPct),
+                              backgroundColor: effectiveTheme.neonGreen,
+                            },
+                          ]}
+                        />
+                        <View
+                          style={[
+                            styles.volBiasBear,
+                            {
+                              flex: Math.max(4, bearVolPct),
+                              backgroundColor: '#FF5C7A',
+                            },
+                          ]}
+                        />
+                      </View>
+
+                      <View style={styles.volBiasLabels}>
+                        <Text
+                          style={[
+                            styles.volBiasText,
+                            { color: effectiveTheme.neonGreen },
+                          ]}
+                        >
+                          Buy Vol {bullVolPct}%
+                        </Text>
+                        <Text style={styles.volBiasText}>
+                          Avg {formatVolume(avgVol)} • Peak {formatVolume(maxVol)}
+                        </Text>
+                        <Text style={[styles.volBiasText, { color: '#FF5C7A' }]}>
+                          Sell Vol {bearVolPct}%
+                        </Text>
+                      </View>
+                    </View>
+                  )}
                 </ScrollView>
               )}
 
@@ -1702,6 +1830,13 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingVertical: 4,
       zIndex: 2,
     },
+    volAxisRight: {
+      position: 'absolute',
+      right: 0,
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      zIndex: 2,
+    },
     boundText: {
       color: t.textSecondary,
       fontSize: 9,
@@ -1727,12 +1862,21 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
       marginTop: 6,
       paddingTop: 6,
       borderTopWidth: 1,
       borderTopColor: t.border,
     },
+    volMetricsGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 10,
+    },
     volCaption: { color: t.textSecondary, fontSize: 10, fontWeight: '700' },
+    volStrong: { color: t.textPrimary, fontWeight: '800' },
     windowSummaryRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -1744,6 +1888,59 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     windowLabel: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
     windowReturn: { fontSize: 11, fontWeight: '900' },
+
+    volWindowCard: {
+      backgroundColor: t.card,
+      borderRadius: 16,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginTop: 10,
+    },
+    volWindowHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+    },
+    volWindowTitle: {
+      color: t.textPrimary,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    volWindowTotal: {
+      color: t.neonCyan,
+      fontSize: 12,
+      fontWeight: '900',
+    },
+    volBiasBar: {
+      flexDirection: 'row',
+      height: 7,
+      borderRadius: 999,
+      overflow: 'hidden',
+      backgroundColor: t.cardElevated,
+      gap: 2,
+    },
+    volBiasBull: {
+      height: '100%',
+      borderRadius: 999,
+    },
+    volBiasBear: {
+      height: '100%',
+      borderRadius: 999,
+    },
+    volBiasLabels: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 7,
+      gap: 6,
+    },
+    volBiasText: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+    },
 
     fsFooter: {
       flexDirection: 'row',
