@@ -8,6 +8,7 @@ export interface CandlePoint {
   high: number;
   low: number;
   close: number;
+  volume?: number;
 }
 
 export type TimeframeKey = '1H' | '1D' | '7D' | '1M' | '1Y';
@@ -130,6 +131,21 @@ const BINANCE_PAIR_MAP: Partial<Record<MarketSymbol, string>> = {
   BNB: 'BNBUSDT',
 };
 
+export function computeSimpleMovingAverage(
+  candles: CandlePoint[],
+  period: number
+): (number | null)[] {
+  if (!Array.isArray(candles) || period <= 0) return [];
+  return candles.map((_, idx) => {
+    if (idx + 1 < period) return null;
+    let sum = 0;
+    for (let i = idx - period + 1; i <= idx; i++) {
+      sum += candles[i].close;
+    }
+    return sum / period;
+  });
+}
+
 function timeframeToBinanceQuery(tf: TimeframeKey): { interval: string; limit: number } {
   switch (tf) {
     case '1H':
@@ -245,6 +261,7 @@ class MarketSyncStore {
                 high: Number(row[2]) * mult,
                 low: Number(row[3]) * mult,
                 close: Number(row[4]) * mult,
+                volume: Number.isFinite(Number(row[5])) ? Number(row[5]) : 0,
               }))
               .filter(
                 (c) =>
