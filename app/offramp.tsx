@@ -23,7 +23,7 @@ import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../servic
 import { quidaxApi } from '../services/quidaxApi';
 import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
-import { formatLiveNgnFeeAsUsd, formatUsdPrice } from '../utils/chartMath';
+import { formatLiveNgnFeeAsUsd } from '../utils/chartMath';
 
 const SELL_COINS = [
   { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL' },
@@ -162,7 +162,7 @@ export default function OfframpSellScreen() {
       : 0;
 
   const spreadPctDisplay = (ZCRYPT_FEE_CONFIG.sellSpreadPct * 100).toFixed(1);
-  const formattedSpreadFeeUsd = sellQuote
+  const formattedFeeUsd = sellQuote
     ? formatLiveNgnFeeAsUsd(sellQuote.platformFee, ngnRate, {
         showPct: ZCRYPT_FEE_CONFIG.sellSpreadPct * 100,
       })
@@ -401,22 +401,14 @@ export default function OfframpSellScreen() {
           />
 
           <View style={styles.quoteBox}>
-            <Text style={styles.quoteSub}>
-              Spot Price: {unitUsd > 0 ? formatUsdPrice(unitUsd) : '—'} • Spread Fee:{' '}
-              {formattedSpreadFeeUsd} • Payout Fee: {formattedPayoutFeeUsd}
-              {formattedStatutoryFeeUsd ? ` • Stamp Duty: ${formattedStatutoryFeeUsd}` : ''}
-            </Text>
-            <Text style={styles.ngnOutput}>
-              {hasLivePricing && estimatedNgn > 0
-                ? `₦${estimatedNgn.toLocaleString('en-NG', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}`
-                : '—'}
-            </Text>
-            <Text style={styles.quoteSub}>
-              Estimated value: {estimatedUsd > 0 ? formatUsdPrice(estimatedUsd) : '—'}
-            </Text>
+            <Text style={styles.feeSectionTitle}>FEES</Text>
+            <View style={styles.feeRow}>
+              <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
+              <Text style={styles.feeItemText}>Payout Fee: {formattedPayoutFeeUsd}</Text>
+              {formattedStatutoryFeeUsd ? (
+                <Text style={styles.feeItemText}>Stamp Duty: {formattedStatutoryFeeUsd}</Text>
+              ) : null}
+            </View>
           </View>
         </View>
 
@@ -577,8 +569,23 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderWidth: 1,
       borderColor: t.border,
     },
-    quoteSub: { color: t.textSecondary, fontSize: 12 },
-    ngnOutput: { color: t.neonGreen, fontSize: 24, fontWeight: '900', marginVertical: 4 },
+    feeSectionTitle: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginBottom: 6,
+    },
+    feeRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+    },
+    feeItemText: {
+      color: t.textPrimary,
+      fontSize: 12,
+      fontWeight: '700',
+    },
     accountNameHeader: {
       flexDirection: 'row',
       alignItems: 'center',
