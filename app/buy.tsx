@@ -26,7 +26,8 @@ import {
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Theme } from '../constants/theme';
+import { AppTheme } from '../constants/theme';
+import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
 import * as MarketApi from '../services/marketApi';
 import * as TransactionsApi from '../services/transactionsApi';
@@ -92,6 +93,8 @@ export default function BuyCryptoScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
   const { user } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
   const initialCoin =
     BUY_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
@@ -408,7 +411,10 @@ export default function BuyCryptoScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -416,7 +422,7 @@ export default function BuyCryptoScreen() {
             onPress={() => router.back()}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <ArrowLeft size={20} color={Theme.textPrimary} />
+            <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>Buy Crypto</Text>
@@ -455,7 +461,7 @@ export default function BuyCryptoScreen() {
             onChangeText={setNgnInput}
             keyboardType="decimal-pad"
             placeholder="50000"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
           />
 
           <View style={styles.estimateBox}>
@@ -481,7 +487,7 @@ export default function BuyCryptoScreen() {
           </View>
 
           <View style={styles.rateBanner}>
-            <ShieldCheck size={16} color={Theme.neonGreen} />
+            <ShieldCheck size={16} color={theme.neonGreen} />
             <Text style={styles.rateText}>
               Includes {(ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1)}% FX spread over Quidax
               base quote. Credited to your wallet upon payment confirmation.
@@ -490,7 +496,7 @@ export default function BuyCryptoScreen() {
         </View>
 
         <TouchableOpacity style={styles.continueBtn} onPress={handleOpenPaymentSheet}>
-          <PlusCircle size={18} color={Theme.darkTextOnNeon} />
+          <PlusCircle size={18} color={theme.darkTextOnNeon} />
           <Text style={styles.continueBtnText}>
             Continue with ₦{Math.round(numericNgn).toLocaleString('en-NG')}
           </Text>
@@ -515,7 +521,7 @@ export default function BuyCryptoScreen() {
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setPaymentModalVisible(false)}>
-                <X size={20} color={Theme.textSecondary} />
+                <X size={20} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -530,7 +536,7 @@ export default function BuyCryptoScreen() {
               >
                 <Landmark
                   size={18}
-                  color={paymentMethod === 'bank_transfer' ? Theme.neonGreen : Theme.textSecondary}
+                  color={paymentMethod === 'bank_transfer' ? theme.neonGreen : theme.textSecondary}
                 />
                 <Text
                   style={[
@@ -553,7 +559,7 @@ export default function BuyCryptoScreen() {
               >
                 <CreditCard
                   size={18}
-                  color={paymentMethod === 'card' ? Theme.neonCyan : Theme.textSecondary}
+                  color={paymentMethod === 'card' ? theme.neonCyan : theme.textSecondary}
                 />
                 <Text
                   style={[
@@ -585,9 +591,9 @@ export default function BuyCryptoScreen() {
                   <TouchableOpacity style={styles.copyRow} onPress={handleCopyAccountNumber}>
                     <Text style={styles.accountNumberText}>{transferDetails.accountNumber}</Text>
                     {copiedAccount ? (
-                      <CheckCircle2 size={15} color={Theme.neonGreen} />
+                      <CheckCircle2 size={15} color={theme.neonGreen} />
                     ) : (
-                      <Copy size={15} color={Theme.neonCyan} />
+                      <Copy size={15} color={theme.neonCyan} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -614,7 +620,7 @@ export default function BuyCryptoScreen() {
                     style={styles.reopenCheckoutBtn}
                     onPress={() => WebBrowser.openBrowserAsync(cardAuthUrl)}
                   >
-                    <ExternalLink size={15} color={Theme.neonCyan} />
+                    <ExternalLink size={15} color={theme.neonCyan} />
                     <Text style={styles.reopenCheckoutText}>Reopen Paystack Card Checkout</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -644,195 +650,202 @@ export default function BuyCryptoScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 28 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  backBtn: {
-    backgroundColor: Theme.card,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    padding: 9,
-    borderRadius: 12,
-  },
-  headerTitle: { color: Theme.textPrimary, fontSize: 21, fontWeight: '900' },
-  subTitle: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 16,
-  },
-  label: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  chipActive: { backgroundColor: '#07291E', borderColor: Theme.neonGreen },
-  chipText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '800' },
-  chipTextActive: { color: Theme.neonGreen },
-  input: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  estimateBox: {
-    marginTop: 14,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  feeMetaRow: {
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: Theme.border,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  feeMetaText: { color: Theme.textSecondary, fontSize: 11, fontWeight: '700' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  estimateLabel: { color: Theme.textSecondary, fontSize: 12 },
-  estimateValue: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900', marginTop: 2 },
-  rateBanner: {
-    marginTop: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#07291E',
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-  },
-  rateText: { flex: 1, color: Theme.textPrimary, fontSize: 12, lineHeight: 17 },
-  continueBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 15,
-    borderRadius: 16,
-  },
-  continueBtnText: { color: Theme.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: Theme.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  modalTitle: { color: Theme.textPrimary, fontSize: 18, fontWeight: '900' },
-  modalSub: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 3 },
-  methodRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  methodCard: {
-    flex: 1,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    gap: 4,
-  },
-  methodCardActive: {
-    backgroundColor: '#07291E',
-    borderColor: Theme.neonGreen,
-  },
-  methodTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800', marginTop: 2 },
-  methodTitleActive: { color: Theme.neonGreen },
-  methodTitleCyan: { color: Theme.neonCyan },
-  methodHint: { color: Theme.textSecondary, fontSize: 11 },
-  bankBox: {
-    marginTop: 14,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  bankBoxHeader: {
-    color: Theme.neonCyan,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: Theme.border,
-  },
-  detailLabel: { color: Theme.textSecondary, fontSize: 12 },
-  detailValue: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  copyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  accountNumberText: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900', letterSpacing: 0.6 },
-  highlightAmount: { color: Theme.neonGreen, fontSize: 14, fontWeight: '900' },
-  cardFormBox: {
-    marginTop: 14,
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    gap: 10,
-  },
-  cardCheckoutNote: { color: Theme.textSecondary, fontSize: 12, lineHeight: 18 },
-  reopenCheckoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 11,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    backgroundColor: '#052229',
-  },
-  reopenCheckoutText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  confirmPayBtn: {
-    marginTop: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 15,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-  },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+  const cardCheckoutBg = isDark ? '#052229' : '#E0F2FE';
+  const backdropBg = isDark ? 'rgba(0,0,0,0.72)' : 'rgba(9,17,27,0.5)';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 28 },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+    backBtn: {
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      padding: 9,
+      borderRadius: 12,
+    },
+    headerTitle: { color: t.textPrimary, fontSize: 21, fontWeight: '900' },
+    subTitle: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 16,
+    },
+    label: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 8,
+    },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    chipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
+    chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
+    chipTextActive: { color: t.neonGreen },
+    input: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 22,
+      fontWeight: '900',
+    },
+    estimateBox: {
+      marginTop: 14,
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    feeMetaRow: {
+      marginTop: 10,
+      paddingTop: 10,
+      borderTopWidth: 1,
+      borderTopColor: t.border,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    feeMetaText: { color: t.textSecondary, fontSize: 11, fontWeight: '700' },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+    estimateLabel: { color: t.textSecondary, fontSize: 12 },
+    estimateValue: { color: t.textPrimary, fontSize: 18, fontWeight: '900', marginTop: 2 },
+    rateBanner: {
+      marginTop: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: emeraldTintBg,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+    },
+    rateText: { flex: 1, color: t.textPrimary, fontSize: 12, lineHeight: 17 },
+    continueBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 15,
+      borderRadius: 16,
+    },
+    continueBtnText: { color: t.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: backdropBg,
+      justifyContent: 'flex-end',
+    },
+    modalCard: {
+      backgroundColor: t.card,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    modalTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '900' },
+    modalSub: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 3 },
+    methodRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
+    methodCard: {
+      flex: 1,
+      backgroundColor: t.cardElevated,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 4,
+    },
+    methodCardActive: {
+      backgroundColor: emeraldTintBg,
+      borderColor: t.neonGreen,
+    },
+    methodTitle: { color: t.textPrimary, fontSize: 13, fontWeight: '800', marginTop: 2 },
+    methodTitleActive: { color: t.neonGreen },
+    methodTitleCyan: { color: t.neonCyan },
+    methodHint: { color: t.textSecondary, fontSize: 11 },
+    bankBox: {
+      marginTop: 14,
+      backgroundColor: t.cardElevated,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    bankBoxHeader: {
+      color: t.neonCyan,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 8,
+    },
+    detailRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 9,
+      borderBottomWidth: 1,
+      borderBottomColor: t.border,
+    },
+    detailLabel: { color: t.textSecondary, fontSize: 12 },
+    detailValue: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    copyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    accountNumberText: { color: t.neonGreen, fontSize: 14, fontWeight: '900', letterSpacing: 0.6 },
+    highlightAmount: { color: t.neonGreen, fontSize: 14, fontWeight: '900' },
+    cardFormBox: {
+      marginTop: 14,
+      backgroundColor: t.cardElevated,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 10,
+    },
+    cardCheckoutNote: { color: t.textSecondary, fontSize: 12, lineHeight: 18 },
+    reopenCheckoutBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingVertical: 11,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      backgroundColor: cardCheckoutBg,
+    },
+    reopenCheckoutText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
+    confirmPayBtn: {
+      marginTop: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.neonGreen,
+      paddingVertical: 15,
+      borderRadius: 16,
+      paddingHorizontal: 12,
+    },
+  });
+}
