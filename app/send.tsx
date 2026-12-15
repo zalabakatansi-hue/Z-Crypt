@@ -16,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Send,
-  ShieldCheck,
   CheckCircle2,
   ExternalLink,
   QrCode,
@@ -308,13 +307,6 @@ export default function SendCryptoScreen() {
               </Text>
             </View>
           </View>
-
-          <View style={styles.securityBox}>
-            <ShieldCheck size={16} color={theme.neonGreen} />
-            <Text style={styles.securityText}>
-              Zero seed phrases. Approved via {biometricLabel} Passkey MPC enclave.
-            </Text>
-          </View>
         </View>
 
         <TouchableOpacity
@@ -486,18 +478,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     feeVal: { color: t.textPrimary, fontSize: 12, fontWeight: '700' },
     feeLabelStrong: { color: t.textPrimary, fontSize: 12, fontWeight: '800' },
     feeValHighlight: { color: t.neonGreen, fontSize: 13, fontWeight: '900' },
-    securityBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginTop: 14,
-      backgroundColor: emeraldTintBg,
-      padding: 12,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: t.neonGreen,
-    },
-    securityText: { color: t.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
     sendBtn: {
       flexDirection: 'row',
       alignItems: 'center',
