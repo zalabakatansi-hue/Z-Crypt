@@ -500,7 +500,6 @@ export default function BuyCryptoScreen() {
           />
 
           <View style={styles.estimateBox}>
-            <Text style={styles.feeSectionTitle}>FEES</Text>
             <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
           </View>
         </View>
@@ -733,13 +732,6 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
-    },
-    feeSectionTitle: {
-      color: t.textSecondary,
-      fontSize: 10,
-      fontWeight: '800',
-      letterSpacing: 0.8,
-      marginBottom: 6,
     },
     feeItemText: { color: t.textPrimary, fontSize: 12, fontWeight: '700' },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
