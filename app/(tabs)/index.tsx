@@ -59,7 +59,7 @@ import { useAuth } from '../../services/authContext';
 const BANNER_DURATION_MS = 8_000;
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const AVATAR_STORAGE_KEY = 'zcrypt_user_avatar_uri_v1';
-const PERMANENT_BALANCE_STORAGE_KEY = 'zcrypt_permanent_balance_v1';
+const BALANCES_OVERRIDE_KEY = 'zcrypt_wallet_balances_v1';
 const READ_ALERTS_STORAGE_KEY = 'zcrypt_read_alert_ids_v1';
 const DELETED_ALERTS_STORAGE_KEY = 'zcrypt_deleted_alert_ids_v1';
 const DELETED_TX_STORAGE_KEY = 'zcrypt_deleted_tx_ids_v1';
@@ -67,8 +67,6 @@ const READ_SUPPORT_MSGS_STORAGE_KEY = 'zcrypt_read_support_msg_ids_v1';
 const CHAIN_SYNC_TIMEOUT_MS = 6_000;
 const PROFILE_ACCOUNT_ROUTE = '/(tabs)/account';
 const DEFAULT_APP_ICON = require('../../assets/images/icon.png');
-
-const PERMANENT_BALANCE_VALUE = 0;
 
 type WalletAssetSymbol = Extract<MarketSymbol, 'USDC' | 'USDT' | 'BTC' | 'SOL' | 'BNB'>;
 
@@ -215,6 +213,30 @@ async function loadSavedAvatar(): Promise<string> {
     // Ignore storage read error
   }
   return '';
+}
+
+async function loadWalletBalanceOverrides(): Promise<Partial<Record<WalletAssetSymbol, number>>> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      const raw = await SecureStore.getItemAsync(BALANCES_OVERRIDE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          const next: Partial<Record<WalletAssetSymbol, number>> = {};
+          for (const sym of WALLET_SYMBOLS) {
+            const val = Number((parsed as Record<string, unknown>)[sym]);
+            if (Number.isFinite(val) && val >= 0) {
+              next[sym] = val;
+            }
+          }
+          return next;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return {};
 }
 
 async function loadIdSet(storageKey: string): Promise<string[]> {
@@ -372,7 +394,9 @@ export default function WalletHomeScreen() {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [assetsModalVisible, setAssetsModalVisible] = useState(false);
   const [syncingChain, setSyncingChain] = useState(false);
-  const [permanentBalance, setPermanentBalance] = useState<number>(PERMANENT_BALANCE_VALUE);
+  const [tokenBalances, setTokenBalances] = useState<
+    Partial<Record<WalletAssetSymbol, number>>
+  >({});
 
   const shownAlertIdsRef = useRef<Set<string>>(new Set());
   const syncRequestIdRef = useRef(0);
@@ -419,25 +443,19 @@ export default function WalletHomeScreen() {
     }
   };
 
-  const enforceZeroBalance = useCallback(async () => {
-    if (!isMountedRef.current) return;
-    setPermanentBalance(PERMANENT_BALANCE_VALUE);
-    marketSync.setUsdcBalance(PERMANENT_BALANCE_VALUE);
-    try {
-      if (typeof SecureStore.setItemAsync === 'function') {
-        await SecureStore.setItemAsync(
-          PERMANENT_BALANCE_STORAGE_KEY,
-          String(PERMANENT_BALANCE_VALUE)
-        );
-      }
-    } catch {
-      // Ignore storage write error
+  const refreshStoredBalances = useCallback(async () => {
+    const overrides = await loadWalletBalanceOverrides();
+    if (!isMountedRef.current) return overrides;
+    setTokenBalances(overrides);
+    if (typeof overrides.USDC === 'number') {
+      marketSync.setUsdcBalance(overrides.USDC);
     }
+    return overrides;
   }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
-    enforceZeroBalance().catch(() => {});
+    refreshStoredBalances().catch(() => {});
 
     Promise.all([
       loadIdSet(READ_ALERTS_STORAGE_KEY),
@@ -479,7 +497,7 @@ export default function WalletHomeScreen() {
       isMountedRef.current = false;
       unsubscribe();
     };
-  }, [enforceZeroBalance]);
+  }, [refreshStoredBalances]);
 
   const markAlertsAsRead = useCallback((idsToMark: string[]) => {
     if (!idsToMark.length) return;
@@ -583,19 +601,39 @@ export default function WalletHomeScreen() {
   const isKycVerified =
     localKycVerified || String(user?.kycStatus || '').toUpperCase() === 'VERIFIED';
 
-  const assets: AssetItem[] = WALLET_SYMBOLS.map((sym) => {
-    const meta = marketPrices[sym];
-    return {
-      symbol: sym,
-      name: meta.name,
-      network: meta.network,
-      balance: permanentBalance,
-      usdPrice: meta.usdPrice,
-      change24h: meta.change24h,
-    };
-  });
+  const assets: AssetItem[] = useMemo(
+    () =>
+      WALLET_SYMBOLS.map((sym) => {
+        const meta = marketPrices[sym];
+        const bal = Number(tokenBalances[sym] ?? 0) || 0;
+        return {
+          symbol: sym,
+          name: meta.name,
+          network: meta.network,
+          balance: bal,
+          usdPrice: meta.usdPrice,
+          change24h: meta.change24h,
+        };
+      }),
+    [marketPrices, tokenBalances]
+  );
 
-  const fundedAssets = assets.filter((item) => item.balance > 0);
+  const fundedAssets = useMemo(
+    () => assets.filter((item) => item.balance > 0),
+    [assets]
+  );
+
+  const totalUsd = useMemo(
+    () =>
+      assets.reduce((sum, item) => {
+        if (item.balance > 0 && typeof item.usdPrice === 'number' && Number.isFinite(item.usdPrice)) {
+          return sum + item.balance * item.usdPrice;
+        }
+        return sum;
+      }, 0),
+    [assets]
+  );
+
   const activeDisplayName = cryptoNickname || ninDisplayName || user?.fullName || '';
   const formattedTag = user?.zcryptTag
     ? `@${user.zcryptTag.replace(/^@/, '')}`
@@ -616,7 +654,7 @@ export default function WalletHomeScreen() {
       let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
 
       try {
-        await enforceZeroBalance();
+        await refreshStoredBalances();
         if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
 
         const getStored = PasskeyWallet.getStoredPasskeyWallet;
@@ -643,9 +681,9 @@ export default function WalletHomeScreen() {
         }
 
         if (!isMountedRef.current || syncRequestIdRef.current !== requestId) return;
-        await enforceZeroBalance();
+        await refreshStoredBalances();
       } catch {
-        await enforceZeroBalance();
+        await refreshStoredBalances();
       } finally {
         if (timeoutHandle) {
           clearTimeout(timeoutHandle);
@@ -655,7 +693,7 @@ export default function WalletHomeScreen() {
         }
       }
     },
-    [enforceZeroBalance]
+    [refreshStoredBalances]
   );
 
   const handleRefreshAll = useCallback(() => {
@@ -694,7 +732,7 @@ export default function WalletHomeScreen() {
   useFocusEffect(
     useCallback(() => {
       marketSync.syncNow(false).catch(() => {});
-      enforceZeroBalance().catch(() => {});
+      refreshStoredBalances().catch(() => {});
 
       loadSavedNickname().then((saved) => {
         if (isMountedRef.current) {
@@ -798,10 +836,8 @@ export default function WalletHomeScreen() {
           })
           .catch(() => {});
       }
-    }, [enforceZeroBalance, readSupportMsgIds])
+    }, [refreshStoredBalances, readSupportMsgIds])
   );
-
-  const totalUsd = permanentBalance;
 
   const closeDrawer = useCallback(() => {
     setDrawerVisible(false);
