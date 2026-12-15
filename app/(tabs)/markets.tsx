@@ -35,6 +35,7 @@ import { CoinIcon } from '../../components/CoinIcon';
 import { SparklineChart } from '../../components/SparklineChart';
 import {
   CandlePoint,
+  computeSimpleMovingAverage,
   marketSync,
   SyncedMarketToken,
   TimeframeKey,
@@ -45,17 +46,6 @@ type ChartMode = 'candles' | 'line';
 type QuoteCurrency = 'USD' | 'NGN';
 
 const TIMEFRAMES: TimeframeKey[] = ['1H', '1D', '7D', '1M', '1Y'];
-
-function computeSMA(candles: CandlePoint[], period: number): (number | null)[] {
-  return candles.map((_, idx) => {
-    if (idx + 1 < period) return null;
-    let sum = 0;
-    for (let i = idx - period + 1; i <= idx; i++) {
-      sum += candles[i].close;
-    }
-    return sum / period;
-  });
-}
 
 function buildPolyline(
   values: (number | null)[],
@@ -328,9 +318,9 @@ export default function MarketsScreen() {
   const activeCandle = activeIndex >= 0 ? candles[activeIndex] : null;
   const latestCandle = candles.length > 0 ? candles[candles.length - 1] : null;
 
-  const ma7Series = useMemo(() => computeSMA(candles, 7), [candles]);
-  const ma14Series = useMemo(() => computeSMA(candles, 14), [candles]);
-  const ma28Series = useMemo(() => computeSMA(candles, 28), [candles]);
+  const ma7Series = useMemo(() => computeSimpleMovingAverage(candles, 7), [candles]);
+  const ma14Series = useMemo(() => computeSimpleMovingAverage(candles, 14), [candles]);
+  const ma28Series = useMemo(() => computeSimpleMovingAverage(candles, 28), [candles]);
 
   const ma7Path = useMemo(() => buildPolyline(ma7Series, stepX, toY), [ma7Series, stepX, minPrice, maxPrice]);
   const ma14Path = useMemo(() => buildPolyline(ma14Series, stepX, toY), [ma14Series, stepX, minPrice, maxPrice]);
@@ -473,7 +463,6 @@ export default function MarketsScreen() {
         <SafeAreaView style={styles.fullScreen}>
           {selectedToken && (
             <>
-              {/* Top Nav */}
               <View style={styles.fsHeader}>
                 <View style={styles.leftCol}>
                   <CoinIcon symbol={selectedToken.symbol} size={36} />
@@ -507,7 +496,6 @@ export default function MarketsScreen() {
               </View>
 
               <ScrollView contentContainerStyle={styles.fsScroll}>
-                {/* Exchange Split Price + 24h High/Low Strip */}
                 <View style={styles.heroStatsRow}>
                   <View style={styles.heroLeft}>
                     <Text
@@ -570,7 +558,6 @@ export default function MarketsScreen() {
                   </View>
                 </View>
 
-                {/* Timeframe + Mode + MA Controls */}
                 <View style={styles.controlsStrip}>
                   <View style={styles.tfRow}>
                     {TIMEFRAMES.map((tf) => {
@@ -636,7 +623,6 @@ export default function MarketsScreen() {
                   </View>
                 </View>
 
-                {/* MA Legend */}
                 {showMA && (
                   <View style={styles.maLegendRow}>
                     <Text style={[styles.maLegendItem, { color: '#F59E0B' }]}>
@@ -651,7 +637,6 @@ export default function MarketsScreen() {
                   </View>
                 )}
 
-                {/* OHLC + Scrub Readout */}
                 <View style={styles.ohlcRow}>
                   {activeCandle ? (
                     <View style={styles.ohlcLeft}>
@@ -701,13 +686,16 @@ export default function MarketsScreen() {
                   ) : null}
                 </View>
 
-                {/* Main Chart + Volume Sub-panel */}
                 <View style={styles.chartCard}>
                   <View
                     style={[styles.canvasWrap, { height: totalChartHeight }]}
                     onLayout={handleChartLayout}
                     {...panResponder.panHandlers}
                   >
+                    <View style={styles.watermarkWrap} pointerEvents="none">
+                      <Text style={styles.watermarkText}>ZCRYPT</Text>
+                    </View>
+
                     {chartLoading ? (
                       <View style={styles.centerState}>
                         <ActivityIndicator size="small" color={theme.neonGreen} />
@@ -731,7 +719,7 @@ export default function MarketsScreen() {
                       </View>
                     ) : (
                       <>
-                        <Svg width={chartWidth} height={totalChartHeight}>
+                        <Svg width={chartWidth} height={totalChartHeight} style={{ zIndex: 1 }}>
                           <Defs>
                             <LinearGradient id="zcryptTermArea" x1="0" y1="0" x2="0" y2="1">
                               <Stop offset="0%" stopColor={trendColor} stopOpacity="0.24" />
@@ -739,7 +727,6 @@ export default function MarketsScreen() {
                             </LinearGradient>
                           </Defs>
 
-                          {/* Horizontal Grid Levels */}
                           {[maxPrice, q1Price, q2Price, q3Price, minPrice].map((lvl, i) => (
                             <Line
                               key={i}
@@ -753,7 +740,6 @@ export default function MarketsScreen() {
                             />
                           ))}
 
-                          {/* Latest Price Reference Line */}
                           {latestY !== null && (
                             <Line
                               x1={0}
@@ -766,7 +752,6 @@ export default function MarketsScreen() {
                             />
                           )}
 
-                          {/* Price Series */}
                           {chartMode === 'line' ? (
                             <>
                               <Path d={areaPath} fill="url(#zcryptTermArea)" />
@@ -814,7 +799,6 @@ export default function MarketsScreen() {
                             })
                           )}
 
-                          {/* Moving Averages */}
                           {showMA && (
                             <>
                               {ma7Path ? (
@@ -844,7 +828,6 @@ export default function MarketsScreen() {
                             </>
                           )}
 
-                          {/* Volume Divider + Real Volume Bars */}
                           <Line
                             x1={0}
                             y1={mainHeight}
@@ -877,7 +860,6 @@ export default function MarketsScreen() {
                               );
                             })}
 
-                          {/* Scrub Crosshair */}
                           {scrubX !== null && scrubY !== null && (
                             <>
                               <Line
@@ -910,7 +892,6 @@ export default function MarketsScreen() {
                           )}
                         </Svg>
 
-                        {/* Right Price Scale */}
                         <View style={styles.axisRight} pointerEvents="none">
                           <Text style={styles.boundText}>{formatQuotePrice(maxPrice)}</Text>
                           <Text style={styles.boundText}>{formatQuotePrice(q1Price)}</Text>
@@ -922,7 +903,6 @@ export default function MarketsScreen() {
                     )}
                   </View>
 
-                  {/* Volume Footer Bar */}
                   <View style={styles.volFooterRow}>
                     <Text style={styles.volCaption}>
                       {hasVolume
@@ -936,7 +916,6 @@ export default function MarketsScreen() {
                 </View>
               </ScrollView>
 
-              {/* Pinned Buy / Sell / Swap Dock */}
               <View style={styles.fsFooter}>
                 <TouchableOpacity
                   style={styles.buyBtn}
@@ -984,6 +963,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const downBadgeBg = isDark ? '#2D0F19' : '#FFE4E6';
   const sellBg = isDark ? '#2D0F19' : '#FFE4E6';
   const axisPillBg = isDark ? 'rgba(11, 20, 32, 0.76)' : 'rgba(255, 255, 255, 0.85)';
+  const watermarkColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(9, 17, 27, 0.05)';
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
@@ -1196,6 +1176,18 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
     },
     canvasWrap: { width: '100%', position: 'relative' },
+    watermarkWrap: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 0,
+    },
+    watermarkText: {
+      color: watermarkColor,
+      fontSize: 36,
+      fontWeight: '900',
+      letterSpacing: 8,
+    },
     centerState: {
       flex: 1,
       alignItems: 'center',
