@@ -3,7 +3,7 @@
     "name": "Z-Crypt",
     "slug": "z-crypt",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "zcrypt",
     "userInterfaceStyle": "automatic",
@@ -44,6 +44,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-screen-orientation",
       [
         "expo-camera",
         {
