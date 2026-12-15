@@ -1,31 +1,38 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Wallet, TrendingUp, ArrowLeftRight, User } from 'lucide-react-native';
-import { Theme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { useAuth } from '../../services/authContext';
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const { isAuthenticated } = useAuth();
+  const { theme } = useAppTheme();
   const bottomPad = Math.max(insets.bottom, 6);
+
+  const tabBarStyle = useMemo(
+    () =>
+      isAuthenticated
+        ? {
+            backgroundColor: theme.card,
+            borderTopColor: theme.border,
+            borderTopWidth: 1,
+            height: 54 + bottomPad,
+            paddingBottom: bottomPad,
+            paddingTop: 5,
+          }
+        : { display: 'none' as const },
+    [isAuthenticated, theme.card, theme.border, bottomPad]
+  );
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Theme.neonGreen,
-        tabBarInactiveTintColor: Theme.textSecondary,
-        tabBarStyle: isAuthenticated
-          ? {
-              backgroundColor: Theme.card,
-              borderTopColor: Theme.border,
-              borderTopWidth: 1,
-              height: 54 + bottomPad,
-              paddingBottom: bottomPad,
-              paddingTop: 5,
-            }
-          : { display: 'none' },
+        tabBarActiveTintColor: theme.neonGreen,
+        tabBarInactiveTintColor: theme.textSecondary,
+        tabBarStyle,
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
