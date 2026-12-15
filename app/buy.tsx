@@ -96,11 +96,12 @@ export default function BuyCryptoScreen() {
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const initialCoin =
-    BUY_COINS.find((c) => c.symbol === String(params?.coin || '').toUpperCase())?.symbol ||
-    'USDC';
+  const paramCoin = useMemo(() => {
+    const upper = String(params?.coin || '').toUpperCase();
+    return BUY_COINS.find((c) => c.symbol === upper)?.symbol || null;
+  }, [params?.coin]);
 
-  const [selectedSymbol, setSelectedSymbol] = useState<string>(initialCoin);
+  const [selectedSymbol, setSelectedSymbol] = useState<string>(paramCoin || 'USDC');
   const [ngnInput, setNgnInput] = useState<string>('50000');
   const [prices, setPrices] = useState<Record<string, number>>({
     USDC: 1.0,
@@ -120,6 +121,12 @@ export default function BuyCryptoScreen() {
   const [initializingMethod, setInitializingMethod] = useState<boolean>(false);
   const [copiedAccount, setCopiedAccount] = useState<boolean>(false);
   const [processingPayment, setProcessingPayment] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (paramCoin) {
+      setSelectedSymbol(paramCoin);
+    }
+  }, [paramCoin]);
 
   const activeCoin =
     BUY_COINS.find((c) => c.symbol === selectedSymbol) || BUY_COINS[0];
