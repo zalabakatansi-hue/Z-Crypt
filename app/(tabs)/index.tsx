@@ -81,6 +81,11 @@ interface AssetItem {
 
 const WALLET_SYMBOLS: WalletAssetSymbol[] = ['USDC', 'USDT', 'BTC', 'SOL', 'BNB'];
 
+function normalizeLiveUsd(val: unknown): number | null {
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 function formatPortfolioTitle(rawName: string): string {
   const cleaned = rawName.trim().toUpperCase();
   if (!cleaned) return 'PORTFOLIO';
@@ -428,8 +433,11 @@ export default function WalletHomeScreen() {
       map[sym] = {
         name: found?.name || sym,
         network: found?.network || '',
-        usdPrice: typeof found?.usdPrice === 'number' ? found.usdPrice : null,
-        change24h: typeof found?.change24h === 'number' ? found.change24h : null,
+        usdPrice: normalizeLiveUsd(found?.usdPrice),
+        change24h:
+          typeof found?.change24h === 'number' && Number.isFinite(found.change24h)
+            ? found.change24h
+            : null,
       };
     });
     return map;
@@ -482,10 +490,13 @@ export default function WalletHomeScreen() {
           const found = snap.tokens.find((t) => t.symbol === sym);
           if (found) {
             next[sym] = {
-              name: found.name,
-              network: found.network,
-              usdPrice: typeof found.usdPrice === 'number' ? found.usdPrice : null,
-              change24h: typeof found.change24h === 'number' ? found.change24h : null,
+              name: found.name || prev[sym].name,
+              network: found.network || prev[sym].network,
+              usdPrice: normalizeLiveUsd(found.usdPrice),
+              change24h:
+                typeof found.change24h === 'number' && Number.isFinite(found.change24h)
+                  ? found.change24h
+                  : prev[sym].change24h,
             };
           }
         });
@@ -626,7 +637,7 @@ export default function WalletHomeScreen() {
   const totalUsd = useMemo(
     () =>
       assets.reduce((sum, item) => {
-        if (item.balance > 0 && typeof item.usdPrice === 'number' && Number.isFinite(item.usdPrice)) {
+        if (item.balance > 0 && typeof item.usdPrice === 'number' && Number.isFinite(item.usdPrice) && item.usdPrice > 0) {
           return sum + item.balance * item.usdPrice;
         }
         return sum;
@@ -702,7 +713,7 @@ export default function WalletHomeScreen() {
   }, [syncOnChainBalances]);
 
   useEffect(() => {
-    marketSync.syncNow(false).catch(() => {});
+    marketSync.syncNow(true).catch(() => {});
     if (typeof PasskeyWallet.getStoredPasskeyWallet === 'function') {
       PasskeyWallet.getStoredPasskeyWallet()
         .then((stored) => {
@@ -731,7 +742,7 @@ export default function WalletHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      marketSync.syncNow(false).catch(() => {});
+      marketSync.syncNow(true).catch(() => {});
       refreshStoredBalances().catch(() => {});
 
       loadSavedNickname().then((saved) => {
