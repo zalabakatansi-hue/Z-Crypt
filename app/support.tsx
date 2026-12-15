@@ -37,7 +37,7 @@ import { useAuth } from '../services/authContext';
 const NICKNAME_STORAGE_KEY = 'zcrypt_user_crypto_nickname_v1';
 const DISPLAY_FX_PREF_KEY = 'zcrypt_display_fx_mode';
 const LIVE_POLL_INTERVAL_MS = 6_000;
-const SUPPORT_EMAIL = 'tansi@zcrypt.ng';
+const SUPPORT_EMAIL = 'support@zcrypt.ng';
 
 type IssueTopicId = 'ORDER_PAYOUT' | 'NIN_KYC' | 'WALLET_BALANCE' | 'APP_BUG';
 
