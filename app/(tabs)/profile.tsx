@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -30,9 +30,12 @@ import {
   Camera,
   Trash2,
   LogOut,
+  Sun,
+  Moon,
 } from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
@@ -108,6 +111,9 @@ async function persistAvatar(uri: string): Promise<void> {
 export default function ProfileTabScreen() {
   const router = useRouter();
   const { user, signOut } = useAuth();
+  const { theme, colorScheme, setThemeChoice } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [appLockEnabled, setAppLockEnabled] = useState(true);
   const [primaryCurrency, setPrimaryCurrency] = useState<'NGN' | 'USD'>('NGN');
@@ -276,10 +282,13 @@ export default function ProfileTabScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={Theme.bg} />
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headerRow}>
-          <UserCheck size={22} color={Theme.neonCyan} />
+          <UserCheck size={22} color={theme.neonCyan} />
           <Text style={styles.headerTitle}>Profile & Account</Text>
         </View>
 
@@ -321,14 +330,14 @@ export default function ProfileTabScreen() {
             <View style={styles.statDivider} />
             <View style={styles.statBox}>
               <Text style={styles.statLabel}>IDENTITY</Text>
-              <Text style={[styles.statValue, { color: Theme.neonGreen }]}>
+              <Text style={[styles.statValue, { color: theme.neonGreen }]}>
                 11-Digit NIN
               </Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statBox}>
               <Text style={styles.statLabel}>PAYOUTS</Text>
-              <Text style={[styles.statValue, { color: Theme.neonCyan }]}>
+              <Text style={[styles.statValue, { color: theme.neonCyan }]}>
                 NIN Name Lock
               </Text>
             </View>
@@ -337,7 +346,7 @@ export default function ProfileTabScreen() {
 
         <View style={styles.card}>
           <View style={styles.rowGap}>
-            <AtSign size={18} color={Theme.neonCyan} />
+            <AtSign size={18} color={theme.neonCyan} />
             <Text style={styles.cardTitle}>Profile & Portfolio Name</Text>
           </View>
           <Text style={styles.subText}>
@@ -348,7 +357,7 @@ export default function ProfileTabScreen() {
 
           <View style={styles.avatarActionRow}>
             <TouchableOpacity style={styles.photoBtn} onPress={handlePickAvatar}>
-              <Camera size={15} color={Theme.neonCyan} />
+              <Camera size={15} color={theme.neonCyan} />
               <Text style={styles.photoBtnText}>
                 {avatarUri ? 'Change Photo' : 'Choose Photo'}
               </Text>
@@ -356,7 +365,7 @@ export default function ProfileTabScreen() {
 
             {Boolean(avatarUri) && (
               <TouchableOpacity style={styles.removePhotoBtn} onPress={handleRemoveAvatar}>
-                <Trash2 size={14} color={Theme.textSecondary} />
+                <Trash2 size={14} color={theme.textSecondary} />
                 <Text style={styles.removePhotoText}>Use App Icon</Text>
               </TouchableOpacity>
             )}
@@ -367,7 +376,7 @@ export default function ProfileTabScreen() {
             value={nicknameDraft}
             onChangeText={setNicknameDraft}
             placeholder="e.g. Emma or Big CEO"
-            placeholderTextColor={Theme.textSecondary}
+            placeholderTextColor={theme.textSecondary}
             maxLength={24}
           />
 
@@ -384,7 +393,7 @@ export default function ProfileTabScreen() {
 
           {Boolean(statusMessage) && (
             <View style={styles.savedRow}>
-              <CheckCircle2 size={14} color={Theme.neonGreen} />
+              <CheckCircle2 size={14} color={theme.neonGreen} />
               <Text style={styles.savedText}>{statusMessage}</Text>
             </View>
           )}
@@ -393,7 +402,7 @@ export default function ProfileTabScreen() {
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
-              <KeyRound size={18} color={Theme.neonGreen} />
+              <KeyRound size={18} color={theme.neonGreen} />
               <Text style={styles.cardTitle}>Self-Custodial Passkey Wallet</Text>
             </View>
             <TouchableOpacity style={styles.pillBtn} onPress={handlePasskeySetup}>
@@ -428,9 +437,9 @@ export default function ProfileTabScreen() {
                       </Text>
                     </View>
                     {isCopied ? (
-                      <CheckCircle2 size={16} color={Theme.neonGreen} />
+                      <CheckCircle2 size={16} color={theme.neonGreen} />
                     ) : (
-                      <Copy size={16} color={Theme.neonCyan} />
+                      <Copy size={16} color={theme.neonCyan} />
                     )}
                   </TouchableOpacity>
                 );
@@ -448,7 +457,43 @@ export default function ProfileTabScreen() {
 
           <View style={styles.prefRow}>
             <View style={styles.rowGap}>
-              <Lock size={17} color={Theme.neonGreen} />
+              {colorScheme === 'dark' ? (
+                <Moon size={17} color={theme.neonCyan} />
+              ) : (
+                <Sun size={17} color={theme.neonGreen} />
+              )}
+              <View>
+                <Text style={styles.prefTitle}>Appearance</Text>
+                <Text style={styles.prefSub}>Switch between Light and Dark theme</Text>
+              </View>
+            </View>
+
+            <View style={styles.fxToggleGroup}>
+              {(['light', 'dark'] as const).map((choice) => {
+                const active = colorScheme === choice;
+                return (
+                  <TouchableOpacity
+                    key={choice}
+                    style={[styles.fxToggleBtn, active && styles.themeToggleBtnActive]}
+                    onPress={() => setThemeChoice(choice)}
+                  >
+                    <Text
+                      style={[
+                        styles.fxToggleText,
+                        active && styles.themeToggleTextActive,
+                      ]}
+                    >
+                      {choice === 'light' ? 'Light' : 'Dark'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={[styles.prefRow, styles.prefDividerRow]}>
+            <View style={styles.rowGap}>
+              <Lock size={17} color={theme.neonGreen} />
               <View>
                 <Text style={styles.prefTitle}>Lock App on Launch</Text>
                 <Text style={styles.prefSub}>Require Passkey / biometrics when opening</Text>
@@ -457,14 +502,14 @@ export default function ProfileTabScreen() {
             <Switch
               value={appLockEnabled}
               onValueChange={handleToggleAppLock}
-              trackColor={{ false: Theme.border, true: '#07291E' }}
-              thumbColor={appLockEnabled ? Theme.neonGreen : Theme.textSecondary}
+              trackColor={{ false: theme.border, true: colorScheme === 'dark' ? '#07291E' : '#A7F3D0' }}
+              thumbColor={appLockEnabled ? theme.neonGreen : theme.textSecondary}
             />
           </View>
 
-          <View style={[styles.prefRow, { marginTop: 14, borderTopWidth: 1, borderTopColor: Theme.border, paddingTop: 14 }]}>
+          <View style={[styles.prefRow, styles.prefDividerRow]}>
             <View style={styles.rowGap}>
-              <Globe size={17} color={Theme.neonCyan} />
+              <Globe size={17} color={theme.neonCyan} />
               <View>
                 <Text style={styles.prefTitle}>Primary Fiat Display</Text>
                 <Text style={styles.prefSub}>Highlight NGN or USD across balances</Text>
@@ -493,10 +538,10 @@ export default function ProfileTabScreen() {
         <TouchableOpacity style={styles.navCard} onPress={() => router.push('/kyc')}>
           <View style={styles.rowBetween}>
             <View style={styles.rowGap}>
-              <ShieldCheck size={19} color={Theme.neonGreen} />
+              <ShieldCheck size={19} color={theme.neonGreen} />
               <Text style={styles.cardTitle}>NIN Identity Verification</Text>
             </View>
-            <ArrowUpRight size={18} color={Theme.textSecondary} />
+            <ArrowUpRight size={18} color={theme.textSecondary} />
           </View>
           <Text style={styles.subText}>
             Submit your 11-digit NIN + live front-camera selfie with Passkey signing to unlock NGN bank payouts.
@@ -505,12 +550,12 @@ export default function ProfileTabScreen() {
 
         <View style={styles.dualActionRow}>
           <TouchableOpacity style={styles.buyShortcut} onPress={() => router.push('/buy')}>
-            <PlusCircle size={17} color={Theme.darkTextOnNeon} />
+            <PlusCircle size={17} color={theme.darkTextOnNeon} />
             <Text style={styles.buyShortcutText}>Buy Crypto</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.sellShortcut} onPress={() => router.push('/offramp')}>
-            <Landmark size={17} color={Theme.neonCyan} />
+            <Landmark size={17} color={theme.neonCyan} />
             <Text style={styles.sellShortcutText}>Sell Crypto</Text>
           </TouchableOpacity>
         </View>
@@ -524,220 +569,234 @@ export default function ProfileTabScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.bg },
-  scroll: { padding: 16, paddingBottom: 40 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
-  headerTitle: { color: Theme.textPrimary, fontSize: 22, fontWeight: '900' },
-  heroCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 22,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  avatarImg: { width: 48, height: 48, borderRadius: 24 },
-  heroName: { color: Theme.textPrimary, fontSize: 17, fontWeight: '900' },
-  heroTag: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  heroSub: { color: Theme.textSecondary, fontSize: 12, marginTop: 2 },
-  tierPill: {
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  tierText: { color: Theme.neonCyan, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
-  statsStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 16,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: Theme.border,
-  },
-  statBox: { flex: 1, alignItems: 'center' },
-  statDivider: { width: 1, height: 28, backgroundColor: Theme.border },
-  statLabel: { color: Theme.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
-  statValue: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800', marginTop: 3 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  navCard: {
-    backgroundColor: Theme.card,
-    borderRadius: 20,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    marginBottom: 14,
-  },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  cardTitle: { color: Theme.textPrimary, fontSize: 15, fontWeight: '800' },
-  subText: { color: Theme.textSecondary, fontSize: 12, marginTop: 8, lineHeight: 18 },
-  avatarActionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
-  photoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 11,
-  },
-  photoBtnText: { color: Theme.neonCyan, fontSize: 12, fontWeight: '800' },
-  removePhotoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 11,
-  },
-  removePhotoText: { color: Theme.textSecondary, fontSize: 12, fontWeight: '700' },
-  nameInput: {
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    color: Theme.textPrimary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
-    fontWeight: '700',
-    marginTop: 12,
-  },
-  nameBtnRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  saveNameBtn: {
-    flex: 1,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  saveNameBtnText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  clearNameBtn: {
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 12,
-    justifyContent: 'center',
-  },
-  clearNameBtnText: { color: Theme.textPrimary, fontSize: 12, fontWeight: '800' },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
-  savedText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '800' },
-  pillBtn: {
-    backgroundColor: '#07291E',
-    borderWidth: 1,
-    borderColor: Theme.neonGreen,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  pillBtnText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '800' },
-  addrBlock: { marginTop: 12, gap: 8 },
-  metaText: { color: Theme.neonGreen, fontSize: 12, fontWeight: '700' },
-  addrRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Theme.cardElevated,
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    gap: 10,
-  },
-  chainTag: { color: Theme.neonCyan, fontSize: 10, fontWeight: '800' },
-  addrText: { color: Theme.textPrimary, fontSize: 12, fontFamily: 'monospace', marginTop: 2 },
-  sectionMini: {
-    color: Theme.textSecondary,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 12,
-  },
-  prefRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  prefTitle: { color: Theme.textPrimary, fontSize: 13, fontWeight: '800' },
-  prefSub: { color: Theme.textSecondary, fontSize: 11, marginTop: 2 },
-  fxToggleGroup: { flexDirection: 'row', gap: 6 },
-  fxToggleBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: Theme.cardElevated,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  fxToggleBtnActive: { backgroundColor: '#071F29', borderColor: Theme.neonCyan },
-  fxToggleText: { color: Theme.textSecondary, fontSize: 11, fontWeight: '800' },
-  fxToggleTextActive: { color: Theme.neonCyan },
-  dualActionRow: { flexDirection: 'row', gap: 10 },
-  buyShortcut: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Theme.neonGreen,
-    paddingVertical: 14,
-    borderRadius: 16,
-  },
-  buyShortcutText: { color: Theme.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
-  sellShortcut: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#071F29',
-    borderWidth: 1,
-    borderColor: Theme.neonCyan,
-    paddingVertical: 14,
-    borderRadius: 16,
-  },
-  sellShortcutText: { color: Theme.neonCyan, fontSize: 13, fontWeight: '900' },
-  signOutBtn: {
-    marginTop: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(248, 113, 113, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.3)',
-    paddingVertical: 14,
-    borderRadius: 16,
-  },
-  signOutText: { color: '#F87171', fontSize: 13, fontWeight: '800' },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
+
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: t.bg },
+    scroll: { padding: 16, paddingBottom: 40 },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
+    headerTitle: { color: t.textPrimary, fontSize: 22, fontWeight: '900' },
+    heroCard: {
+      backgroundColor: t.card,
+      borderRadius: 22,
+      padding: 18,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    heroTopRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    avatarCircle: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    avatarImg: { width: 48, height: 48, borderRadius: 24 },
+    heroName: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
+    heroTag: { color: t.neonGreen, fontSize: 12, fontWeight: '700', marginTop: 2 },
+    heroSub: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    tierPill: {
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    tierText: { color: t.neonCyan, fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
+    statsStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 16,
+      paddingTop: 14,
+      borderTopWidth: 1,
+      borderTopColor: t.border,
+    },
+    statBox: { flex: 1, alignItems: 'center' },
+    statDivider: { width: 1, height: 28, backgroundColor: t.border },
+    statLabel: { color: t.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+    statValue: { color: t.textPrimary, fontSize: 12, fontWeight: '800', marginTop: 3 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    navCard: {
+      backgroundColor: t.card,
+      borderRadius: 20,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 14,
+    },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    cardTitle: { color: t.textPrimary, fontSize: 15, fontWeight: '800' },
+    subText: { color: t.textSecondary, fontSize: 12, marginTop: 8, lineHeight: 18 },
+    avatarActionRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+    photoBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 11,
+    },
+    photoBtnText: { color: t.neonCyan, fontSize: 12, fontWeight: '800' },
+    removePhotoBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      borderRadius: 11,
+    },
+    removePhotoText: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    nameInput: {
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: t.border,
+      color: t.textPrimary,
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+      fontSize: 14,
+      fontWeight: '700',
+      marginTop: 12,
+    },
+    nameBtnRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
+    saveNameBtn: {
+      flex: 1,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 11,
+      borderRadius: 12,
+      alignItems: 'center',
+    },
+    saveNameBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+    clearNameBtn: {
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      borderRadius: 12,
+      justifyContent: 'center',
+    },
+    clearNameBtnText: { color: t.textPrimary, fontSize: 12, fontWeight: '800' },
+    savedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+    savedText: { color: t.neonGreen, fontSize: 12, fontWeight: '800' },
+    pillBtn: {
+      backgroundColor: emeraldTintBg,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    pillBtnText: { color: t.neonGreen, fontSize: 12, fontWeight: '800' },
+    addrBlock: { marginTop: 12, gap: 8 },
+    metaText: { color: t.neonGreen, fontSize: 12, fontWeight: '700' },
+    addrRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: t.cardElevated,
+      borderRadius: 12,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: t.border,
+      gap: 10,
+    },
+    chainTag: { color: t.neonCyan, fontSize: 10, fontWeight: '800' },
+    addrText: { color: t.textPrimary, fontSize: 12, fontFamily: 'monospace', marginTop: 2 },
+    sectionMini: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      marginBottom: 12,
+    },
+    prefRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    prefDividerRow: {
+      marginTop: 14,
+      borderTopWidth: 1,
+      borderTopColor: t.border,
+      paddingTop: 14,
+    },
+    prefTitle: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    prefSub: { color: t.textSecondary, fontSize: 11, marginTop: 2 },
+    fxToggleGroup: { flexDirection: 'row', gap: 6 },
+    fxToggleBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    fxToggleBtnActive: { backgroundColor: cyanTintBg, borderColor: t.neonCyan },
+    fxToggleText: { color: t.textSecondary, fontSize: 11, fontWeight: '800' },
+    fxToggleTextActive: { color: t.neonCyan },
+    themeToggleBtnActive: { backgroundColor: t.neonGreen, borderColor: t.neonGreen },
+    themeToggleTextActive: { color: t.darkTextOnNeon },
+    dualActionRow: { flexDirection: 'row', gap: 10 },
+    buyShortcut: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: t.neonGreen,
+      paddingVertical: 14,
+      borderRadius: 16,
+    },
+    buyShortcutText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
+    sellShortcut: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      paddingVertical: 14,
+      borderRadius: 16,
+    },
+    sellShortcutText: { color: t.neonCyan, fontSize: 13, fontWeight: '900' },
+    signOutBtn: {
+      marginTop: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      backgroundColor: 'rgba(248, 113, 113, 0.08)',
+      borderWidth: 1,
+      borderColor: 'rgba(248, 113, 113, 0.3)',
+      paddingVertical: 14,
+      borderRadius: 16,
+    },
+    signOutText: { color: '#F87171', fontSize: 13, fontWeight: '800' },
+  });
+}
