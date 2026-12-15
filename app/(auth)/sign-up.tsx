@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,12 +8,14 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { Theme } from '../../constants/theme';
+import { AppTheme } from '../../constants/theme';
+import { useAppTheme } from '../_layout';
 import { useAuth } from '../../services/authContext';
 import {
   registerUser,
@@ -32,6 +34,9 @@ function isValidPassword(pw: string): boolean {
 
 export default function SignUpScreen() {
   const { signIn, authenticateBiometric } = useAuth();
+  const { theme, colorScheme } = useAppTheme();
+  const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
+
   const [step, setStep] = useState<'form' | 'otp'>('form');
   const [lastName, setLastName] = useState('');
   const [middleName, setMiddleName] = useState('');
@@ -158,6 +163,10 @@ export default function SignUpScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.bg}
+      />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
@@ -185,7 +194,7 @@ export default function SignUpScreen() {
                   value={lastName}
                   onChangeText={setLastName}
                   placeholder="Okafor"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   autoCapitalize="words"
                   style={styles.input}
                 />
@@ -195,7 +204,7 @@ export default function SignUpScreen() {
                   value={middleName}
                   onChangeText={setMiddleName}
                   placeholder="Optional if none"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   autoCapitalize="words"
                   style={styles.input}
                 />
@@ -205,7 +214,7 @@ export default function SignUpScreen() {
                   value={firstName}
                   onChangeText={setFirstName}
                   placeholder="Chinedu"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   autoCapitalize="words"
                   style={styles.input}
                 />
@@ -217,7 +226,7 @@ export default function SignUpScreen() {
                     value={zcryptTag}
                     onChangeText={setZcryptTag}
                     placeholder="chinedu"
-                    placeholderTextColor={Theme.textSecondary}
+                    placeholderTextColor={theme.textSecondary}
                     autoCapitalize="none"
                     autoCorrect={false}
                     style={[styles.input, styles.tagInput]}
@@ -230,7 +239,7 @@ export default function SignUpScreen() {
                   value={email}
                   onChangeText={setEmail}
                   placeholder="you@domain.com"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -242,7 +251,7 @@ export default function SignUpScreen() {
                   value={password}
                   onChangeText={setPassword}
                   placeholder="Min 8 chars, upper, lower & number"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   secureTextEntry
                   style={styles.input}
                 />
@@ -255,7 +264,7 @@ export default function SignUpScreen() {
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                   placeholder="Re-enter your password"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   secureTextEntry
                   style={styles.input}
                 />
@@ -266,7 +275,7 @@ export default function SignUpScreen() {
                   style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
                 >
                   {loading ? (
-                    <ActivityIndicator color={Theme.darkTextOnNeon} />
+                    <ActivityIndicator color={theme.darkTextOnNeon} />
                   ) : (
                     <Text style={styles.primaryBtnText}>Create Account</Text>
                   )}
@@ -279,7 +288,7 @@ export default function SignUpScreen() {
                   value={otp}
                   onChangeText={setOtp}
                   placeholder="123456"
-                  placeholderTextColor={Theme.textSecondary}
+                  placeholderTextColor={theme.textSecondary}
                   keyboardType="number-pad"
                   maxLength={6}
                   style={[styles.input, styles.otpInput]}
@@ -291,7 +300,7 @@ export default function SignUpScreen() {
                   style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
                 >
                   {loading ? (
-                    <ActivityIndicator color={Theme.darkTextOnNeon} />
+                    <ActivityIndicator color={theme.darkTextOnNeon} />
                   ) : (
                     <Text style={styles.primaryBtnText}>Verify &amp; Continue</Text>
                   )}
@@ -337,76 +346,80 @@ export default function SignUpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Theme.bg },
-  flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(52, 245, 155, 0.3)',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 14,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Theme.neonGreen, marginRight: 8 },
-  badgeText: { color: Theme.neonGreen, fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
-  title: { color: Theme.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
-  subtitle: { color: Theme.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
-  card: {
-    backgroundColor: Theme.card,
-    borderRadius: 24,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Theme.border,
-  },
-  label: { color: Theme.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
-  input: {
-    backgroundColor: Theme.bg,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    color: Theme.textPrimary,
-    fontSize: 15,
-    marginBottom: 16,
-  },
-  hintText: {
-    color: Theme.textSecondary,
-    fontSize: 11,
-    marginTop: -10,
-    marginBottom: 16,
-  },
-  tagRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Theme.bg,
-    borderWidth: 1,
-    borderColor: Theme.border,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    marginBottom: 16,
-  },
-  tagPrefix: { color: Theme.neonGreen, fontSize: 15, fontWeight: '800' },
-  tagInput: { flex: 1, borderWidth: 0, marginBottom: 0, paddingHorizontal: 4 },
-  tagSuffix: { color: Theme.neonCyan, fontSize: 14, fontWeight: '800' },
-  otpInput: { fontSize: 22, fontWeight: '800', letterSpacing: 8, textAlign: 'center' },
-  primaryBtn: {
-    backgroundColor: Theme.neonGreen,
-    borderRadius: 14,
-    paddingVertical: 15,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  primaryBtnText: { color: Theme.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
-  resendBtn: { marginTop: 14, alignItems: 'center' },
-  backBtn: { marginTop: 12, alignItems: 'center' },
-  link: { color: Theme.neonCyan, fontSize: 12, fontWeight: '700' },
-  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
-  footerText: { color: Theme.textSecondary, fontSize: 13 },
-});
+function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
+  const isDark = scheme === 'dark';
+
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: t.bg },
+    flex: { flex: 1 },
+    container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+    badge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(52, 245, 155, 0.3)' : t.neonGreen,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      marginBottom: 14,
+    },
+    dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: t.neonGreen, marginRight: 8 },
+    badgeText: { color: t.neonGreen, fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
+    title: { color: t.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
+    subtitle: { color: t.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
+    card: {
+      backgroundColor: t.card,
+      borderRadius: 24,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    label: { color: t.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
+    input: {
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      color: t.textPrimary,
+      fontSize: 15,
+      marginBottom: 16,
+    },
+    hintText: {
+      color: t.textSecondary,
+      fontSize: 11,
+      marginTop: -10,
+      marginBottom: 16,
+    },
+    tagRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      marginBottom: 16,
+    },
+    tagPrefix: { color: t.neonGreen, fontSize: 15, fontWeight: '800' },
+    tagInput: { flex: 1, borderWidth: 0, marginBottom: 0, paddingHorizontal: 4, backgroundColor: 'transparent' },
+    tagSuffix: { color: t.neonCyan, fontSize: 14, fontWeight: '800' },
+    otpInput: { fontSize: 22, fontWeight: '800', letterSpacing: 8, textAlign: 'center' },
+    primaryBtn: {
+      backgroundColor: t.neonGreen,
+      borderRadius: 14,
+      paddingVertical: 15,
+      alignItems: 'center',
+      marginTop: 4,
+    },
+    primaryBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
+    resendBtn: { marginTop: 14, alignItems: 'center' },
+    backBtn: { marginTop: 12, alignItems: 'center' },
+    link: { color: t.neonCyan, fontSize: 12, fontWeight: '700' },
+    footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 22 },
+    footerText: { color: t.textSecondary, fontSize: 13 },
+  });
+}
