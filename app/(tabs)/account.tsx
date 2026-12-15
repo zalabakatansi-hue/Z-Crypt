@@ -1,3 +1,4 @@
+// File: app/(tabs)/account.tsx
 import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
@@ -36,7 +37,13 @@ import { useAuth } from '../../services/authContext';
 export default function AccountSecurityScreen() {
   const router = useRouter();
   const { user, isAuthenticated, signOut } = useAuth();
-  const { theme, colorScheme, setThemeChoice } = useAppTheme();
+  const {
+    theme,
+    colorScheme,
+    isUserOverride,
+    setThemeChoice,
+    clearThemeOverride,
+  } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
@@ -50,6 +57,14 @@ export default function AccountSecurityScreen() {
         .catch(() => {});
     }, [])
   );
+
+  const handleThemeToggle = (choice: 'light' | 'dark') => {
+    if (isUserOverride && colorScheme === choice) {
+      clearThemeOverride();
+    } else {
+      setThemeChoice(choice);
+    }
+  };
 
   const handleActivatePasskey = async () => {
     try {
@@ -89,6 +104,9 @@ export default function AccountSecurityScreen() {
   const formattedTag = user?.zcryptTag
     ? `@${user.zcryptTag.replace(/^@/, '')}`
     : null;
+
+  const isLightSelected = isUserOverride && colorScheme === 'light';
+  const isDarkSelected = isUserOverride && colorScheme === 'dark';
 
   return (
     <SafeAreaView style={styles.container}>
@@ -146,7 +164,9 @@ export default function AccountSecurityScreen() {
               <View>
                 <Text style={styles.cardTitle}>Appearance</Text>
                 <Text style={styles.cardSub}>
-                  {colorScheme === 'dark' ? 'Dark theme active' : 'Light theme active'}
+                  {isUserOverride
+                    ? `${colorScheme === 'dark' ? 'Dark' : 'Light'} override • Tap again for phone theme`
+                    : `Following phone theme (${colorScheme === 'dark' ? 'Dark' : 'Light'})`}
                 </Text>
               </View>
             </View>
@@ -154,14 +174,14 @@ export default function AccountSecurityScreen() {
               <TouchableOpacity
                 style={[
                   styles.themePill,
-                  colorScheme === 'light' && styles.themePillActive,
+                  isLightSelected && styles.themePillActive,
                 ]}
-                onPress={() => setThemeChoice('light')}
+                onPress={() => handleThemeToggle('light')}
               >
                 <Text
                   style={[
                     styles.themePillText,
-                    colorScheme === 'light' && styles.themePillTextActive,
+                    isLightSelected && styles.themePillTextActive,
                   ]}
                 >
                   Light
@@ -170,14 +190,14 @@ export default function AccountSecurityScreen() {
               <TouchableOpacity
                 style={[
                   styles.themePill,
-                  colorScheme === 'dark' && styles.themePillActive,
+                  isDarkSelected && styles.themePillActive,
                 ]}
-                onPress={() => setThemeChoice('dark')}
+                onPress={() => handleThemeToggle('dark')}
               >
                 <Text
                   style={[
                     styles.themePillText,
-                    colorScheme === 'dark' && styles.themePillTextActive,
+                    isDarkSelected && styles.themePillTextActive,
                   ]}
                 >
                   Dark
