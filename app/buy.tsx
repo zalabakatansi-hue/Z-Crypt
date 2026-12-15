@@ -1,3 +1,4 @@
+// File: app/buy.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
@@ -29,19 +30,20 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
-import * as MarketApi from '../services/marketApi';
 import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateBuyQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
+import { formatLiveNgnFeeAsUsd, formatUsdPrice } from '../utils/chartMath';
 
 const BUY_COINS = [
-  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 1.0 },
-  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 1.0 },
-  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 92400 },
-  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 185 },
-  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 640 },
+  { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL' },
+  { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL' },
+  { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native' },
+  { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet' },
+  { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain' },
 ] as const;
 
 const FALLBACK_RECEIVING_ACCOUNT = {
@@ -51,7 +53,6 @@ const FALLBACK_RECEIVING_ACCOUNT = {
   reference: '',
 };
 
-const DEFAULT_NGN_PER_USD = 1620;
 const BALANCES_OVERRIDE_KEY = 'zcrypt_wallet_balances_v1';
 
 type PaymentMethod = 'bank_transfer' | 'card';
@@ -101,15 +102,11 @@ export default function BuyCryptoScreen() {
     return BUY_COINS.find((c) => c.symbol === upper)?.symbol || null;
   }, [params?.coin]);
 
+  const initialSnap = marketSync.getSnapshot();
   const [selectedSymbol, setSelectedSymbol] = useState<string>(paramCoin || 'USDC');
   const [ngnInput, setNgnInput] = useState<string>('50000');
-  const [prices, setPrices] = useState<Record<string, number>>({
-    USDC: 1.0,
-    USDT: 1.0,
-    BTC: 92400,
-    SOL: 185,
-    BNB: 640,
-  });
+  const [marketTokens, setMarketTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
+  const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
   const [quidaxAskNgnPerAsset, setQuidaxAskNgnPerAsset] = useState<number | null>(null);
 
   const [paymentModalVisible, setPaymentModalVisible] = useState<boolean>(false);
@@ -123,6 +120,17 @@ export default function BuyCryptoScreen() {
   const [processingPayment, setProcessingPayment] = useState<boolean>(false);
 
   useEffect(() => {
+    const unsubscribe = marketSync.subscribe((snap) => {
+      setMarketTokens(snap.tokens);
+      if (typeof snap.ngnRate === 'number' && Number.isFinite(snap.ngnRate) && snap.ngnRate > 0) {
+        setNgnRate(snap.ngnRate);
+      }
+    });
+    marketSync.syncNow(false).catch(() => {});
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
     if (paramCoin) {
       setSelectedSymbol(paramCoin);
     }
@@ -130,80 +138,93 @@ export default function BuyCryptoScreen() {
 
   const activeCoin =
     BUY_COINS.find((c) => c.symbol === selectedSymbol) || BUY_COINS[0];
-  const unitUsd = Number(prices[activeCoin.symbol] ?? activeCoin.usdPrice ?? 1);
+
+  const liveTokenUsd = useMemo(() => {
+    const found = marketTokens.find(
+      (t) => t.symbol.toUpperCase() === activeCoin.symbol.toUpperCase()
+    );
+    if (found && typeof found.usdPrice === 'number' && Number.isFinite(found.usdPrice) && found.usdPrice > 0) {
+      return found.usdPrice;
+    }
+    if (activeCoin.symbol === 'USDC' || activeCoin.symbol === 'USDT') {
+      const stable = marketTokens.find((t) => t.symbol === 'USDT' || t.symbol === 'USDC');
+      if (stable && typeof stable.usdPrice === 'number' && stable.usdPrice > 0) {
+        return stable.usdPrice;
+      }
+    }
+    return 0;
+  }, [marketTokens, activeCoin.symbol]);
+
   const numericNgn = Math.max(0, parseFloat(ngnInput) || 0);
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
-          const live = await MarketApi.fetchLiveMarketPrices();
-          if (mounted && live) {
-            setPrices((prev) => ({
-              ...prev,
-              BTC: Number(live.btcUsd) > 0 ? Number(live.btcUsd) : prev.BTC,
-              SOL: Number(live.solUsd) > 0 ? Number(live.solUsd) : prev.SOL,
-              BNB: Number(live.bnbUsd) > 0 ? Number(live.bnbUsd) : prev.BNB,
-            }));
-          }
-        }
-      } catch {
-        // Keep fallback prices
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      const fallbackAsk = unitUsd * DEFAULT_NGN_PER_USD;
-      try {
         const quote = await quidaxApi.getBuyQuote(
           numericNgn > 0 ? numericNgn : 10000,
           activeCoin.symbol as SupportedAsset
         );
-        if (mounted && quote?.baseRate > 0) {
-          setQuidaxAskNgnPerAsset(quote.baseRate);
-        } else if (mounted) {
-          setQuidaxAskNgnPerAsset(fallbackAsk);
+        if (mounted) {
+          setQuidaxAskNgnPerAsset(
+            typeof quote?.baseRate === 'number' && Number.isFinite(quote.baseRate) && quote.baseRate > 0
+              ? quote.baseRate
+              : null
+          );
         }
       } catch {
         if (mounted) {
-          setQuidaxAskNgnPerAsset(fallbackAsk);
+          setQuidaxAskNgnPerAsset(null);
         }
       }
     })();
     return () => {
       mounted = false;
     };
-  }, [activeCoin.symbol, unitUsd, numericNgn]);
+  }, [activeCoin.symbol, numericNgn]);
 
-  const effectiveAskBase = quidaxAskNgnPerAsset ?? unitUsd * DEFAULT_NGN_PER_USD;
+  const liveSpotNgnPerAsset =
+    liveTokenUsd > 0 && ngnRate > 0 ? liveTokenUsd * ngnRate : 0;
+  const effectiveAskBase =
+    quidaxAskNgnPerAsset && quidaxAskNgnPerAsset > 0
+      ? quidaxAskNgnPerAsset
+      : liveSpotNgnPerAsset;
 
-  const buyQuote = useMemo(
-    () =>
-      calculateBuyQuote(
-        numericNgn,
-        effectiveAskBase,
-        activeCoin.symbol as SupportedAsset,
-        ZCRYPT_FEE_CONFIG
-      ),
-    [numericNgn, effectiveAskBase, activeCoin.symbol]
-  );
+  const hasLivePricing = effectiveAskBase > 0 && ngnRate > 0;
 
-  const estimatedUsd = numericNgn / DEFAULT_NGN_PER_USD;
-  const estimatedCrypto = buyQuote.netUserReceives;
+  const buyQuote = useMemo(() => {
+    if (!hasLivePricing || numericNgn <= 0) {
+      return null;
+    }
+    return calculateBuyQuote(
+      numericNgn,
+      effectiveAskBase,
+      activeCoin.symbol as SupportedAsset,
+      ZCRYPT_FEE_CONFIG
+    );
+  }, [hasLivePricing, numericNgn, effectiveAskBase, activeCoin.symbol]);
+
+  const estimatedUsd =
+    numericNgn > 0 && ngnRate > 0 ? numericNgn / ngnRate : 0;
+  const estimatedCrypto =
+    buyQuote && Number.isFinite(buyQuote.netUserReceives) && buyQuote.netUserReceives > 0
+      ? buyQuote.netUserReceives
+      : 0;
 
   const formattedCryptoEstimate =
     activeCoin.symbol === 'BTC' || activeCoin.symbol === 'SOL' || activeCoin.symbol === 'BNB'
       ? estimatedCrypto.toFixed(6)
       : estimatedCrypto.toFixed(4);
 
+  const spreadPctDisplay = (ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1);
+  const formattedFeeUsd = buyQuote
+    ? formatLiveNgnFeeAsUsd(buyQuote.platformFee, ngnRate, {
+        showPct: ZCRYPT_FEE_CONFIG.buySpreadPct * 100,
+      })
+    : `— (${spreadPctDisplay}%)`;
+
   const prepareBankTransfer = async (creditedAmount: number) => {
+    if (!buyQuote) return;
     if (typeof (TransactionsApi as any).startBankTransferBuy === 'function') {
       const info = await (TransactionsApi as any).startBankTransferBuy({
         email: user?.email,
@@ -229,6 +250,7 @@ export default function BuyCryptoScreen() {
   };
 
   const prepareCardCheckout = async (creditedAmount: number) => {
+    if (!buyQuote) return;
     if (typeof (TransactionsApi as any).startCardBuyCheckout === 'function') {
       const init = await (TransactionsApi as any).startCardBuyCheckout({
         email: user?.email,
@@ -252,6 +274,13 @@ export default function BuyCryptoScreen() {
   const handleOpenPaymentSheet = async () => {
     if (numericNgn < 100) {
       Alert.alert('Minimum Amount', 'Enter an NGN amount of at least ₦100 to continue.');
+      return;
+    }
+    if (!hasLivePricing || !buyQuote || estimatedCrypto <= 0) {
+      Alert.alert(
+        'Live Rate Unavailable',
+        'Waiting for live market pricing. Please try again in a moment.'
+      );
       return;
     }
 
@@ -311,6 +340,7 @@ export default function BuyCryptoScreen() {
   };
 
   const finalizeWalletCredit = async (creditedAmount: number, statusLabel: string) => {
+    if (!buyQuote) return;
     await creditWalletBalance(activeCoin.symbol, creditedAmount);
 
     const activeRef =
@@ -359,7 +389,7 @@ export default function BuyCryptoScreen() {
   };
 
   const handleCompletePurchase = async () => {
-    if (numericNgn <= 0 || estimatedCrypto <= 0) {
+    if (!buyQuote || numericNgn <= 0 || estimatedCrypto <= 0) {
       Alert.alert('Invalid Amount', 'Enter a valid NGN amount first.');
       return;
     }
@@ -477,18 +507,18 @@ export default function BuyCryptoScreen() {
               <View>
                 <Text style={styles.estimateLabel}>Estimated {activeCoin.name}</Text>
                 <Text style={styles.estimateValue}>
-                  ~{formattedCryptoEstimate} {activeCoin.symbol}
+                  {hasLivePricing && estimatedCrypto > 0
+                    ? `~${formattedCryptoEstimate} ${activeCoin.symbol}`
+                    : '—'}
                 </Text>
               </View>
             </View>
             <View style={styles.feeMetaRow}>
               <Text style={styles.feeMetaText}>
-                Effective Rate: ≈ ₦
-                {Math.round(buyQuote.userEffectiveRate).toLocaleString('en-NG')} / {activeCoin.symbol}
+                Spot Price: {liveTokenUsd > 0 ? formatUsdPrice(liveTokenUsd) : '—'}
               </Text>
               <Text style={styles.feeMetaText}>
-                Spread Fee: ≈ ₦{buyQuote.platformFee.toLocaleString('en-NG')} (
-                {(ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1)}%)
+                Spread Fee: {formattedFeeUsd}
               </Text>
             </View>
           </View>
@@ -496,16 +526,22 @@ export default function BuyCryptoScreen() {
           <View style={styles.rateBanner}>
             <ShieldCheck size={16} color={theme.neonGreen} />
             <Text style={styles.rateText}>
-              Includes {(ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1)}% FX spread over Quidax
-              base quote. Credited to your wallet upon payment confirmation.
+              Includes {spreadPctDisplay}% spread over live market pricing. Credited to your wallet
+              upon payment confirmation.
             </Text>
           </View>
         </View>
 
-        <TouchableOpacity style={styles.continueBtn} onPress={handleOpenPaymentSheet}>
+        <TouchableOpacity
+          style={[styles.continueBtn, !hasLivePricing && { opacity: 0.7 }]}
+          onPress={handleOpenPaymentSheet}
+          disabled={!hasLivePricing}
+        >
           <PlusCircle size={18} color={theme.darkTextOnNeon} />
           <Text style={styles.continueBtnText}>
-            Continue with ₦{Math.round(numericNgn).toLocaleString('en-NG')}
+            {hasLivePricing
+              ? `Continue with ₦${Math.round(numericNgn).toLocaleString('en-NG')}`
+              : 'Waiting for Live Price...'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
