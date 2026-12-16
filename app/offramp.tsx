@@ -1,4 +1,3 @@
-// File: app/offramp.tsx
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
@@ -263,46 +262,22 @@ export default function OfframpSellScreen() {
     try {
       setSubmitting(true);
 
-      let orderId = '';
-      const payoutFn = (
-        TransactionsApi as unknown as {
-          releaseOfframpNgnPayout?: (p: {
-            coin: string;
-            cryptoAmount: number;
-            amountNgn: number;
-            usdValue: number;
-            platformFeeNgn: number;
-            zcryptNetProfitNgn: number;
-            bankName: string;
-            bankCode: string;
-            accountNumber: string;
-            accountName: string;
-            zcryptTag?: string;
-            userId?: string;
-          }) => Promise<{ id?: string } | null>;
-        }
-      ).releaseOfframpNgnPayout;
+      const payoutResponse = await quidaxApi.initiateSellPayout({
+        userId: user?.id || 'guest',
+        asset: activeCoin.symbol as SupportedAsset,
+        cryptoAmount: numericAmount,
+        bankCode: resolvedBankCode,
+        accountNumber: cleanAccount,
+        accountName: accountName.trim(),
+      });
 
-      if (typeof payoutFn === 'function') {
-        const payoutOrder = await payoutFn({
-          coin: activeCoin.symbol,
-          cryptoAmount: numericAmount,
-          amountNgn: roundedNgn,
-          usdValue: Number(estimatedUsd.toFixed(2)),
-          platformFeeNgn: sellQuote.platformFee,
-          zcryptNetProfitNgn: sellQuote.zcryptNetProfitNgnOrUsd,
-          bankName: resolvedBankName,
-          bankCode: resolvedBankCode,
-          accountNumber: cleanAccount,
-          accountName: accountName.trim(),
-          zcryptTag: user?.zcryptTag,
-          userId: user?.id,
-        });
-        orderId = payoutOrder?.id || '';
-      } else if (typeof TransactionsApi.recordTransaction === 'function') {
-        const recorded = await TransactionsApi.recordTransaction({
+      const orderId = payoutResponse?.payoutId || '';
+
+      if (typeof TransactionsApi.recordTransaction === 'function') {
+        await TransactionsApi.recordTransaction({
+          id: orderId || undefined,
           type: 'SELL_CRYPTO',
-          status: 'processing',
+          status: payoutResponse?.status || 'processing',
           coin: activeCoin.symbol,
           cryptoAmount: numericAmount,
           amountNgn: roundedNgn,
@@ -315,7 +290,6 @@ export default function OfframpSellScreen() {
           zcryptTag: user?.zcryptTag,
           userId: user?.id,
         });
-        orderId = recorded?.id || '';
       }
 
       if (typeof AlertsStorage.pushStatusAlert === 'function') {
@@ -361,8 +335,8 @@ export default function OfframpSellScreen() {
             <Text style={styles.headerTitle}>Sell Crypto for NGN</Text>
             <Text style={styles.subTitle}>
               {user?.zcryptTag
-                ? `@${user.zcryptTag.replace(/^@/, '')} • Instant Naira payout via Paystack & Quidax`
-                : 'Instant Naira bank payout via Paystack & Quidax'}
+                ? `@${user.zcryptTag.replace(/^@/, '')} • NGN bank payout via Quidax`
+                : 'NGN bank payout via Quidax'}
             </Text>
           </View>
         </View>
@@ -434,7 +408,7 @@ export default function OfframpSellScreen() {
                 placeholderTextColor={theme.textSecondary}
               />
 
-              <Text style={styles.fieldLabel}>Paystack Bank Code</Text>
+              <Text style={styles.fieldLabel}>Bank Code</Text>
               <TextInput
                 style={styles.smallInput}
                 value={customBankCode}
