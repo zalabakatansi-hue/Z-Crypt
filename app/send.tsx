@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+// File: app/send.tsx
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -33,40 +34,67 @@ import {
 } from '../services/passkeyWallet';
 import { recordTransaction } from '../services/transactionsApi';
 import { pushStatusAlert } from '../services/alertsStorage';
-import * as MarketApi from '../services/marketApi';
 import { SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
 import { quidaxApi } from '../services/quidaxApi';
+import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
 
-const ASSETS = [
+interface SendAssetConfig {
+  symbol: SupportedAsset;
+  network: string;
+  explorer: string;
+  placeholder: string;
+  defaultUsdPrice: number;
+}
+
+const ASSETS: readonly SendAssetConfig[] = [
   {
     symbol: 'USDC',
     network: 'BNB Smart Chain / Base',
     explorer: 'https://bscscan.com/tx/',
+    placeholder: '0x... EVM or Solana address',
     defaultUsdPrice: 1.0,
   },
   {
     symbol: 'USDT',
     network: 'BNB Smart Chain / Tron',
     explorer: 'https://bscscan.com/tx/',
+    placeholder: '0x... EVM, Tron, or Solana address',
     defaultUsdPrice: 1.0,
+  },
+  {
+    symbol: 'ETH',
+    network: 'Ethereum / Base',
+    explorer: 'https://etherscan.io/tx/',
+    placeholder: '0x... Ethereum / Base address',
+    defaultUsdPrice: 3200,
   },
   {
     symbol: 'SOL',
     network: 'Solana Mainnet',
     explorer: 'https://solscan.io/tx/',
+    placeholder: 'Solana Base58 address',
     defaultUsdPrice: 185,
+  },
+  {
+    symbol: 'TON',
+    network: 'TON Mainnet',
+    explorer: 'https://tonviewer.com/transaction/',
+    placeholder: 'EQ... or UQ... TON address',
+    defaultUsdPrice: 5.5,
   },
   {
     symbol: 'BTC',
     network: 'Bitcoin Native',
     explorer: 'https://mempool.space/tx/',
+    placeholder: 'bc1... or 1/3 Bitcoin address',
     defaultUsdPrice: 92400,
   },
   {
     symbol: 'BNB',
     network: 'BNB Smart Chain',
     explorer: 'https://bscscan.com/tx/',
+    placeholder: '0x... BNB Smart Chain address',
     defaultUsdPrice: 640,
   },
 ] as const;
@@ -79,29 +107,48 @@ function extractAddressFromQr(rawData: string): string {
   return (qIdx > -1 ? candidate.slice(0, qIdx) : candidate).trim();
 }
 
+function isValidAddressForAsset(symbol: SupportedAsset, addr: string): boolean {
+  const value = addr.trim();
+  if (!value) return false;
+  if (symbol === 'ETH' || symbol === 'BNB') {
+    return /^0x[a-fA-F0-9]{40}$/.test(value);
+  }
+  if (symbol === 'TON') {
+    return /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/.test(value);
+  }
+  if (symbol === 'BTC') {
+    return /^(bc1|[13])[a-zA-HJ-NP-Z0-9]{24,62}$/.test(value);
+  }
+  if (symbol === 'SOL') {
+    return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
+  }
+  // USDC / USDT can be EVM or Base58
+  return /^0x[a-fA-F0-9]{40}$/.test(value) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
+}
+
 export default function SendCryptoScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const [selectedAsset, setSelectedAsset] = useState<(typeof ASSETS)[number]>(ASSETS[0]);
+  const initialSnap = marketSync.getSnapshot();
+  const [selectedSymbol, setSelectedSymbol] = useState<SupportedAsset>('USDC');
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [sending, setSending] = useState(false);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
   const [biometricLabel, setBiometricLabel] = useState<string>('Face ID / Fingerprint');
-  const [prices, setPrices] = useState<Record<string, number>>({
-    USDC: 1.0,
-    USDT: 1.0,
-    SOL: 185,
-    BTC: 92400,
-    BNB: 640,
-  });
+  const [marketTokens, setMarketTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannedOnce, setScannedOnce] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
+
+  const selectedAsset = useMemo(
+    () => ASSETS.find((a) => a.symbol === selectedSymbol) || ASSETS[0],
+    [selectedSymbol]
+  );
 
   useEffect(() => {
     getPasskeyCapability()
@@ -112,43 +159,39 @@ export default function SendCryptoScreen() {
   }, []);
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        if (typeof MarketApi.fetchLiveMarketPrices === 'function') {
-          const live = await MarketApi.fetchLiveMarketPrices();
-          if (mounted && live) {
-            setPrices((prev) => ({
-              ...prev,
-              BTC: Number(live.btcUsd) > 0 ? Number(live.btcUsd) : prev.BTC,
-              SOL: Number(live.solUsd) > 0 ? Number(live.solUsd) : prev.SOL,
-              BNB: Number(live.bnbUsd) > 0 ? Number(live.bnbUsd) : prev.BNB,
-            }));
-          }
-        }
-      } catch {
-        // Keep fallback USD prices
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
+    const unsubscribe = marketSync.subscribe((snap) => {
+      setMarketTokens(snap.tokens);
+    });
+    marketSync.syncNow(false).catch(() => {});
+    return unsubscribe;
   }, []);
 
-  const numericAmount = Math.max(0, Number(amount) || 0);
-  const activeUsdPrice = Number(prices[selectedAsset.symbol] ?? selectedAsset.defaultUsdPrice ?? 1);
+  const numericAmount = useMemo(() => {
+    const parsed = Number(amount);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }, [amount]);
+
+  const activeUsdPrice = useMemo(() => {
+    const found = marketTokens.find(
+      (t) => String(t.symbol || '').toUpperCase() === selectedAsset.symbol
+    );
+    const live = Number(found?.usdPrice);
+    if (Number.isFinite(live) && live > 0) return live;
+    return selectedAsset.defaultUsdPrice;
+  }, [marketTokens, selectedAsset]);
 
   const sendQuote = useMemo(
     () =>
       quidaxApi.previewSend(
         numericAmount,
-        selectedAsset.symbol as SupportedAsset,
+        selectedAsset.symbol,
         activeUsdPrice
       ),
     [numericAmount, selectedAsset.symbol, activeUsdPrice]
   );
 
-  const handleOpenScanner = async () => {
+  const handleOpenScanner = useCallback(async () => {
+    if (sending) return;
     setScannedOnce(false);
     if (!permission?.granted) {
       const res = await requestPermission();
@@ -161,25 +204,40 @@ export default function SendCryptoScreen() {
       }
     }
     setScannerOpen(true);
-  };
+  }, [sending, permission?.granted, requestPermission]);
 
-  const handleBarcodeScanned = ({ data }: { data: string }) => {
-    if (scannedOnce) return;
-    setScannedOnce(true);
-    const parsedAddr = extractAddressFromQr(data);
-    setRecipient(parsedAddr);
-    setScannerOpen(false);
-  };
+  const handleBarcodeScanned = useCallback(
+    ({ data }: { data: string }) => {
+      if (scannedOnce) return;
+      const parsedAddr = extractAddressFromQr(data);
+      if (!parsedAddr) return;
+      setScannedOnce(true);
+      setRecipient(parsedAddr);
+      setScannerOpen(false);
+    },
+    [scannedOnce]
+  );
 
-  const handleBroadcastSend = async () => {
+  const handleBroadcastSend = useCallback(async () => {
+    if (sending) return;
     const cleanRecipient = recipient.trim();
 
-    if (cleanRecipient.length < 12) {
-      Alert.alert('Invalid Address', 'Paste or scan a valid recipient wallet address.');
+    if (!isValidAddressForAsset(selectedAsset.symbol, cleanRecipient)) {
+      Alert.alert(
+        'Invalid Address',
+        `Enter a valid ${selectedAsset.symbol} recipient address for ${selectedAsset.network}.`
+      );
       return;
     }
-    if (!numericAmount || numericAmount <= 0) {
+    if (numericAmount <= 0) {
       Alert.alert('Invalid Amount', 'Enter a valid amount greater than 0.');
+      return;
+    }
+    if (sendQuote.netUserReceives <= 0) {
+      Alert.alert(
+        'Amount Too Small',
+        `Enter enough ${selectedAsset.symbol} to cover the network and convenience fees.`
+      );
       return;
     }
 
@@ -206,7 +264,7 @@ export default function SendCryptoScreen() {
         platformFeeUsd: sendQuote.zcryptNetProfitNgnOrUsd,
         userId: user?.id,
         zcryptTag: user?.zcryptTag,
-      } as any);
+      } as Record<string, unknown>);
 
       await pushStatusAlert(
         `${selectedAsset.symbol} Transfer Broadcasted`,
@@ -218,15 +276,29 @@ export default function SendCryptoScreen() {
         'Transfer Broadcasted',
         `${sendQuote.netUserReceives} ${selectedAsset.symbol} (after network + Z-Crypt convenience fee) signed via ${biometricLabel} Passkey and broadcasted on ${selectedAsset.network}.`
       );
-    } catch (err: any) {
-      Alert.alert('Send Cancelled', err?.message || 'Passkey authorization was cancelled.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Passkey authorization was cancelled.';
+      Alert.alert('Send Cancelled', msg);
     } finally {
       setSending(false);
     }
-  };
+  }, [
+    sending,
+    recipient,
+    selectedAsset,
+    numericAmount,
+    sendQuote.netUserReceives,
+    sendQuote.zcryptNetProfitNgnOrUsd,
+    biometricLabel,
+    user?.id,
+    user?.zcryptTag,
+  ]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
@@ -238,7 +310,7 @@ export default function SendCryptoScreen() {
         </TouchableOpacity>
 
         <View style={styles.card}>
-          <Text style={styles.label}>ASSET & NETWORK</Text>
+          <Text style={styles.label}>ASSET &amp; NETWORK</Text>
           <View style={styles.chipRow}>
             {ASSETS.map((item) => {
               const active = item.symbol === selectedAsset.symbol;
@@ -246,7 +318,7 @@ export default function SendCryptoScreen() {
                 <TouchableOpacity
                   key={item.symbol}
                   style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setSelectedAsset(item)}
+                  onPress={() => setSelectedSymbol(item.symbol)}
                 >
                   <CoinIcon symbol={item.symbol} size={20} />
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -270,9 +342,10 @@ export default function SendCryptoScreen() {
             style={styles.input}
             value={recipient}
             onChangeText={setRecipient}
-            placeholder="0x... or Solana / BTC address"
+            placeholder={selectedAsset.placeholder}
             placeholderTextColor={theme.textSecondary}
             autoCapitalize="none"
+            autoCorrect={false}
           />
 
           <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT ({selectedAsset.symbol})</Text>
@@ -320,7 +393,7 @@ export default function SendCryptoScreen() {
             <>
               <Send size={17} color={theme.darkTextOnNeon} />
               <Text style={styles.sendBtnText}>
-                {biometricLabel} & Send {selectedAsset.symbol}
+                {biometricLabel} &amp; Send {selectedAsset.symbol}
               </Text>
             </>
           )}
@@ -358,7 +431,10 @@ export default function SendCryptoScreen() {
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             onBarcodeScanned={handleBarcodeScanned}
           />
-          <SafeAreaView style={styles.scannerOverlay}>
+          <SafeAreaView
+            style={styles.scannerOverlay}
+            edges={['top', 'bottom', 'left', 'right']}
+          >
             <View style={styles.scannerTop}>
               <Text style={styles.scannerTitle}>Scan Recipient QR Code</Text>
               <TouchableOpacity
@@ -386,7 +462,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 40 },
+    scroll: { padding: 16, paddingBottom: 28 },
     backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
     headerTitle: { color: t.textPrimary, fontSize: 20, fontWeight: '800' },
     card: {
