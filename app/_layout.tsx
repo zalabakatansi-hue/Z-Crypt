@@ -10,6 +10,7 @@ import { AppTheme, DARK_THEME, LIGHT_THEME, ThemeChoice } from '../constants/the
 import { AuthProvider, useAuth } from '../services/authContext';
 
 const THEME_OVERRIDE_KEY = 'zcrypt_theme_override';
+const SPLASH_FALLBACK_MS = 6_000;
 
 interface ThemeContextValue {
   /** Active effective scheme being rendered ('light' | 'dark') */
@@ -39,6 +40,34 @@ function getLiveSystemScheme(hookScheme: 'light' | 'dark' | null | undefined): '
     return nativeScheme;
   }
   return hookScheme === 'light' ? 'light' : 'dark';
+}
+
+async function safeGetThemeOverride(): Promise<ThemeChoice | null> {
+  try {
+    if (typeof SecureStore.getItemAsync !== 'function') return null;
+    const saved = await SecureStore.getItemAsync(THEME_OVERRIDE_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+async function safeSetThemeOverride(choice: ThemeChoice): Promise<void> {
+  try {
+    if (typeof SecureStore.setItemAsync !== 'function') return;
+    await SecureStore.setItemAsync(THEME_OVERRIDE_KEY, choice);
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+async function safeDeleteThemeOverride(): Promise<void> {
+  try {
+    if (typeof SecureStore.deleteItemAsync !== 'function') return;
+    await SecureStore.deleteItemAsync(THEME_OVERRIDE_KEY);
+  } catch {
+    // Ignore storage delete errors
+  }
 }
 
 function AppThemeProvider({ children }: { children: React.ReactNode }) {
@@ -85,19 +114,10 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    SecureStore.getItemAsync(THEME_OVERRIDE_KEY)
+    safeGetThemeOverride()
       .then((saved) => {
         if (!active) return;
-        if (saved === 'light' || saved === 'dark') {
-          setUserOverride(saved);
-        } else {
-          setUserOverride(null);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setUserOverride(null);
-        }
+        setUserOverride(saved);
       })
       .finally(() => {
         if (active) setHydrated(true);
@@ -110,13 +130,13 @@ function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setThemeChoice = useCallback((choice: ThemeChoice) => {
     setUserOverride(choice);
-    SecureStore.setItemAsync(THEME_OVERRIDE_KEY, choice).catch(() => {});
+    safeSetThemeOverride(choice).catch(() => {});
   }, []);
 
   const clearThemeOverride = useCallback(() => {
     setUserOverride(null);
     setSystemScheme(getLiveSystemScheme(hookSchemeRef.current));
-    SecureStore.deleteItemAsync(THEME_OVERRIDE_KEY).catch(() => {});
+    safeDeleteThemeOverride().catch(() => {});
   }, []);
 
   const effectiveScheme: 'light' | 'dark' = userOverride ?? systemScheme;
@@ -148,12 +168,23 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function RootNavigator() {
   const { isAuthenticated, isLoading } = useAuth();
   const { theme } = useAppTheme();
+  const hiddenRef = useRef(false);
+
+  const hideSplashOnce = useCallback(() => {
+    if (hiddenRef.current) return;
+    hiddenRef.current = true;
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!isLoading) {
-      SplashScreen.hideAsync().catch(() => {});
+      hideSplashOnce();
+      return;
     }
-  }, [isLoading]);
+
+    const fallbackTimer = setTimeout(hideSplashOnce, SPLASH_FALLBACK_MS);
+    return () => clearTimeout(fallbackTimer);
+  }, [isLoading, hideSplashOnce]);
 
   if (isLoading) {
     return null;
