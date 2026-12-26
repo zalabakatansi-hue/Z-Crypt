@@ -26,10 +26,17 @@ export default function TabLayout() {
     [isAuthenticated, theme.card, theme.border, bottomPad]
   );
 
+  const sceneContainerStyle = useMemo(
+    () => ({ backgroundColor: theme.bg }),
+    [theme.bg]
+  );
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        sceneContainerStyle,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: theme.neonGreen,
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle,
