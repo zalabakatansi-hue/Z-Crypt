@@ -196,46 +196,51 @@ function filterUniqueNonDeletedTx(
   return unique;
 }
 
-async function loadSavedNickname(): Promise<string> {
+async function safeSecureGet(key: string): Promise<string | null> {
   try {
     if (typeof SecureStore.getItemAsync === 'function') {
-      const value = await SecureStore.getItemAsync(NICKNAME_STORAGE_KEY);
-      return value ? value.trim() : '';
+      return await SecureStore.getItemAsync(key);
     }
   } catch {
     // Ignore storage read error
   }
-  return '';
+  return null;
+}
+
+async function safeSecureSet(key: string, value: string): Promise<void> {
+  try {
+    if (typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(key, value);
+    }
+  } catch {
+    // Ignore storage write error
+  }
+}
+
+async function loadSavedNickname(): Promise<string> {
+  const value = await safeSecureGet(NICKNAME_STORAGE_KEY);
+  return value ? value.trim() : '';
 }
 
 async function loadSavedAvatar(): Promise<string> {
-  try {
-    if (typeof SecureStore.getItemAsync === 'function') {
-      const uri = await SecureStore.getItemAsync(AVATAR_STORAGE_KEY);
-      return uri ? uri.trim() : '';
-    }
-  } catch {
-    // Ignore storage read error
-  }
-  return '';
+  const uri = await safeSecureGet(AVATAR_STORAGE_KEY);
+  return uri ? uri.trim() : '';
 }
 
 async function loadWalletBalanceOverrides(): Promise<Partial<Record<WalletAssetSymbol, number>>> {
   try {
-    if (typeof SecureStore.getItemAsync === 'function') {
-      const raw = await SecureStore.getItemAsync(BALANCES_OVERRIDE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          const next: Partial<Record<WalletAssetSymbol, number>> = {};
-          for (const sym of WALLET_SYMBOLS) {
-            const val = Number((parsed as Record<string, unknown>)[sym]);
-            if (Number.isFinite(val) && val >= 0) {
-              next[sym] = val;
-            }
+    const raw = await safeSecureGet(BALANCES_OVERRIDE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const next: Partial<Record<WalletAssetSymbol, number>> = {};
+        for (const sym of WALLET_SYMBOLS) {
+          const val = Number((parsed as Record<string, unknown>)[sym]);
+          if (Number.isFinite(val) && val >= 0) {
+            next[sym] = val;
           }
-          return next;
         }
+        return next;
       }
     }
   } catch {
@@ -246,12 +251,10 @@ async function loadWalletBalanceOverrides(): Promise<Partial<Record<WalletAssetS
 
 async function loadIdSet(storageKey: string): Promise<string[]> {
   try {
-    if (typeof SecureStore.getItemAsync === 'function') {
-      const raw = await SecureStore.getItemAsync(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed.map(String);
-      }
+    const raw = await safeSecureGet(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
     }
   } catch {
     // Ignore storage read error
@@ -260,23 +263,28 @@ async function loadIdSet(storageKey: string): Promise<string[]> {
 }
 
 async function saveIdSet(storageKey: string, ids: string[]): Promise<void> {
-  try {
-    if (typeof SecureStore.setItemAsync === 'function') {
-      await SecureStore.setItemAsync(storageKey, JSON.stringify(ids.slice(0, 300)));
-    }
-  } catch {
-    // Ignore storage write error
-  }
+  await safeSecureSet(storageKey, JSON.stringify(ids.slice(0, 300)));
 }
 
 interface SwipeableRowProps {
+  rowKey: string;
   children: React.ReactNode;
   onSwipeDelete: () => void;
 }
 
-function SwipeableCleanRow({ children, onSwipeDelete }: SwipeableRowProps) {
+function SwipeableCleanRow({ rowKey, children, onSwipeDelete }: SwipeableRowProps) {
   const translateX = useRef(new Animated.Value(0)).current;
   const deletedRef = useRef(false);
+  const onDeleteRef = useRef(onSwipeDelete);
+
+  useEffect(() => {
+    onDeleteRef.current = onSwipeDelete;
+  }, [onSwipeDelete]);
+
+  useEffect(() => {
+    deletedRef.current = false;
+    translateX.setValue(0);
+  }, [rowKey, translateX]);
 
   const panResponder = useRef(
     PanResponder.create({
@@ -295,7 +303,7 @@ function SwipeableCleanRow({ children, onSwipeDelete }: SwipeableRowProps) {
             duration: 150,
             useNativeDriver: true,
           }).start(() => {
-            onSwipeDelete();
+            onDeleteRef.current();
           });
         } else {
           Animated.spring(translateX, {
@@ -335,7 +343,7 @@ function SwipeableNotificationRow({
   styles,
 }: SwipeableNotificationRowProps) {
   return (
-    <SwipeableCleanRow onSwipeDelete={() => onSwipeDelete(item.id)}>
+    <SwipeableCleanRow rowKey={item.id} onSwipeDelete={() => onSwipeDelete(item.id)}>
       <TouchableOpacity
         style={[
           styles.sidebarNotifCard,
@@ -408,6 +416,7 @@ export default function WalletHomeScreen() {
   const isMountedRef = useRef(true);
   const deletedAlertIdsRef = useRef<Set<string>>(deletedAlertIds);
   const deletedTxIdsRef = useRef<Set<string>>(deletedTxIds);
+  const readSupportMsgIdsRef = useRef<Set<string>>(readSupportMsgIds);
 
   useEffect(() => {
     deletedAlertIdsRef.current = deletedAlertIds;
@@ -416,6 +425,10 @@ export default function WalletHomeScreen() {
   useEffect(() => {
     deletedTxIdsRef.current = deletedTxIds;
   }, [deletedTxIds]);
+
+  useEffect(() => {
+    readSupportMsgIdsRef.current = readSupportMsgIds;
+  }, [readSupportMsgIds]);
 
   const [marketPrices, setMarketPrices] = useState<
     Record<
@@ -474,12 +487,14 @@ export default function WalletHomeScreen() {
       if (!isMountedRef.current) return;
       const deletedAlertSet = new Set(deletedAlertList);
       const deletedTxSet = new Set(deletedTxList);
+      const supportSet = new Set(supportIds);
       setReadAlertIds(new Set(alertIds));
       setDeletedAlertIds(deletedAlertSet);
       deletedAlertIdsRef.current = deletedAlertSet;
       setDeletedTxIds(deletedTxSet);
       deletedTxIdsRef.current = deletedTxSet;
-      setReadSupportMsgIds(new Set(supportIds));
+      setReadSupportMsgIds(supportSet);
+      readSupportMsgIdsRef.current = supportSet;
     });
 
     const unsubscribe = marketSync.subscribe((snap) => {
@@ -637,7 +652,12 @@ export default function WalletHomeScreen() {
   const totalUsd = useMemo(
     () =>
       assets.reduce((sum, item) => {
-        if (item.balance > 0 && typeof item.usdPrice === 'number' && Number.isFinite(item.usdPrice) && item.usdPrice > 0) {
+        if (
+          item.balance > 0 &&
+          typeof item.usdPrice === 'number' &&
+          Number.isFinite(item.usdPrice) &&
+          item.usdPrice > 0
+        ) {
           return sum + item.balance * item.usdPrice;
         }
         return sum;
@@ -682,8 +702,9 @@ export default function WalletHomeScreen() {
           syncTasks.push(ChainBalances.fetchOnChainBalances(activeWallet.addresses));
         }
 
-        if (typeof quidaxApi.getBalances === 'function') {
-          syncTasks.push(quidaxApi.getBalances().catch(() => null));
+        const quidaxAny = quidaxApi as Record<string, unknown>;
+        if (typeof quidaxAny.getBalances === 'function') {
+          syncTasks.push((quidaxAny.getBalances as () => Promise<unknown>)().catch(() => null));
         }
 
         if (syncTasks.length > 0) {
@@ -804,13 +825,14 @@ export default function WalletHomeScreen() {
           .then((tickets) => {
             if (!Array.isArray(tickets) || !isMountedRef.current) return;
             let unreadSupport = 0;
+            const readSet = readSupportMsgIdsRef.current;
             tickets.forEach((ticket) => {
               const msgs = Array.isArray(ticket?.messages) ? ticket.messages : [];
               msgs.forEach((m: any, idx: number) => {
                 const sender = String(m?.sender || '').toLowerCase();
                 if (sender && sender !== 'user') {
                   const msgId = String(m?.id || `${ticket?.ticketId || 'tkt'}-msg-${idx}`);
-                  if (!Boolean(m?.read) && !readSupportMsgIds.has(msgId)) {
+                  if (!Boolean(m?.read) && !readSet.has(msgId)) {
                     unreadSupport += 1;
                   }
                 }
@@ -847,7 +869,7 @@ export default function WalletHomeScreen() {
           })
           .catch(() => {});
       }
-    }, [refreshStoredBalances, readSupportMsgIds])
+    }, [refreshStoredBalances])
   );
 
   const closeDrawer = useCallback(() => {
@@ -867,8 +889,8 @@ export default function WalletHomeScreen() {
   };
 
   const handleInspectAssetFeeRule = (symbol: SupportedAsset) => {
-    const livePrice = marketPrices[symbol]?.usdPrice;
-    const sampleSend = quidaxApi.previewSend(100, symbol, livePrice ?? 0);
+    const livePrice = marketPrices[symbol as WalletAssetSymbol]?.usdPrice;
+    const sampleSend = quidaxApi.previewSend(100, symbol, livePrice ?? 1);
     Alert.alert(
       `${symbol} Liquidity & Fee Schedule`,
       `Buy Spread: ${(ZCRYPT_FEE_CONFIG.buySpreadPct * 100).toFixed(1)}%\nSell Spread: ${(
@@ -885,7 +907,7 @@ export default function WalletHomeScreen() {
   const isDarkSelected = isUserOverride && colorScheme === 'dark';
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
@@ -1021,27 +1043,31 @@ export default function WalletHomeScreen() {
               </TouchableOpacity>
             </View>
 
-            {recentTx.map((tx) => (
-              <SwipeableCleanRow
-                key={getTxIdentifier(tx)}
-                onSwipeDelete={() => handleDeleteRecentTx(tx)}
-              >
-                <TouchableOpacity
-                  style={styles.activityCard}
-                  activeOpacity={0.78}
-                  onPress={() => setSelectedTx(tx)}
+            {recentTx.map((tx) => {
+              const rowKey = getTxIdentifier(tx);
+              return (
+                <SwipeableCleanRow
+                  key={rowKey}
+                  rowKey={rowKey}
+                  onSwipeDelete={() => handleDeleteRecentTx(tx)}
                 >
-                  <View style={styles.activityLeftRow}>
-                    <CoinIcon symbol={tx.coin} size={24} />
-                    <View>
-                      <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
-                      <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
+                  <TouchableOpacity
+                    style={styles.activityCard}
+                    activeOpacity={0.78}
+                    onPress={() => setSelectedTx(tx)}
+                  >
+                    <View style={styles.activityLeftRow}>
+                      <CoinIcon symbol={tx.coin} size={24} />
+                      <View>
+                        <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
+                        <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
+                      </View>
                     </View>
-                  </View>
-                  <Text style={styles.activityAmount}>{formatTxAmount(tx)}</Text>
-                </TouchableOpacity>
-              </SwipeableCleanRow>
-            ))}
+                    <Text style={styles.activityAmount}>{formatTxAmount(tx)}</Text>
+                  </TouchableOpacity>
+                </SwipeableCleanRow>
+              );
+            })}
           </>
         )}
 
@@ -1091,6 +1117,8 @@ export default function WalletHomeScreen() {
         visible={Boolean(selectedTx)}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={() => setSelectedTx(null)}
       >
         <View style={styles.modalBackdrop}>
@@ -1198,6 +1226,8 @@ export default function WalletHomeScreen() {
         visible={drawerVisible}
         transparent
         animationType="fade"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={closeDrawer}
       >
         <View style={styles.drawerBackdrop}>
@@ -1435,6 +1465,8 @@ export default function WalletHomeScreen() {
         visible={assetsModalVisible}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={() => setAssetsModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
@@ -1492,6 +1524,8 @@ export default function WalletHomeScreen() {
         visible={Boolean(selectedAsset)}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={() => setSelectedAsset(null)}
       >
         <View style={styles.modalBackdrop}>
