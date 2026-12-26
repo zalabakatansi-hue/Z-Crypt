@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -26,6 +26,9 @@ import {
   saveBiometricSession,
 } from '../../services/authApi';
 
+const ALLOW_TESTER_BYPASS =
+  __DEV__ && process.env.EXPO_PUBLIC_ENABLE_TESTER_BYPASS === 'true';
+
 export default function SignInScreen() {
   const { signIn, authenticateBiometric } = useAuth();
   const { theme, colorScheme } = useAppTheme();
@@ -36,33 +39,47 @@ export default function SignInScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [biometricReady, setBiometricReady] = useState(false);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    isBiometricSessionAvailable().then(setBiometricReady).catch(() => {});
+    isMountedRef.current = true;
+    isBiometricSessionAvailable()
+      .then((ready) => {
+        if (isMountedRef.current) setBiometricReady(ready);
+      })
+      .catch(() => {});
+
+    return () => {
+      isMountedRef.current = false;
+    };
   }, []);
 
   const handleSignIn = async () => {
-    if (!email.trim() || !password) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
       Alert.alert('Missing Fields', 'Enter your email address and password.');
       return;
     }
 
     try {
       setLoading(true);
-      const res = await loginWithEmail(email, password);
+      const res = await loginWithEmail(normalizedEmail, password);
 
       if (res.refreshToken && !biometricReady) {
         const passed = await authenticateBiometric();
         if (passed) {
           await saveBiometricSession(res.refreshToken);
+          if (isMountedRef.current) setBiometricReady(true);
         }
       }
 
       await signIn(res.token, res.user);
     } catch (err: any) {
-      Alert.alert('Sign In Failed', err?.message || 'Unable to sign in right now.');
+      if (isMountedRef.current) {
+        Alert.alert('Sign In Failed', err?.message || 'Unable to sign in right now.');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
     }
   };
 
@@ -72,36 +89,49 @@ export default function SignInScreen() {
       const res = await refreshWithBiometrics();
       await signIn(res.token, res.user);
     } catch (err: any) {
-      Alert.alert('Biometric Unlock Failed', err?.message || 'Sign in with your password.');
+      if (isMountedRef.current) {
+        Alert.alert('Biometric Unlock Failed', err?.message || 'Sign in with your password.');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
     }
   };
 
   const handleForgotPassword = async () => {
-    if (!email.trim()) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
       Alert.alert('Enter Email', 'Type your account email first so we can send a reset link.');
       return;
     }
     try {
       setLoading(true);
-      await requestPasswordReset(email);
-      Alert.alert('Check Your Inbox', `Password reset instructions sent to ${email.trim()}.`);
+      await requestPasswordReset(normalizedEmail);
+      if (isMountedRef.current) {
+        Alert.alert('Check Your Inbox', `Password reset instructions sent to ${normalizedEmail}.`);
+      }
     } catch (err: any) {
-      Alert.alert('Reset Failed', err?.message || 'Could not send reset email.');
+      if (isMountedRef.current) {
+        Alert.alert('Reset Failed', err?.message || 'Could not send reset email.');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
     }
   };
 
   const handleTesterBypass = async () => {
-    await signIn('tester_preview_session', {
-      id: 'tester_user',
-      email: 'tester@zcrypt.ng',
-      fullName: 'Z-Crypt Tester',
-      zcryptTag: 'tester.zc',
-      kycStatus: 'UNVERIFIED',
-    });
+    if (!ALLOW_TESTER_BYPASS || loading) return;
+    try {
+      setLoading(true);
+      await signIn('tester_preview_session', {
+        id: 'tester_user',
+        email: 'tester@zcrypt.ng',
+        fullName: 'Z-Crypt Tester',
+        zcryptTag: 'tester.zc',
+        kycStatus: 'UNVERIFIED',
+      });
+    } finally {
+      if (isMountedRef.current) setLoading(false);
+    }
   };
 
   return (
@@ -140,7 +170,7 @@ export default function SignInScreen() {
 
             <View style={styles.rowBetween}>
               <Text style={styles.label}>PASSWORD</Text>
-              <Pressable onPress={handleForgotPassword}>
+              <Pressable disabled={loading} onPress={handleForgotPassword}>
                 <Text style={styles.link}>Forgot password?</Text>
               </Pressable>
             </View>
@@ -191,9 +221,11 @@ export default function SignInScreen() {
               </Pressable>
             )}
 
-            <Pressable onPress={handleTesterBypass} style={styles.previewBtn}>
-              <Text style={styles.previewText}>Continue as Tester (Preview)</Text>
-            </Pressable>
+            {ALLOW_TESTER_BYPASS && (
+              <Pressable disabled={loading} onPress={handleTesterBypass} style={styles.previewBtn}>
+                <Text style={styles.previewText}>Continue as Tester (Preview)</Text>
+              </Pressable>
+            )}
           </View>
 
           <View style={styles.footerRow}>
