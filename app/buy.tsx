@@ -11,9 +11,9 @@ import {
   Modal,
   Alert,
   ActivityIndicator,
+  NativeModules,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as ExpoClipboard from 'expo-clipboard';
 import {
   ArrowLeft,
   Landmark,
@@ -57,6 +57,29 @@ interface QuidaxRampInstructions {
   accountName: string;
   amountNgn: number;
   expiresAt?: string;
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    const rn = await import('react-native');
+    const legacyClipboard = (rn as unknown as {
+      Clipboard?: { setString?: (v: string) => void };
+    }).Clipboard;
+    if (legacyClipboard && typeof legacyClipboard.setString === 'function') {
+      legacyClipboard.setString(text);
+      return true;
+    }
+    const nativeClipboard = (NativeModules as {
+      Clipboard?: { setString?: (v: string) => void };
+    }).Clipboard;
+    if (nativeClipboard && typeof nativeClipboard.setString === 'function') {
+      nativeClipboard.setString(text);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 function createIdempotencyKey(prefix: string): string {
@@ -294,12 +317,12 @@ export default function BuyCryptoScreen() {
 
   const handleCopyAccountNumber = useCallback(async () => {
     if (!instructions?.accountNumber) return;
-    try {
-      await ExpoClipboard.setStringAsync(instructions.accountNumber);
+    const copied = await copyTextToClipboard(instructions.accountNumber);
+    if (copied) {
       setCopiedAccount(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopiedAccount(false), 2000);
-    } catch {
+    } else {
       Alert.alert('Copy Failed', 'Could not copy account number.');
     }
   }, [instructions?.accountNumber]);
