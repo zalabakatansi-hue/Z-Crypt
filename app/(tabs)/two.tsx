@@ -1,5 +1,5 @@
 // File: app/(tabs)/two.tsx
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -30,11 +30,11 @@ import { useAuth } from '../../services/authContext';
 import { formatLiveTokenFeeAsUsd } from '../../utils/chartMath';
 
 interface SwapTokenItem {
-  symbol: string;
+  symbol: SupportedAsset;
   name: string;
 }
 
-const SWAP_TOKENS: SwapTokenItem[] = [
+const SWAP_TOKENS: readonly SwapTokenItem[] = [
   { symbol: 'USDC', name: 'USD Coin' },
   { symbol: 'USDT', name: 'Tether USD' },
   { symbol: 'SOL', name: 'Solana' },
@@ -42,14 +42,14 @@ const SWAP_TOKENS: SwapTokenItem[] = [
   { symbol: 'BTC', name: 'Bitcoin' },
   { symbol: 'ETH', name: 'Ethereum' },
   { symbol: 'TON', name: 'Toncoin' },
-];
+] as const;
 
 const QUOTE_LOCK_SECONDS = 15;
 
 interface ActiveSwapQuote {
   quotationId: string;
-  fromAsset: string;
-  toAsset: string;
+  fromAsset: SupportedAsset;
+  toAsset: SupportedAsset;
   fromAmount: number;
   grossToAmount: number;
   swapFeeToAmount: number;
@@ -67,19 +67,24 @@ function toPositiveNum(val: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+function createIdempotencyKey(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
 export default function SwapScreen() {
   const params = useLocalSearchParams<{ from?: string }>();
   const { user } = useAuth();
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const paramFromCoin = useMemo(() => {
+  const paramFromCoin = useMemo<SupportedAsset | null>(() => {
     const upper = String(params?.from || '').toUpperCase();
     return SWAP_TOKENS.find((t) => t.symbol === upper)?.symbol || null;
   }, [params?.from]);
 
-  const [fromSymbol, setFromSymbol] = useState<string>(paramFromCoin || 'SOL');
-  const [toSymbol, setToSymbol] = useState<string>(
+  const [fromSymbol, setFromSymbol] = useState<SupportedAsset>(paramFromCoin || 'SOL');
+  const [toSymbol, setToSymbol] = useState<SupportedAsset>(
     paramFromCoin === 'USDT' ? 'USDC' : 'USDT'
   );
   const [amount, setAmount] = useState('1');
@@ -90,6 +95,9 @@ export default function SwapScreen() {
   const [, setSecondsLeft] = useState<number>(QUOTE_LOCK_SECONDS);
   const [, setLoadingQuote] = useState<boolean>(false);
   const [submittingSwap, setSubmittingSwap] = useState<boolean>(false);
+
+  const quoteReqIdRef = useRef(0);
+  const confirmKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = marketSync.subscribe((snap) => {
@@ -107,6 +115,10 @@ export default function SwapScreen() {
     );
   }, [paramFromCoin]);
 
+  useEffect(() => {
+    confirmKeyRef.current = null;
+  }, [fromSymbol, toSymbol, amount]);
+
   const activeUserId = user?.id || 'zcrypt_mobile_user';
 
   const fromToken = useMemo(
@@ -118,18 +130,36 @@ export default function SwapScreen() {
     [toSymbol]
   );
 
+  const handleSelectFrom = useCallback((symbol: SupportedAsset) => {
+    setFromSymbol(symbol);
+    setToSymbol((prevTo) =>
+      prevTo === symbol ? (symbol === 'USDT' ? 'USDC' : 'USDT') : prevTo
+    );
+  }, []);
+
+  const handleSelectTo = useCallback((symbol: SupportedAsset) => {
+    setToSymbol(symbol);
+    setFromSymbol((prevFrom) =>
+      prevFrom === symbol ? (symbol === 'USDT' ? 'USDC' : 'USDT') : prevFrom
+    );
+  }, []);
+
   const liveUsdMap = useMemo(() => {
-    const map: Record<string, number> = {};
+    const map: Partial<Record<SupportedAsset, number>> = {};
     for (const t of marketTokens) {
       const price = toPositiveNum(t.usdPrice);
-      if (price !== null) {
-        map[t.symbol.toUpperCase()] = price;
+      const sym = String(t.symbol || '').toUpperCase() as SupportedAsset;
+      if (price !== null && SWAP_TOKENS.some((item) => item.symbol === sym)) {
+        map[sym] = price;
       }
     }
     return map;
   }, [marketTokens]);
 
-  const numericAmount = Math.max(0, toSafeNum(amount, 0));
+  const numericAmount = useMemo(() => {
+    const parsed = parseFloat(amount);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }, [amount]);
 
   const buildLiveMarketQuote = useCallback(
     (quoteIdPrefix = 'live_market'): ActiveSwapQuote | null => {
@@ -142,7 +172,7 @@ export default function SwapScreen() {
       const breakdown = calculateSwapQuote(
         numericAmount,
         rate,
-        toToken.symbol as SupportedAsset
+        toToken.symbol
       );
       const fee = toSafeNum(breakdown?.platformFee, 0);
       const net = toSafeNum(breakdown?.netUserReceives, 0);
@@ -163,21 +193,26 @@ export default function SwapScreen() {
   );
 
   const refreshSwapQuote = useCallback(async () => {
+    const reqId = ++quoteReqIdRef.current;
+
     if (numericAmount <= 0 || fromToken.symbol === toToken.symbol) {
       setSwapQuote(null);
       return;
     }
 
     await marketSync.syncNow(false).catch(() => {});
+    if (quoteReqIdRef.current !== reqId) return;
+
     setLoadingQuote(true);
     try {
       const spotQuote = buildLiveMarketQuote('live_spot');
       const res = await quidaxApi.createSwapQuote({
         userId: activeUserId,
-        fromAsset: fromToken.symbol as SupportedAsset,
-        toAsset: toToken.symbol as SupportedAsset,
+        fromAsset: fromToken.symbol,
+        toAsset: toToken.symbol,
         fromAmount: numericAmount,
       });
+      if (quoteReqIdRef.current !== reqId) return;
 
       const breakdown = res?.breakdown as Record<string, unknown> | undefined;
       const parsedNet = toPositiveNum(
@@ -218,15 +253,21 @@ export default function SwapScreen() {
       }
       setSecondsLeft(toSafeNum(res?.expiresInSeconds, QUOTE_LOCK_SECONDS));
     } catch {
+      if (quoteReqIdRef.current !== reqId) return;
       setSwapQuote(buildLiveMarketQuote('live_spot'));
       setSecondsLeft(QUOTE_LOCK_SECONDS);
     } finally {
-      setLoadingQuote(false);
+      if (quoteReqIdRef.current === reqId) {
+        setLoadingQuote(false);
+      }
     }
   }, [numericAmount, fromToken.symbol, toToken.symbol, buildLiveMarketQuote, activeUserId]);
 
   useEffect(() => {
-    refreshSwapQuote().catch(() => {});
+    const timer = setTimeout(() => {
+      refreshSwapQuote().catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
   }, [refreshSwapQuote]);
 
   useEffect(() => {
@@ -245,8 +286,6 @@ export default function SwapScreen() {
     return () => clearInterval(interval);
   }, [numericAmount, fromToken.symbol, toToken.symbol, refreshSwapQuote]);
 
-  // Prefer live market pair pricing (fromUsd / toUsd) whenever live prices are available
-  // so the token equivalent and USD equivalent always stay aligned with live market prices.
   const activeQuote = useMemo(() => {
     const liveSpot = buildLiveMarketQuote('live_market');
     if (liveSpot && liveSpot.netToAmount > 0) {
@@ -294,7 +333,7 @@ export default function SwapScreen() {
     return rawFormatted.replace(/\s*\([^)]*%\)/, '');
   }, [safeFeeOut, toTokenUsdPrice]);
 
-  const handleSwap = async () => {
+  const handleSwap = useCallback(async () => {
     if (numericAmount <= 0) {
       Alert.alert('Enter Amount', 'Enter an amount greater than 0 to swap.');
       return;
@@ -323,9 +362,19 @@ export default function SwapScreen() {
         activeQuote.quotationId.startsWith('live_market_');
 
       if (!isSpotOrPreview) {
-        const confirmed = await quidaxApi.confirmSwap({
+        if (!confirmKeyRef.current) {
+          confirmKeyRef.current = createIdempotencyKey('swap_confirm');
+        }
+        const confirmed = await (
+          quidaxApi.confirmSwap as (payload: {
+            userId: string;
+            quotationId: string;
+            idempotencyKey?: string;
+          }) => Promise<{ swapId?: string }>
+        )({
           userId: activeUserId,
           quotationId: activeQuote.quotationId,
+          idempotencyKey: confirmKeyRef.current,
         });
         confirmedQuoteId = confirmed?.swapId || activeQuote.quotationId;
       }
@@ -349,24 +398,39 @@ export default function SwapScreen() {
         `Net output: ${roundedNet.toFixed(4)} ${toToken.symbol} • Fee: ${formattedSwapFeeUsd}`
       );
 
+      confirmKeyRef.current = null;
+
       Alert.alert(
         'Swap Submitted',
         `Swapped ${numericAmount} ${fromToken.symbol} for ~${roundedNet.toFixed(
           4
         )} ${toToken.symbol} (Fee: ${formattedSwapFeeUsd}).`
       );
-    } catch (err: any) {
+    } catch (err: unknown) {
       const msg =
-        err?.message ||
-        'Could not reach swap server. Check your connection or try again.';
+        err instanceof Error
+          ? err.message
+          : 'Could not reach swap server. Check your connection or try again.';
       Alert.alert('Swap Failed', msg);
     } finally {
       setSubmittingSwap(false);
     }
-  };
+  }, [
+    numericAmount,
+    fromToken.symbol,
+    toToken.symbol,
+    activeQuote,
+    hasLivePrice,
+    estimatedOut,
+    activeUserId,
+    safeFeeOut,
+    user?.id,
+    user?.zcryptTag,
+    formattedSwapFeeUsd,
+  ]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
@@ -389,7 +453,7 @@ export default function SwapScreen() {
                 <TouchableOpacity
                   key={`from-${t.symbol}`}
                   style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setFromSymbol(t.symbol)}
+                  onPress={() => handleSelectFrom(t.symbol)}
                 >
                   <CoinIcon symbol={t.symbol} size={20} />
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -423,7 +487,7 @@ export default function SwapScreen() {
                 <TouchableOpacity
                   key={`to-${t.symbol}`}
                   style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setToSymbol(t.symbol)}
+                  onPress={() => handleSelectTo(t.symbol)}
                 >
                   <CoinIcon symbol={t.symbol} size={20} />
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -479,7 +543,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 40 },
+    scroll: { padding: 16, paddingBottom: 24 },
     headerTitle: { color: t.textPrimary, fontSize: 22, fontWeight: '900' },
     subTitle: {
       color: t.textSecondary,
