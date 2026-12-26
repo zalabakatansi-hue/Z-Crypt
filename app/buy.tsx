@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+// File: app/buy.tsx
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,10 +10,10 @@ import {
   StatusBar,
   Modal,
   Alert,
-  Clipboard,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ExpoClipboard from 'expo-clipboard';
 import {
   ArrowLeft,
   Landmark,
@@ -33,11 +34,19 @@ import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
 import { formatLiveNgnFeeAsUsd } from '../utils/chartMath';
 
-const BUY_COINS = [
+interface BuyCoinOption {
+  symbol: SupportedAsset;
+  name: string;
+  network: string;
+}
+
+const BUY_COINS: readonly BuyCoinOption[] = [
   { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL' },
   { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL' },
   { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native' },
+  { symbol: 'ETH', name: 'Ethereum', network: 'ERC-20 / Base' },
   { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet' },
+  { symbol: 'TON', name: 'Toncoin', network: 'TON Mainnet' },
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain' },
 ] as const;
 
@@ -50,19 +59,34 @@ interface QuidaxRampInstructions {
   expiresAt?: string;
 }
 
+function createIdempotencyKey(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
 function extractPaymentInstructions(
-  raw: any,
+  raw: unknown,
   fallbackRef: string,
   fallbackAmountNgn: number
 ): QuidaxRampInstructions {
-  const src = raw?.paymentInstructions || raw?.payment_instructions || raw?.data || raw || {};
+  const root = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const nested =
+    root.paymentInstructions ?? root.payment_instructions ?? root.data ?? root;
+  const src = (nested && typeof nested === 'object' ? nested : {}) as Record<string, unknown>;
+
+  const rawAmount = Number(src.amountNgn ?? src.amount_ngn ?? src.amount ?? fallbackAmountNgn);
+  const amountNgn = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : fallbackAmountNgn;
+
   return {
-    reference: String(raw?.reference || src?.reference || fallbackRef || ''),
-    bankName: String(src?.bankName || src?.bank_name || src?.bank || 'Quidax NGN Ramp'),
-    accountNumber: String(src?.accountNumber || src?.account_number || src?.account || ''),
-    accountName: String(src?.accountName || src?.account_name || 'ZCRYPT LABS LIMITED'),
-    amountNgn: Number(src?.amountNgn || src?.amount_ngn || src?.amount || fallbackAmountNgn) || fallbackAmountNgn,
-    expiresAt: src?.expiresAt || src?.expires_at,
+    reference: String(root.reference ?? src.reference ?? fallbackRef ?? ''),
+    bankName: String(src.bankName ?? src.bank_name ?? src.bank ?? 'Quidax NGN Ramp'),
+    accountNumber: String(src.accountNumber ?? src.account_number ?? src.account ?? ''),
+    accountName: String(src.accountName ?? src.account_name ?? 'ZCRYPT LABS LIMITED'),
+    amountNgn,
+    expiresAt:
+      typeof (src.expiresAt ?? src.expires_at) === 'string'
+        ? String(src.expiresAt ?? src.expires_at)
+        : undefined,
   };
 }
 
@@ -73,13 +97,13 @@ export default function BuyCryptoScreen() {
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const paramCoin = useMemo(() => {
+  const paramCoin = useMemo<SupportedAsset | null>(() => {
     const upper = String(params?.coin || '').toUpperCase();
     return BUY_COINS.find((c) => c.symbol === upper)?.symbol || null;
   }, [params?.coin]);
 
   const initialSnap = marketSync.getSnapshot();
-  const [selectedSymbol, setSelectedSymbol] = useState<string>(paramCoin || 'USDC');
+  const [selectedSymbol, setSelectedSymbol] = useState<SupportedAsset>(paramCoin || 'USDC');
   const [ngnInput, setNgnInput] = useState<string>('50000');
   const [marketTokens, setMarketTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
   const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
@@ -90,6 +114,10 @@ export default function BuyCryptoScreen() {
   const [initializingRamp, setInitializingRamp] = useState<boolean>(false);
   const [copiedAccount, setCopiedAccount] = useState<boolean>(false);
   const [submittingOrder, setSubmittingOrder] = useState<boolean>(false);
+
+  const quoteReqIdRef = useRef(0);
+  const buyKeyRef = useRef<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const unsubscribe = marketSync.subscribe((snap) => {
@@ -108,51 +136,61 @@ export default function BuyCryptoScreen() {
     }
   }, [paramCoin]);
 
-  const activeCoin =
-    BUY_COINS.find((c) => c.symbol === selectedSymbol) || BUY_COINS[0];
+  useEffect(() => {
+    buyKeyRef.current = null;
+  }, [selectedSymbol, ngnInput]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const activeCoin = useMemo(
+    () => BUY_COINS.find((c) => c.symbol === selectedSymbol) || BUY_COINS[0],
+    [selectedSymbol]
+  );
 
   const liveTokenUsd = useMemo(() => {
     const found = marketTokens.find(
-      (t) => t.symbol.toUpperCase() === activeCoin.symbol.toUpperCase()
+      (t) => t.symbol.toUpperCase() === activeCoin.symbol
     );
     if (found && typeof found.usdPrice === 'number' && Number.isFinite(found.usdPrice) && found.usdPrice > 0) {
       return found.usdPrice;
     }
     if (activeCoin.symbol === 'USDC' || activeCoin.symbol === 'USDT') {
       const stable = marketTokens.find((t) => t.symbol === 'USDT' || t.symbol === 'USDC');
-      if (stable && typeof stable.usdPrice === 'number' && stable.usdPrice > 0) {
+      if (stable && typeof stable.usdPrice === 'number' && Number.isFinite(stable.usdPrice) && stable.usdPrice > 0) {
         return stable.usdPrice;
       }
     }
     return 0;
   }, [marketTokens, activeCoin.symbol]);
 
-  const numericNgn = Math.max(0, parseFloat(ngnInput) || 0);
+  const numericNgn = useMemo(() => {
+    const parsed = parseFloat(ngnInput);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }, [ngnInput]);
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
+    const reqId = ++quoteReqIdRef.current;
+    const quoteAmount = numericNgn > 0 ? numericNgn : 10000;
+
+    const timer = setTimeout(async () => {
       try {
-        const quote = await quidaxApi.getBuyQuote(
-          numericNgn > 0 ? numericNgn : 10000,
-          activeCoin.symbol as SupportedAsset
-        );
-        if (mounted) {
-          setQuidaxAskNgnPerAsset(
-            typeof quote?.baseRate === 'number' && Number.isFinite(quote.baseRate) && quote.baseRate > 0
-              ? quote.baseRate
-              : null
-          );
-        }
+        const quote = await quidaxApi.getBuyQuote(quoteAmount, activeCoin.symbol);
+        if (quoteReqIdRef.current !== reqId) return;
+        const rate = Number(quote?.baseRate);
+        setQuidaxAskNgnPerAsset(Number.isFinite(rate) && rate > 0 ? rate : null);
       } catch {
-        if (mounted) {
-          setQuidaxAskNgnPerAsset(null);
-        }
+        if (quoteReqIdRef.current !== reqId) return;
+        setQuidaxAskNgnPerAsset(null);
       }
-    })();
-    return () => {
-      mounted = false;
-    };
+    }, 250);
+
+    return () => clearTimeout(timer);
   }, [activeCoin.symbol, numericNgn]);
 
   const liveSpotNgnPerAsset =
@@ -171,7 +209,7 @@ export default function BuyCryptoScreen() {
     return calculateBuyQuote(
       numericNgn,
       effectiveAskBase,
-      activeCoin.symbol as SupportedAsset,
+      activeCoin.symbol,
       ZCRYPT_FEE_CONFIG
     );
   }, [hasLivePricing, numericNgn, effectiveAskBase, activeCoin.symbol]);
@@ -183,10 +221,17 @@ export default function BuyCryptoScreen() {
       ? buyQuote.netUserReceives
       : 0;
 
-  const formattedCryptoEstimate =
-    activeCoin.symbol === 'BTC' || activeCoin.symbol === 'SOL' || activeCoin.symbol === 'BNB'
-      ? estimatedCrypto.toFixed(6)
-      : estimatedCrypto.toFixed(4);
+  const formattedCryptoEstimate = useMemo(() => {
+    const decimals =
+      activeCoin.symbol === 'BTC' ||
+      activeCoin.symbol === 'ETH' ||
+      activeCoin.symbol === 'SOL' ||
+      activeCoin.symbol === 'TON' ||
+      activeCoin.symbol === 'BNB'
+        ? 6
+        : 4;
+    return estimatedCrypto.toFixed(decimals);
+  }, [activeCoin.symbol, estimatedCrypto]);
 
   const formattedFeeUsd = useMemo(() => {
     if (!buyQuote) return '—';
@@ -194,7 +239,7 @@ export default function BuyCryptoScreen() {
     return raw.replace(/\s*\([^)]*%\)/, '');
   }, [buyQuote, ngnRate]);
 
-  const handleOpenPaymentSheet = async () => {
+  const handleOpenPaymentSheet = useCallback(async () => {
     if (numericNgn <= 0) {
       Alert.alert('Invalid Amount', 'Enter a valid NGN amount to continue.');
       return;
@@ -214,40 +259,52 @@ export default function BuyCryptoScreen() {
     setInitializingRamp(true);
 
     try {
-      const rampOrder = await quidaxApi.initiateBuy({
+      if (!buyKeyRef.current) {
+        buyKeyRef.current = createIdempotencyKey('buy_ramp');
+      }
+
+      const payload = {
         userId: user?.id || 'guest',
         ngnAmount: roundedNgn,
-        asset: activeCoin.symbol as SupportedAsset,
-      });
+        asset: activeCoin.symbol,
+        idempotencyKey: buyKeyRef.current,
+      };
+
+      const rampOrder = await (
+        quidaxApi.initiateBuy as (p: typeof payload) => Promise<unknown>
+      )(payload);
+
       const parsed = extractPaymentInstructions(
         rampOrder,
-        `qdx_buy_${Date.now()}`,
+        buyKeyRef.current,
         roundedNgn
       );
       setInstructions(parsed);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setPaymentModalVisible(false);
-      Alert.alert(
-        'On-Ramp Unavailable',
-        err?.message || 'Could not initialize Quidax NGN on-ramp order right now.'
-      );
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Could not initialize Quidax NGN on-ramp order right now.';
+      Alert.alert('On-Ramp Unavailable', message);
     } finally {
       setInitializingRamp(false);
     }
-  };
+  }, [numericNgn, hasLivePricing, buyQuote, estimatedCrypto, user?.id, activeCoin.symbol]);
 
-  const handleCopyAccountNumber = async () => {
+  const handleCopyAccountNumber = useCallback(async () => {
     if (!instructions?.accountNumber) return;
     try {
-      Clipboard.setString(instructions.accountNumber);
+      await ExpoClipboard.setStringAsync(instructions.accountNumber);
       setCopiedAccount(true);
-      setTimeout(() => setCopiedAccount(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedAccount(false), 2000);
     } catch {
       Alert.alert('Copy Failed', 'Could not copy account number.');
     }
-  };
+  }, [instructions?.accountNumber]);
 
-  const handleConfirmTransferSent = async () => {
+  const handleConfirmTransferSent = useCallback(async () => {
     if (!buyQuote || !instructions || numericNgn <= 0 || estimatedCrypto <= 0) {
       return;
     }
@@ -275,7 +332,7 @@ export default function BuyCryptoScreen() {
           counterparty: instructions.bankName,
           zcryptTag: user?.zcryptTag,
           userId: user?.id,
-        } as any);
+        } as Record<string, unknown>);
       }
 
       if (typeof AlertsStorage.pushStatusAlert === 'function') {
@@ -285,21 +342,35 @@ export default function BuyCryptoScreen() {
         );
       }
 
+      buyKeyRef.current = null;
       setPaymentModalVisible(false);
       Alert.alert(
         'Transfer Submitted',
         `Once your ₦${roundedNgn.toLocaleString('en-NG')} transfer settles on Quidax, ~${creditedAmount} ${activeCoin.symbol} will be delivered to your wallet.`,
         [{ text: 'View Wallet', onPress: () => router.replace('/(tabs)') }]
       );
-    } catch (err: any) {
-      Alert.alert('Order Error', err?.message || 'Could not record buy order.');
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Could not record buy order.';
+      Alert.alert('Order Error', message);
     } finally {
       setSubmittingOrder(false);
     }
-  };
+  }, [
+    buyQuote,
+    instructions,
+    numericNgn,
+    estimatedCrypto,
+    formattedCryptoEstimate,
+    activeCoin.symbol,
+    estimatedUsd,
+    user?.zcryptTag,
+    user?.id,
+    router,
+  ]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
@@ -354,7 +425,18 @@ export default function BuyCryptoScreen() {
           />
 
           <View style={styles.estimateBox}>
-            <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
+            <View style={styles.estimateRow}>
+              <Text style={styles.feeItemText}>Est. Receive</Text>
+              <Text style={styles.estimateValue}>
+                {hasLivePricing && estimatedCrypto > 0
+                  ? `~${formattedCryptoEstimate} ${activeCoin.symbol}`
+                  : '—'}
+              </Text>
+            </View>
+            <View style={[styles.estimateRow, { marginTop: 6 }]}>
+              <Text style={styles.feeItemText}>Platform Fee</Text>
+              <Text style={styles.feeItemText}>{formattedFeeUsd}</Text>
+            </View>
           </View>
         </View>
 
@@ -531,6 +613,16 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
+    },
+    estimateRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    estimateValue: {
+      color: t.neonGreen,
+      fontSize: 14,
+      fontWeight: '900',
     },
     feeItemText: { color: t.textPrimary, fontSize: 12, fontWeight: '700' },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
