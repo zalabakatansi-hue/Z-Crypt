@@ -1,17 +1,23 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { clearVerifiedNinProfile } from './kycStorage';
+import { fetchNinjaStatus, NinjaVerificationStatus } from './ninjaKycApi';
 
-const SESSION_KEY = 'zcrypt.session_token';
+const SESSION_KEY = 'zcrypt_auth_token_v1';
+const LEGACY_SESSION_KEY = 'zcrypt.session_token';
 const REFRESH_TOKEN_KEY = 'zcrypt.refresh_token';
 const PROFILE_KEY = 'zcrypt.user_profile';
+const NIN_CACHE_KEY = 'zcrypt_ninja_status_v1';
+
+export type KycStatus = NinjaVerificationStatus;
 
 export interface ZCryptUser {
   id: string;
   email: string;
   fullName?: string;
   zcryptTag?: string;
-  kycStatus?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED';
+  kycStatus?: KycStatus;
 }
 
 interface SignInOptions {
@@ -21,16 +27,53 @@ interface SignInOptions {
 interface AuthContextValue {
   user: ZCryptUser | null;
   token: string | null;
+  accessToken: string | null;
   refreshToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   signIn: (token: string, user: ZCryptUser, options?: SignInOptions) => Promise<void>;
   updateUser: (patch: Partial<ZCryptUser>) => Promise<void>;
+  refreshUser: () => Promise<ZCryptUser | null>;
   signOut: () => Promise<void>;
   authenticateBiometric: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+async function safeSetSecure(
+  key: string,
+  value: string,
+  options?: SecureStore.SecureStoreOptions
+): Promise<void> {
+  try {
+    if (typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(key, value, options);
+    }
+  } catch {
+    // Ignore storage write errors in restricted environments
+  }
+}
+
+async function safeDeleteSecure(key: string): Promise<void> {
+  try {
+    if (typeof SecureStore.deleteItemAsync === 'function') {
+      await SecureStore.deleteItemAsync(key);
+    }
+  } catch {
+    // Ignore storage delete errors
+  }
+}
+
+async function safeGetSecure(key: string): Promise<string | null> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      return await SecureStore.getItemAsync(key);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
@@ -39,63 +82,125 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     (async () => {
       try {
-        const storedToken = await SecureStore.getItemAsync(SESSION_KEY);
-        const storedRefresh = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-        const storedProfile = await SecureStore.getItemAsync(PROFILE_KEY);
-        if (storedToken && storedProfile) {
+        let storedToken = await safeGetSecure(SESSION_KEY);
+        if (!storedToken) {
+          const legacyToken = await safeGetSecure(LEGACY_SESSION_KEY);
+          if (legacyToken) {
+            storedToken = legacyToken;
+            await safeSetSecure(SESSION_KEY, legacyToken, {
+              keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+            });
+            await safeDeleteSecure(LEGACY_SESSION_KEY);
+          }
+        }
+
+        const storedRefresh = await safeGetSecure(REFRESH_TOKEN_KEY);
+        const storedProfile = await safeGetSecure(PROFILE_KEY);
+
+        if (active && storedToken && storedProfile) {
+          const parsedUser = JSON.parse(storedProfile) as ZCryptUser;
           setToken(storedToken);
           setRefreshToken(storedRefresh);
-          setUser(JSON.parse(storedProfile));
+          setUser(parsedUser);
+        }
+      } catch {
+        if (active) {
+          setToken(null);
+          setRefreshToken(null);
+          setUser(null);
         }
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     })();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const signIn = async (
-    newToken: string,
-    newUser: ZCryptUser,
-    options?: SignInOptions
-  ) => {
-    await SecureStore.setItemAsync(SESSION_KEY, newToken, {
-      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-    });
-    if (options?.refreshToken) {
-      await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, options.refreshToken, {
+  const signIn = useCallback(
+    async (newToken: string, newUser: ZCryptUser, options?: SignInOptions) => {
+      await safeSetSecure(SESSION_KEY, newToken, {
         keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
-      setRefreshToken(options.refreshToken);
-    } else {
-      await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-      setRefreshToken(null);
-    }
-    await SecureStore.setItemAsync(PROFILE_KEY, JSON.stringify(newUser));
-    setToken(newToken);
-    setUser(newUser);
-  };
+      await safeDeleteSecure(LEGACY_SESSION_KEY);
 
-  const updateUser = async (patch: Partial<ZCryptUser>) => {
+      if (options?.refreshToken) {
+        await safeSetSecure(REFRESH_TOKEN_KEY, options.refreshToken, {
+          keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        });
+        setRefreshToken(options.refreshToken);
+      } else {
+        await safeDeleteSecure(REFRESH_TOKEN_KEY);
+        setRefreshToken(null);
+      }
+
+      await safeSetSecure(PROFILE_KEY, JSON.stringify(newUser));
+      setToken(newToken);
+      setUser(newUser);
+    },
+    []
+  );
+
+  const updateUser = useCallback(async (patch: Partial<ZCryptUser>) => {
+    let nextUser: ZCryptUser | null = null;
     setUser((prev) => {
       if (!prev) return prev;
-      const next = { ...prev, ...patch };
-      SecureStore.setItemAsync(PROFILE_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
+      nextUser = { ...prev, ...patch };
+      return nextUser;
     });
-  };
+    if (nextUser) {
+      await safeSetSecure(PROFILE_KEY, JSON.stringify(nextUser));
+    }
+  }, []);
 
-  const signOut = async () => {
-    await SecureStore.deleteItemAsync(SESSION_KEY);
-    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-    await SecureStore.deleteItemAsync(PROFILE_KEY);
+  const refreshUser = useCallback(async (): Promise<ZCryptUser | null> => {
+    if (!token || !user) return user;
+
+    try {
+      const ninjaStatus = await fetchNinjaStatus();
+      const nextStatus: KycStatus =
+        ninjaStatus.status === 'VERIFIED' ||
+        ninjaStatus.status === 'PENDING' ||
+        ninjaStatus.status === 'REJECTED' ||
+        ninjaStatus.status === 'UNAVAILABLE'
+          ? ninjaStatus.status
+          : user.kycStatus || 'UNVERIFIED';
+
+      const nextUser: ZCryptUser = {
+        ...user,
+        fullName: ninjaStatus.fullName || user.fullName,
+        kycStatus: nextStatus,
+      };
+
+      await safeSetSecure(PROFILE_KEY, JSON.stringify(nextUser));
+      setUser(nextUser);
+      return nextUser;
+    } catch {
+      return user;
+    }
+  }, [token, user]);
+
+  const signOut = useCallback(async () => {
+    await Promise.allSettled([
+      safeDeleteSecure(SESSION_KEY),
+      safeDeleteSecure(LEGACY_SESSION_KEY),
+      safeDeleteSecure(REFRESH_TOKEN_KEY),
+      safeDeleteSecure(PROFILE_KEY),
+      safeDeleteSecure(NIN_CACHE_KEY),
+      clearVerifiedNinProfile(),
+    ]);
     setToken(null);
     setRefreshToken(null);
     setUser(null);
-  };
+  }, []);
 
-  const authenticateBiometric = async (): Promise<boolean> => {
+  const authenticateBiometric = useCallback(async (): Promise<boolean> => {
     const hasHardware = await LocalAuthentication.hasHardwareAsync();
     const isEnrolled = await LocalAuthentication.isEnrolledAsync();
     if (!hasHardware || !isEnrolled) return true;
@@ -106,18 +211,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelLabel: 'Cancel',
     });
     return result.success;
-  };
+  }, []);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         token,
+        accessToken: token,
         refreshToken,
         isAuthenticated: Boolean(token && user),
         isLoading,
         signIn,
         updateUser,
+        refreshUser,
         signOut,
         authenticateBiometric,
       }}
