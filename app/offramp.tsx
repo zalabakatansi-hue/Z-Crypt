@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+// File: app/offramp.tsx
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -22,17 +23,25 @@ import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../servic
 import { quidaxApi } from '../services/quidaxApi';
 import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
-import { formatLiveNgnFeeAsUsd } from '../utils/chartMath';
+import { formatLiveNgnFeeAsUsd, formatNgnPrice } from '../utils/chartMath';
 
-const SELL_COINS = [
+interface SellCoinOption {
+  symbol: SupportedAsset;
+  name: string;
+  network: string;
+}
+
+const SELL_COINS: readonly SellCoinOption[] = [
   { symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL' },
   { symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL' },
   { symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native' },
+  { symbol: 'ETH', name: 'Ethereum', network: 'ERC-20 / Base' },
   { symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet' },
+  { symbol: 'TON', name: 'Toncoin', network: 'TON Mainnet' },
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain' },
 ] as const;
 
-const POPULAR_BANKS: { label: string; code: string }[] = [
+const POPULAR_BANKS: readonly { label: string; code: string }[] = [
   { label: 'GTBank', code: '058' },
   { label: 'Access Bank', code: '044' },
   { label: 'OPay', code: '999992' },
@@ -43,6 +52,11 @@ const POPULAR_BANKS: { label: string; code: string }[] = [
 
 const BANK_OPTIONS = [...POPULAR_BANKS.map((b) => b.label), 'Other'] as const;
 
+function createIdempotencyKey(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
 export default function OfframpSellScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ coin?: string }>();
@@ -50,13 +64,13 @@ export default function OfframpSellScreen() {
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
 
-  const paramCoin = useMemo(() => {
+  const paramCoin = useMemo<SupportedAsset | null>(() => {
     const upper = String(params?.coin || '').toUpperCase();
     return SELL_COINS.find((c) => c.symbol === upper)?.symbol || null;
   }, [params?.coin]);
 
   const initialSnap = marketSync.getSnapshot();
-  const [selectedSymbol, setSelectedSymbol] = useState<string>(paramCoin || 'USDT');
+  const [selectedSymbol, setSelectedSymbol] = useState<SupportedAsset>(paramCoin || 'USDT');
   const [amount, setAmount] = useState<string>('0');
   const [selectedBank, setSelectedBank] = useState<string>('GTBank');
   const [customBankName, setCustomBankName] = useState<string>('');
@@ -68,6 +82,9 @@ export default function OfframpSellScreen() {
   const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
   const [quidaxBidNgnPerAsset, setQuidaxBidNgnPerAsset] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const quoteReqIdRef = useRef(0);
+  const payoutKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = marketSync.subscribe((snap) => {
@@ -92,12 +109,19 @@ export default function OfframpSellScreen() {
     }
   }, [user?.fullName]);
 
-  const activeCoin =
-    SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0];
+  // Reset cached idempotency key whenever trade parameters change
+  useEffect(() => {
+    payoutKeyRef.current = null;
+  }, [selectedSymbol, amount, selectedBank, customBankCode, accountNumber, accountName]);
+
+  const activeCoin = useMemo(
+    () => SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0],
+    [selectedSymbol]
+  );
 
   const unitUsd = useMemo(() => {
     const found = marketTokens.find(
-      (t) => t.symbol.toUpperCase() === activeCoin.symbol.toUpperCase()
+      (t) => t.symbol.toUpperCase() === activeCoin.symbol
     );
     if (found && typeof found.usdPrice === 'number' && Number.isFinite(found.usdPrice) && found.usdPrice > 0) {
       return found.usdPrice;
@@ -111,32 +135,28 @@ export default function OfframpSellScreen() {
     return 0;
   }, [marketTokens, activeCoin.symbol]);
 
-  const numericAmount = Math.max(0, parseFloat(amount) || 0);
+  const numericAmount = useMemo(() => {
+    const parsed = parseFloat(amount);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }, [amount]);
 
   useEffect(() => {
-    let mounted = true;
-    (async () => {
+    const reqId = ++quoteReqIdRef.current;
+    const quoteAmount = numericAmount > 0 ? numericAmount : 1;
+
+    const timer = setTimeout(async () => {
       try {
-        const quote = await quidaxApi.getSellQuote(
-          numericAmount > 0 ? numericAmount : 1,
-          activeCoin.symbol as SupportedAsset
-        );
-        if (mounted) {
-          setQuidaxBidNgnPerAsset(
-            typeof quote?.baseRate === 'number' && Number.isFinite(quote.baseRate) && quote.baseRate > 0
-              ? quote.baseRate
-              : null
-          );
-        }
+        const quote = await quidaxApi.getSellQuote(quoteAmount, activeCoin.symbol);
+        if (quoteReqIdRef.current !== reqId) return;
+        const rate = Number(quote?.baseRate);
+        setQuidaxBidNgnPerAsset(Number.isFinite(rate) && rate > 0 ? rate : null);
       } catch {
-        if (mounted) {
-          setQuidaxBidNgnPerAsset(null);
-        }
+        if (quoteReqIdRef.current !== reqId) return;
+        setQuidaxBidNgnPerAsset(null);
       }
-    })();
-    return () => {
-      mounted = false;
-    };
+    }, 250);
+
+    return () => clearTimeout(timer);
   }, [activeCoin.symbol, numericAmount]);
 
   const liveSpotNgnPerAsset = unitUsd > 0 && ngnRate > 0 ? unitUsd * ngnRate : 0;
@@ -148,9 +168,7 @@ export default function OfframpSellScreen() {
   const hasLivePricing = effectiveBidBase > 0 && ngnRate > 0;
 
   const sellQuote = useMemo(() => {
-    if (!hasLivePricing || numericAmount <= 0) {
-      return null;
-    }
+    if (!hasLivePricing || numericAmount <= 0) return null;
     return calculateSellQuote(numericAmount, effectiveBidBase, ZCRYPT_FEE_CONFIG);
   }, [hasLivePricing, numericAmount, effectiveBidBase]);
 
@@ -186,19 +204,15 @@ export default function OfframpSellScreen() {
 
     let cancelled = false;
     const timer = setTimeout(async () => {
-      if (
-        typeof (TransactionsApi as { resolveNigerianBankAccount?: unknown })
-          .resolveNigerianBankAccount !== 'function'
-      ) {
-        return;
-      }
+      const resolver = (
+        TransactionsApi as unknown as {
+          resolveNigerianBankAccount?: (acct: string, code: string) => Promise<string>;
+        }
+      ).resolveNigerianBankAccount;
+      if (typeof resolver !== 'function') return;
+
       setResolvingBank(true);
       try {
-        const resolver = (
-          TransactionsApi as unknown as {
-            resolveNigerianBankAccount: (acct: string, code: string) => Promise<string>;
-          }
-        ).resolveNigerianBankAccount;
         const resolvedName = await resolver(cleanAcct, resolvedBankCode);
         if (!cancelled && resolvedName) {
           setAccountName(resolvedName);
@@ -216,15 +230,15 @@ export default function OfframpSellScreen() {
     };
   }, [accountNumber, resolvedBankCode]);
 
-  const handleSelectBank = (bank: string) => {
+  const handleSelectBank = useCallback((bank: string) => {
     setSelectedBank(bank);
     if (bank !== 'Other') {
       setCustomBankName('');
       setCustomBankCode('');
     }
-  };
+  }, []);
 
-  const handleSubmitSell = async () => {
+  const handleSubmitSell = useCallback(async () => {
     const cleanAccount = accountNumber.replace(/\D/g, '');
     const roundedNgn = Math.round(estimatedNgn);
 
@@ -262,16 +276,28 @@ export default function OfframpSellScreen() {
     try {
       setSubmitting(true);
 
-      const payoutResponse = await quidaxApi.initiateSellPayout({
+      if (!payoutKeyRef.current) {
+        payoutKeyRef.current = createIdempotencyKey('sell_payout');
+      }
+
+      const payload = {
         userId: user?.id || 'guest',
-        asset: activeCoin.symbol as SupportedAsset,
+        asset: activeCoin.symbol,
         cryptoAmount: numericAmount,
         bankCode: resolvedBankCode,
         accountNumber: cleanAccount,
         accountName: accountName.trim(),
-      });
+        idempotencyKey: payoutKeyRef.current,
+      };
 
-      const orderId = payoutResponse?.payoutId || '';
+      const payoutResponse = await (
+        quidaxApi.initiateSellPayout as (p: typeof payload) => Promise<{
+          payoutId?: string;
+          status?: string;
+        }>
+      )(payload);
+
+      const orderId = payoutResponse?.payoutId || payoutKeyRef.current;
 
       if (typeof TransactionsApi.recordTransaction === 'function') {
         await TransactionsApi.recordTransaction({
@@ -299,6 +325,8 @@ export default function OfframpSellScreen() {
         );
       }
 
+      payoutKeyRef.current = null;
+
       Alert.alert(
         'NGN Payout Initiated',
         `Selling ${numericAmount} ${activeCoin.symbol} for ₦${roundedNgn.toLocaleString(
@@ -314,10 +342,25 @@ export default function OfframpSellScreen() {
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [
+    accountNumber,
+    estimatedNgn,
+    numericAmount,
+    activeCoin.symbol,
+    hasLivePricing,
+    sellQuote,
+    resolvedBankName,
+    isOtherBank,
+    resolvedBankCode,
+    accountName,
+    user?.id,
+    user?.zcryptTag,
+    estimatedUsd,
+    router,
+  ]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
@@ -372,7 +415,16 @@ export default function OfframpSellScreen() {
           />
 
           <View style={styles.quoteBox}>
-            <Text style={styles.feeItemText}>Fee: {formattedFeeUsd}</Text>
+            <View style={styles.quoteRow}>
+              <Text style={styles.feeItemText}>Est. Payout</Text>
+              <Text style={styles.quoteValue}>
+                {estimatedNgn > 0 ? formatNgnPrice(estimatedNgn) : '—'}
+              </Text>
+            </View>
+            <View style={[styles.quoteRow, { marginTop: 6 }]}>
+              <Text style={styles.feeItemText}>Platform Fee</Text>
+              <Text style={styles.feeItemText}>{formattedFeeUsd}</Text>
+            </View>
           </View>
         </View>
 
@@ -532,6 +584,16 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
+    },
+    quoteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    quoteValue: {
+      color: t.neonGreen,
+      fontSize: 14,
+      fontWeight: '900',
     },
     feeItemText: {
       color: t.textPrimary,
