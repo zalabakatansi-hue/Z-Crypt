@@ -10,7 +10,7 @@ import {
   StatusBar,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Search, TrendingUp, TrendingDown, ChevronRight } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
@@ -24,6 +24,7 @@ type QuoteDisplay = 'USD' | 'NGN';
 
 export default function MarketsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { theme, colorScheme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme, colorScheme), [theme, colorScheme]);
@@ -106,15 +107,23 @@ export default function MarketsScreen() {
     [router]
   );
 
+  const scrollContentStyle = useMemo(
+    () => [
+      styles.scroll,
+      { paddingBottom: Math.max(insets.bottom * 0.35, 14) },
+    ],
+    [styles.scroll, insets.bottom]
+  );
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
       />
 
       <ScrollView
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={scrollContentStyle}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
@@ -304,7 +313,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 32 },
+    scroll: { paddingHorizontal: 16, paddingTop: 16 },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
