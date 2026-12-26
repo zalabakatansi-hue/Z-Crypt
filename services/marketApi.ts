@@ -2,58 +2,86 @@ function mergeLivePrices(
   primary: LivePrices | null,
   secondary: LivePrices | null
 ): LivePrices {
-  const pickNum = (a?: number | null, b?: number | null): number | null => {
-    if (typeof a === 'number' && Number.isFinite(a) && a > 0) return a;
-    if (typeof b === 'number' && Number.isFinite(b) && b > 0) return b;
-    return null;
+  const pickNum = (a?: number | null, b?: number | null): {
+    value: number | null;
+    from: 'primary' | 'secondary' | null;
+  } => {
+    if (typeof a === 'number' && Number.isFinite(a) && a > 0) {
+      return { value: a, from: 'primary' };
+    }
+    if (typeof b === 'number' && Number.isFinite(b) && b > 0) {
+      return { value: b, from: 'secondary' };
+    }
+    return { value: null, from: null };
   };
 
-  const pickChange = (a?: number | null, b?: number | null): number | null => {
+  const pickChange = (
+    priceFrom: 'primary' | 'secondary' | null,
+    a?: number | null,
+    b?: number | null
+  ): number | null => {
+    if (priceFrom === 'primary' && typeof a === 'number' && Number.isFinite(a)) return a;
+    if (priceFrom === 'secondary' && typeof b === 'number' && Number.isFinite(b)) return b;
     if (typeof a === 'number' && Number.isFinite(a)) return a;
     if (typeof b === 'number' && Number.isFinite(b)) return b;
     return null;
   };
 
-  const usdcUsd = pickNum(primary?.usdcUsd, secondary?.usdcUsd);
-  const btcUsd = pickNum(primary?.btcUsd, secondary?.btcUsd);
-  const ethUsd = pickNum(primary?.ethUsd, secondary?.ethUsd);
-  const solUsd = pickNum(primary?.solUsd, secondary?.solUsd);
-  const bnbUsd = pickNum(primary?.bnbUsd, secondary?.bnbUsd);
-  const tonUsd = pickNum(primary?.tonUsd, secondary?.tonUsd);
-  const ngnPerUsd = pickNum(primary?.ngnPerUsd, secondary?.ngnPerUsd);
+  const usdc = pickNum(primary?.usdcUsd, secondary?.usdcUsd);
+  const usdt = pickNum(primary?.usdtUsd, secondary?.usdtUsd);
+  const btc = pickNum(primary?.btcUsd, secondary?.btcUsd);
+  const eth = pickNum(primary?.ethUsd, secondary?.ethUsd);
+  const sol = pickNum(primary?.solUsd, secondary?.solUsd);
+  const bnb = pickNum(primary?.bnbUsd, secondary?.bnbUsd);
+  const ton = pickNum(primary?.tonUsd, secondary?.tonUsd);
+  const ngn = pickNum(primary?.ngnPerUsd, secondary?.ngnPerUsd);
 
-  const hasAnyLive = Boolean(
-    usdcUsd || btcUsd || ethUsd || solUsd || bnbUsd || tonUsd || ngnPerUsd
+  const usedPrimary = [usdc, usdt, btc, eth, sol, bnb, ton, ngn].some(
+    (x) => x.from === 'primary'
+  );
+  const usedSecondary = [usdc, usdt, btc, eth, sol, bnb, ton, ngn].some(
+    (x) => x.from === 'secondary'
   );
 
+  const hasAnyLive = usedPrimary || usedSecondary;
   const sources = [
-    hasAnyLive && primary?.isLive ? primary.source : null,
-    hasAnyLive && secondary?.isLive ? secondary.source : null,
+    usedPrimary && primary?.source ? primary.source : null,
+    usedSecondary && secondary?.source ? secondary.source : null,
   ].filter(Boolean);
 
+  const timestamps = [
+    usedPrimary ? primary?.fetchedAt : null,
+    usedSecondary ? secondary?.fetchedAt : null,
+  ].filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0);
+
   return {
-    usdcUsd,
-    usdcChange: pickChange(primary?.usdcChange, secondary?.usdcChange),
-    btcUsd,
-    btcChange: pickChange(primary?.btcChange, secondary?.btcChange),
-    ethUsd,
-    ethChange: pickChange(primary?.ethChange, secondary?.ethChange),
-    solUsd,
-    solChange: pickChange(primary?.solChange, secondary?.solChange),
-    bnbUsd,
-    bnbChange: pickChange(primary?.bnbChange, secondary?.bnbChange),
-    tonUsd,
-    tonChange: pickChange(primary?.tonChange, secondary?.tonChange),
-    ngnPerUsd,
+    usdcUsd: usdc.value,
+    usdcChange: pickChange(usdc.from, primary?.usdcChange, secondary?.usdcChange),
+    usdtUsd: usdt.value,
+    usdtChange: pickChange(usdt.from, primary?.usdtChange, secondary?.usdtChange),
+    btcUsd: btc.value,
+    btcChange: pickChange(btc.from, primary?.btcChange, secondary?.btcChange),
+    ethUsd: eth.value,
+    ethChange: pickChange(eth.from, primary?.ethChange, secondary?.ethChange),
+    solUsd: sol.value,
+    solChange: pickChange(sol.from, primary?.solChange, secondary?.solChange),
+    bnbUsd: bnb.value,
+    bnbChange: pickChange(bnb.from, primary?.bnbChange, secondary?.bnbChange),
+    tonUsd: ton.value,
+    tonChange: pickChange(ton.from, primary?.tonChange, secondary?.tonChange),
+    ngnPerUsd: ngn.value,
+    fetchedAt: timestamps.length > 0 ? Math.max(...timestamps) : 0,
     isLive: hasAnyLive,
-    source: sources.length > 0 ? sources.join(' + ') : 'Live Feed Unavailable',
+    source: sources.length > 0 ? Array.from(new Set(sources)).join(' + ') : 'Live Feed Unavailable',
   };
 }
 
 export async function fetchLiveMarketPrices(): Promise<LivePrices> {
-  const [cg, cc] = await Promise.all([
+  const [cgResult, ccResult] = await Promise.allSettled([
     fetchFromCoinGecko(),
     fetchFromCryptoCompare(),
   ]);
+  const cg = cgResult.status === 'fulfilled' ? cgResult.value : null;
+  const cc = ccResult.status === 'fulfilled' ? ccResult.value : null;
   return mergeLivePrices(cg, cc);
 }
