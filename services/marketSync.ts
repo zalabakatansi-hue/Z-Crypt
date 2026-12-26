@@ -38,6 +38,7 @@ export interface SyncedMarketToken {
 export interface MarketSyncSnapshot {
   tokens: SyncedMarketToken[];
   ngnRate: number;
+  ngnRateUpdatedAt: number;
   isLive: boolean;
   isSyncing: boolean;
   lastUpdated: number;
@@ -45,91 +46,16 @@ export interface MarketSyncSnapshot {
 
 type Listener = (snapshot: MarketSyncSnapshot) => void;
 
+const NGN_RATE_MAX_AGE_MS = 5 * 60_000;
+
 const INITIAL_TOKENS: SyncedMarketToken[] = [
-  {
-    id: 'bitcoin',
-    symbol: 'BTC',
-    name: 'Bitcoin',
-    network: 'Bitcoin Native',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
-  {
-    id: 'ethereum',
-    symbol: 'ETH',
-    name: 'Ethereum',
-    network: 'Ethereum Mainnet',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
-  {
-    id: 'solana',
-    symbol: 'SOL',
-    name: 'Solana',
-    network: 'Solana Mainnet',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
-  {
-    id: 'the-open-network',
-    symbol: 'TON',
-    name: 'Toncoin',
-    network: 'TON Mainnet',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
-  {
-    id: 'binancecoin',
-    symbol: 'BNB',
-    name: 'BNB',
-    network: 'BNB Smart Chain',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
-  {
-    id: 'usd-coin',
-    symbol: 'USDC',
-    name: 'USD Coin',
-    network: 'BNB / Base / SOL',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
-  {
-    id: 'tether',
-    symbol: 'USDT',
-    name: 'Tether USD',
-    network: 'BNB / Tron / SOL',
-    usdPrice: 0,
-    change24h: 0,
-    high24h: 0,
-    low24h: 0,
-    sparkline: [],
-    balance: 0,
-  },
+  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', network: 'Bitcoin Native', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', network: 'Ethereum Mainnet', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
+  { id: 'solana', symbol: 'SOL', name: 'Solana', network: 'Solana Mainnet', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
+  { id: 'the-open-network', symbol: 'TON', name: 'Toncoin', network: 'TON Mainnet', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
+  { id: 'binancecoin', symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
+  { id: 'usd-coin', symbol: 'USDC', name: 'USD Coin', network: 'BNB / Base / SOL', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
+  { id: 'tether', symbol: 'USDT', name: 'Tether USD', network: 'BNB / Tron / SOL', usdPrice: 0, change24h: 0, high24h: 0, low24h: 0, sparkline: [], balance: 0 },
 ];
 
 const BINANCE_PAIR_MAP: Partial<Record<MarketSymbol, string>> = {
@@ -157,24 +83,15 @@ export function computeSimpleMovingAverage(
 
 function timeframeToBinanceQuery(tf: TimeframeKey): { interval: string; limit: number } {
   switch (tf) {
-    case '1m':
-      return { interval: '1m', limit: 60 };
-    case '5m':
-      return { interval: '5m', limit: 72 };
-    case '15m':
-      return { interval: '15m', limit: 80 };
-    case '30m':
-      return { interval: '30m', limit: 96 };
-    case '1H':
-      return { interval: '1m', limit: 60 };
-    case '1D':
-      return { interval: '15m', limit: 96 };
-    case '7D':
-      return { interval: '1h', limit: 168 };
-    case '1M':
-      return { interval: '4h', limit: 180 };
-    case '1Y':
-      return { interval: '1d', limit: 365 };
+    case '1m': return { interval: '1m', limit: 60 };
+    case '5m': return { interval: '5m', limit: 72 };
+    case '15m': return { interval: '15m', limit: 80 };
+    case '30m': return { interval: '30m', limit: 96 };
+    case '1H': return { interval: '1m', limit: 60 };
+    case '1D': return { interval: '15m', limit: 96 };
+    case '7D': return { interval: '1h', limit: 168 };
+    case '1M': return { interval: '4h', limit: 180 };
+    case '1Y': return { interval: '1d', limit: 365 };
   }
 }
 
@@ -187,12 +104,9 @@ function timeframeToCoinGeckoDays(tf: TimeframeKey): string {
     case '1H':
     case '1D':
       return '1';
-    case '7D':
-      return '7';
-    case '1M':
-      return '30';
-    case '1Y':
-      return '365';
+    case '7D': return '7';
+    case '1M': return '30';
+    case '1Y': return '365';
   }
 }
 
@@ -213,6 +127,7 @@ async function fetchJsonLive(url: string, timeoutMs = 8000): Promise<any | null>
 class MarketSyncStore {
   private tokens: SyncedMarketToken[] = INITIAL_TOKENS.map((t) => ({ ...t, sparkline: [] }));
   private ngnRate = 0;
+  private ngnRateUpdatedAt = 0;
   private isLive = false;
   private isSyncing = false;
   private lastUpdated = 0;
@@ -235,9 +150,15 @@ class MarketSyncStore {
   }
 
   getSnapshot(): MarketSyncSnapshot {
+    const ngnFresh =
+      this.ngnRate > 0 &&
+      this.ngnRateUpdatedAt > 0 &&
+      Date.now() - this.ngnRateUpdatedAt <= NGN_RATE_MAX_AGE_MS;
+
     return {
       tokens: this.tokens.map((t) => ({ ...t, sparkline: [...t.sparkline] })),
-      ngnRate: this.ngnRate,
+      ngnRate: ngnFresh ? this.ngnRate : 0,
+      ngnRateUpdatedAt: this.ngnRateUpdatedAt,
       isLive: this.isLive,
       isSyncing: this.isSyncing,
       lastUpdated: this.lastUpdated,
@@ -274,7 +195,8 @@ class MarketSyncStore {
     currency: 'USD' | 'NGN' = 'USD'
   ): Promise<{ candles: CandlePoint[]; source: string }> {
     const sym = symbol.toUpperCase() as MarketSymbol;
-    const mult = currency === 'NGN' ? (this.ngnRate > 0 ? this.ngnRate : 0) : 1;
+    const snap = this.getSnapshot();
+    const mult = currency === 'NGN' ? snap.ngnRate : 1;
     if (currency === 'NGN' && !(mult > 0)) {
       throw new Error('Live NGN exchange rate unavailable');
     }
@@ -343,7 +265,7 @@ class MarketSyncStore {
   }
 
   async syncNow(force = false): Promise<MarketSyncSnapshot> {
-    if (this.inflight && !force) {
+    if (this.inflight) {
       return this.inflight;
     }
 
@@ -368,6 +290,7 @@ class MarketSyncStore {
         const fxRate = fxJson?.rates?.NGN;
         if (typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 100) {
           this.ngnRate = Math.round(fxRate);
+          this.ngnRateUpdatedAt = Date.now();
         } else if (
           quickLive &&
           typeof quickLive.ngnPerUsd === 'number' &&
@@ -375,6 +298,7 @@ class MarketSyncStore {
           quickLive.ngnPerUsd > 100
         ) {
           this.ngnRate = Math.round(quickLive.ngnPerUsd);
+          this.ngnRateUpdatedAt = Date.now();
         }
 
         const hasCgRows = Array.isArray(cgRows) && cgRows.length > 0;
@@ -438,8 +362,9 @@ class MarketSyncStore {
               nextPrice = quickLive.usdcUsd;
               if (typeof quickLive.usdcChange === 'number') nextChange = quickLive.usdcChange;
               anyLiveUpdated = true;
-            } else if (item.symbol === 'USDT' && typeof quickLive.usdcUsd === 'number' && quickLive.usdcUsd > 0) {
-              nextPrice = Number(quickLive.usdcUsd.toFixed(4));
+            } else if (item.symbol === 'USDT' && typeof quickLive.usdtUsd === 'number' && quickLive.usdtUsd > 0) {
+              nextPrice = quickLive.usdtUsd;
+              if (typeof quickLive.usdtChange === 'number') nextChange = quickLive.usdtChange;
               anyLiveUpdated = true;
             }
           }
