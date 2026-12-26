@@ -7,9 +7,10 @@ import {
   StyleSheet,
   ScrollView,
   Alert,
-  Clipboard,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ExpoClipboard from 'expo-clipboard';
 import {
   KeyRound,
   ShieldCheck,
@@ -48,37 +49,62 @@ export default function AccountSecurityScreen() {
 
   const [wallet, setWallet] = useState<PasskeyWalletAccount | null>(null);
   const [kycVerified, setKycVerified] = useState(false);
+  const [activatingPasskey, setActivatingPasskey] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      getStoredPasskeyWallet().then(setWallet).catch(() => {});
-      getVerifiedNinProfile()
-        .then((p) => setKycVerified(Boolean(p)))
+      let active = true;
+
+      getStoredPasskeyWallet()
+        .then((w) => {
+          if (active) setWallet(w);
+        })
         .catch(() => {});
+
+      getVerifiedNinProfile()
+        .then((p) => {
+          if (active) setKycVerified(Boolean(p));
+        })
+        .catch(() => {});
+
+      return () => {
+        active = false;
+      };
     }, [])
   );
 
-  const handleThemeToggle = (choice: 'light' | 'dark') => {
-    if (isUserOverride && colorScheme === choice) {
-      clearThemeOverride();
-    } else {
-      setThemeChoice(choice);
-    }
-  };
+  const handleThemeToggle = useCallback(
+    (choice: 'light' | 'dark') => {
+      if (isUserOverride && colorScheme === choice) {
+        clearThemeOverride();
+      } else {
+        setThemeChoice(choice);
+      }
+    },
+    [isUserOverride, colorScheme, clearThemeOverride, setThemeChoice]
+  );
 
-  const handleActivatePasskey = async () => {
+  const handleActivatePasskey = useCallback(async () => {
+    if (activatingPasskey) return;
+    setActivatingPasskey(true);
     try {
       const updated = await enrollOrUnlockPasskeyWallet(
         wallet ? 'Verify Passkey Biometrics' : 'Activate Z-Crypt Passkey Wallet'
       );
       setWallet(updated);
       Alert.alert('Passkey Verified', `${updated.biometricType} security is active.`);
-    } catch (err: any) {
-      Alert.alert('Cancelled', err?.message || 'Biometric verification was cancelled.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Biometric verification was cancelled.';
+      Alert.alert('Cancelled', msg);
+    } finally {
+      setActivatingPasskey(false);
     }
-  };
+  }, [activatingPasskey, wallet]);
 
-  const handleSignOut = () => {
+  const handleSignOut = useCallback(() => {
+    if (signingOut) return;
     Alert.alert(
       'Sign Out of Z-Crypt?',
       'Your local MPC passkey vault and public addresses stay on this device.',
@@ -88,18 +114,27 @@ export default function AccountSecurityScreen() {
           text: 'Sign Out',
           style: 'destructive',
           onPress: async () => {
-            await signOut();
+            setSigningOut(true);
+            try {
+              await signOut();
+            } finally {
+              setSigningOut(false);
+            }
           },
         },
       ]
     );
-  };
+  }, [signingOut, signOut]);
 
-  const copyAddress = (label: string, address?: string) => {
+  const copyAddress = useCallback(async (label: string, address?: string) => {
     if (!address) return;
-    Clipboard.setString(address);
-    Alert.alert('Copied', `${label} address copied to clipboard.`);
-  };
+    try {
+      await ExpoClipboard.setStringAsync(address);
+      Alert.alert('Copied', `${label} address copied to clipboard.`);
+    } catch {
+      Alert.alert('Copy Failed', 'Could not copy address to clipboard.');
+    }
+  }, []);
 
   const formattedTag = user?.zcryptTag
     ? `@${user.zcryptTag.replace(/^@/, '')}`
@@ -108,8 +143,10 @@ export default function AccountSecurityScreen() {
   const isLightSelected = isUserOverride && colorScheme === 'light';
   const isDarkSelected = isUserOverride && colorScheme === 'dark';
 
+  const tonAddress = (wallet?.addresses as { ton?: string } | undefined)?.ton;
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.pageTitle}>Account & Security</Text>
 
@@ -127,9 +164,19 @@ export default function AccountSecurityScreen() {
                   </Text>
                 </View>
               </View>
-              <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut}>
-                <LogOut size={14} color="#F87171" />
-                <Text style={styles.signOutText}>Sign Out</Text>
+              <TouchableOpacity
+                style={[styles.signOutBtn, signingOut && { opacity: 0.65 }]}
+                onPress={handleSignOut}
+                disabled={signingOut}
+              >
+                {signingOut ? (
+                  <ActivityIndicator size="small" color="#F87171" />
+                ) : (
+                  <>
+                    <LogOut size={14} color="#F87171" />
+                    <Text style={styles.signOutText}>Sign Out</Text>
+                  </>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -161,7 +208,7 @@ export default function AccountSecurityScreen() {
               ) : (
                 <Sun size={20} color={theme.neonGreen} />
               )}
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>Appearance</Text>
                 <Text style={styles.cardSub}>
                   {isUserOverride
@@ -220,8 +267,16 @@ export default function AccountSecurityScreen() {
                 </Text>
               </View>
             </View>
-            <TouchableOpacity style={styles.pillBtn} onPress={handleActivatePasskey}>
-              <Text style={styles.pillBtnText}>{wallet ? 'Verify' : 'Activate'}</Text>
+            <TouchableOpacity
+              style={[styles.pillBtn, activatingPasskey && { opacity: 0.65 }]}
+              onPress={handleActivatePasskey}
+              disabled={activatingPasskey}
+            >
+              {activatingPasskey ? (
+                <ActivityIndicator size="small" color={theme.neonGreen} />
+              ) : (
+                <Text style={styles.pillBtnText}>{wallet ? 'Verify' : 'Activate'}</Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -252,7 +307,7 @@ export default function AccountSecurityScreen() {
               <History size={20} color={theme.neonCyan} />
               <View>
                 <Text style={styles.cardTitle}>Transaction & Alert History</Text>
-                <Text style={styles.cardSub}>View all NGN orders, swaps & notifications</Text>
+                <Text style={styles.cardSub}>View all NGN orders, swaps &amp; notifications</Text>
               </View>
             </View>
             <ChevronRight size={18} color={theme.textSecondary} />
@@ -310,6 +365,24 @@ export default function AccountSecurityScreen() {
               </View>
               <Copy size={16} color={theme.neonCyan} />
             </TouchableOpacity>
+
+            {tonAddress ? (
+              <TouchableOpacity
+                style={styles.addrCard}
+                onPress={() => copyAddress('TON', tonAddress)}
+              >
+                <View style={styles.rowGap}>
+                  <CoinIcon symbol="TON" size={28} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.addrTitle}>TON Mainnet</Text>
+                    <Text style={styles.addrValue} numberOfLines={1}>
+                      {tonAddress}
+                    </Text>
+                  </View>
+                </View>
+                <Copy size={16} color={theme.neonCyan} />
+              </TouchableOpacity>
+            ) : null}
           </>
         )}
 
@@ -329,7 +402,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 40 },
+    scroll: { padding: 16, paddingBottom: 24 },
     pageTitle: {
       color: t.textPrimary,
       fontSize: 22,
@@ -344,7 +417,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
       marginBottom: 12,
     },
-    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
     rowGap: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
     cardTitle: { color: t.textPrimary, fontSize: 15, fontWeight: '800' },
     cardSub: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
@@ -380,6 +453,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 14,
       paddingVertical: 8,
       borderRadius: 999,
+      minWidth: 74,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     pillBtnText: { color: t.neonGreen, fontSize: 12, fontWeight: '900' },
     signOutBtn: {
@@ -392,6 +468,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 12,
       paddingVertical: 7,
       borderRadius: 999,
+      minWidth: 86,
+      justifyContent: 'center',
     },
     signOutText: { color: '#F87171', fontSize: 12, fontWeight: '800' },
     sectionLabel: {
