@@ -8,9 +8,9 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  NativeModules,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as ExpoClipboard from 'expo-clipboard';
 import {
   KeyRound,
   ShieldCheck,
@@ -34,6 +34,29 @@ import {
 } from '../../services/passkeyWallet';
 import { getVerifiedNinProfile } from '../../services/kycStorage';
 import { useAuth } from '../../services/authContext';
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    const rn = await import('react-native');
+    const legacyClipboard = (rn as unknown as {
+      Clipboard?: { setString?: (v: string) => void };
+    }).Clipboard;
+    if (legacyClipboard && typeof legacyClipboard.setString === 'function') {
+      legacyClipboard.setString(text);
+      return true;
+    }
+    const nativeClipboard = (NativeModules as {
+      Clipboard?: { setString?: (v: string) => void };
+    }).Clipboard;
+    if (nativeClipboard && typeof nativeClipboard.setString === 'function') {
+      nativeClipboard.setString(text);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export default function AccountSecurityScreen() {
   const router = useRouter();
@@ -128,10 +151,10 @@ export default function AccountSecurityScreen() {
 
   const copyAddress = useCallback(async (label: string, address?: string) => {
     if (!address) return;
-    try {
-      await ExpoClipboard.setStringAsync(address);
+    const copied = await copyTextToClipboard(address);
+    if (copied) {
       Alert.alert('Copied', `${label} address copied to clipboard.`);
-    } catch {
+    } else {
       Alert.alert('Copy Failed', 'Could not copy address to clipboard.');
     }
   }, []);
