@@ -1,4 +1,5 @@
-import React, { useState, useCallback, useMemo } from 'react';
+// File: app/transactions.tsx
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -21,23 +22,28 @@ import { useAuth } from '../services/authContext';
 
 type TxFilterKey = 'ALL' | 'BUY' | 'SELL' | 'SWAP' | 'SEND';
 
-const FILTERS: { key: TxFilterKey; label: string }[] = [
+const FILTERS: readonly { key: TxFilterKey; label: string }[] = [
   { key: 'ALL', label: 'All' },
   { key: 'BUY', label: 'Buy' },
   { key: 'SELL', label: 'Sell' },
   { key: 'SWAP', label: 'Swap' },
   { key: 'SEND', label: 'Send' },
-];
+] as const;
+
+function isPendingStatus(status?: string): boolean {
+  const s = String(status || '').toLowerCase();
+  return s === 'pending' || s === 'pending_payment' || s === 'processing';
+}
 
 function formatTxTitle(tx: ZCryptTransaction): string {
   if (tx.type === 'BUY_CRYPTO') return `Buy ${tx.coin} with NGN`;
-  if (tx.type === 'SELL_CRYPTO') return `Sell ${tx.coin} -> NGN`;
+  if (tx.type === 'SELL_CRYPTO') return `Sell ${tx.coin} → NGN`;
   return `${tx.type} • ${tx.coin}`;
 }
 
 function formatTxStatus(status?: string): string {
   if (!status) return 'Completed';
-  if (status === 'pending_payment') return 'Pending Settlement';
+  if (status === 'pending_payment' || status === 'pending') return 'Pending Settlement';
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
@@ -51,6 +57,31 @@ function formatDate(timestamp?: number | string | null): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function getTxTimestampMs(tx: ZCryptTransaction): number {
+  const record = tx as Record<string, unknown>;
+  const raw = record.updatedAt ?? record.createdAt ?? record.created_at ?? record.timestamp;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function dedupeAndSortTransactions(list: ZCryptTransaction[]): ZCryptTransaction[] {
+  const byId = new Map<string, ZCryptTransaction>();
+  list.forEach((tx, index) => {
+    const key = tx.id ? String(tx.id) : `tx_${index}`;
+    const existing = byId.get(key);
+    if (!existing || getTxTimestampMs(tx) >= getTxTimestampMs(existing)) {
+      byId.set(key, tx);
+    }
+  });
+  return Array.from(byId.values()).sort(
+    (a, b) => getTxTimestampMs(b) - getTxTimestampMs(a)
+  );
 }
 
 function getTxExtraMeta(tx: ZCryptTransaction): {
@@ -108,24 +139,37 @@ export default function TransactionsHistoryScreen() {
   const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  const loadSeqRef = useRef(0);
+
   const formattedTag = user?.zcryptTag ? `@${user.zcryptTag.replace(/^@/, '')}` : '';
 
-  const loadOrders = useCallback(async () => {
+  const loadOrders = useCallback(async (isMountedRef?: { current: boolean }) => {
+    const seq = ++loadSeqRef.current;
     setRefreshing(true);
     try {
       const wallet = await getStoredPasskeyWallet().catch(() => null);
       const txList = await fetchTransactions(wallet?.addresses?.evm || null).catch(
         () => []
       );
-      setTransactions(Array.isArray(txList) ? txList : []);
+      if (loadSeqRef.current !== seq) return;
+      if (isMountedRef && !isMountedRef.current) return;
+      setTransactions(
+        Array.isArray(txList) ? dedupeAndSortTransactions(txList) : []
+      );
     } finally {
-      setRefreshing(false);
+      if (loadSeqRef.current === seq && (!isMountedRef || isMountedRef.current)) {
+        setRefreshing(false);
+      }
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadOrders();
+      const mountedRef = { current: true };
+      loadOrders(mountedRef).catch(() => {});
+      return () => {
+        mountedRef.current = false;
+      };
     }, [loadOrders])
   );
 
@@ -134,10 +178,18 @@ export default function TransactionsHistoryScreen() {
     [transactions, activeFilter]
   );
 
-  const selectedTxMeta = selectedTx ? getTxExtraMeta(selectedTx) : null;
+  const selectedTxMeta = useMemo(
+    () => (selectedTx ? getTxExtraMeta(selectedTx) : null),
+    [selectedTx]
+  );
+
+  const emptyMessage =
+    activeFilter === 'ALL'
+      ? 'No orders recorded yet. Your buys, sells, swaps, and sends will appear here.'
+      : `No ${activeFilter.toLowerCase()} orders recorded yet.`;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
@@ -147,7 +199,9 @@ export default function TransactionsHistoryScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={loadOrders}
+            onRefresh={() => {
+              loadOrders().catch(() => {});
+            }}
             tintColor={theme.neonGreen}
           />
         }
@@ -187,21 +241,19 @@ export default function TransactionsHistoryScreen() {
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeader}>
             <History size={14} color={theme.neonCyan} />
-            <Text style={styles.sectionTitle}>ON-RAMP, OFF-RAMP & ON-CHAIN ORDERS</Text>
+            <Text style={styles.sectionTitle}>ON-RAMP, OFF-RAMP &amp; ON-CHAIN ORDERS</Text>
           </View>
 
           {filteredTransactions.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyText}>
-                No orders recorded yet. Your buys, sells, swaps, and sends will appear here.
-              </Text>
+              <Text style={styles.emptyText}>{emptyMessage}</Text>
             </View>
           ) : (
-            filteredTransactions.map((tx) => {
-              const isPending = tx.status === 'pending_payment';
+            filteredTransactions.map((tx, idx) => {
+              const pending = isPendingStatus(tx.status);
               return (
                 <TouchableOpacity
-                  key={tx.id}
+                  key={tx.id || `tx_${idx}`}
                   style={styles.txCard}
                   activeOpacity={0.78}
                   onPress={() => setSelectedTx(tx)}
@@ -211,7 +263,7 @@ export default function TransactionsHistoryScreen() {
                     <View>
                       <Text style={styles.txTitle}>{formatTxTitle(tx)}</Text>
                       <View style={styles.statusRow}>
-                        {isPending ? (
+                        {pending ? (
                           <Clock size={12} color={theme.neonCyan} />
                         ) : (
                           <CheckCircle2 size={12} color={theme.neonGreen} />
@@ -219,7 +271,7 @@ export default function TransactionsHistoryScreen() {
                         <Text
                           style={[
                             styles.statusText,
-                            { color: isPending ? theme.neonCyan : theme.neonGreen },
+                            { color: pending ? theme.neonCyan : theme.neonGreen },
                           ]}
                         >
                           {formatTxStatus(tx.status)}
@@ -354,7 +406,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 40 },
+    scroll: { padding: 16, paddingBottom: 28 },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
