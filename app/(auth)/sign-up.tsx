@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -52,6 +52,14 @@ export default function SignUpScreen() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -78,8 +86,9 @@ export default function SignUpScreen() {
     const cleanMiddle = middleName.trim();
     const cleanFirst = firstName.trim();
     const cleanTag = zcryptTag.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const cleanEmail = email.trim().toLowerCase();
 
-    if (cleanLast.length < 2 || cleanFirst.length < 2 || cleanTag.length < 3 || !email.trim()) {
+    if (cleanLast.length < 2 || cleanFirst.length < 2 || cleanTag.length < 3 || !cleanEmail) {
       Alert.alert(
         'Incomplete Details',
         'Enter your last name, first name, a @tag (min 3 characters), and a valid email.'
@@ -110,11 +119,15 @@ export default function SignUpScreen() {
         middleName: cleanMiddle,
         firstName: cleanFirst,
         zcryptTag: cleanTag,
-        email,
+        email: cleanEmail,
         password,
       });
 
+      if (!isMountedRef.current) return;
+
       if (res.requiresOtp) {
+        setEmail(cleanEmail);
+        setOtp('');
         setStep('otp');
         setResendCooldown(30);
         return;
@@ -123,46 +136,60 @@ export default function SignUpScreen() {
       await persistOptionalBiometrics(res.refreshToken);
       await signIn(res.token, res.user);
     } catch (err: any) {
-      Alert.alert('Sign Up Failed', err?.message || 'Unable to create account.');
+      if (isMountedRef.current) {
+        Alert.alert('Sign Up Failed', err?.message || 'Unable to create account.');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
     }
   };
 
   const handleVerifyOtp = async () => {
-    if (otp.trim().length < 6) {
+    const cleanOtp = otp.replace(/\D/g, '');
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (cleanOtp.length < 6) {
       Alert.alert('Invalid Code', 'Enter the 6-digit verification code sent to your email.');
       return;
     }
 
     try {
       setLoading(true);
-      const res = await verifyEmailOtp(email, otp);
+      const res = await verifyEmailOtp(cleanEmail, cleanOtp);
+      if (!isMountedRef.current) return;
       await persistOptionalBiometrics(res.refreshToken);
       await signIn(res.token, res.user);
     } catch (err: any) {
-      Alert.alert('Verification Failed', err?.message || 'Invalid or expired code.');
+      if (isMountedRef.current) {
+        Alert.alert('Verification Failed', err?.message || 'Invalid or expired code.');
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
     }
   };
 
   const handleResendOtp = async () => {
     if (resending || resendCooldown > 0) return;
+    const cleanEmail = email.trim().toLowerCase();
     try {
       setResending(true);
-      const res = await resendEmailOtp(email);
+      const res = await resendEmailOtp(cleanEmail);
+      if (!isMountedRef.current) return;
       setResendCooldown(30);
       Alert.alert(
         'Code Sent',
-        res?.message || `A fresh 6-digit verification code was sent to ${email.trim()}.`
+        res?.message || `A fresh 6-digit verification code was sent to ${cleanEmail}.`
       );
     } catch (err: any) {
-      Alert.alert('Resend Failed', err?.message || 'Could not resend verification code.');
+      if (isMountedRef.current) {
+        Alert.alert('Resend Failed', err?.message || 'Could not resend verification code.');
+      }
     } finally {
-      setResending(false);
+      if (isMountedRef.current) setResending(false);
     }
   };
+
+  const isBusy = loading || resending;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -186,7 +213,7 @@ export default function SignUpScreen() {
           <Text style={styles.subtitle}>
             {step === 'form'
               ? 'Reserve your @tag.zc handle and link your profile with your non-custodial wallet.'
-              : `Enter the 6-digit verification code sent to ${email.trim()}.`}
+              : `Enter the 6-digit verification code sent to ${email.trim().toLowerCase()}.`}
           </Text>
 
           <View style={styles.card}>
@@ -307,7 +334,7 @@ export default function SignUpScreen() {
                 </View>
 
                 <Pressable
-                  disabled={loading}
+                  disabled={isBusy}
                   onPress={handleRegister}
                   style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
                 >
@@ -323,7 +350,7 @@ export default function SignUpScreen() {
                 <Text style={styles.label}>6-DIGIT EMAIL CODE</Text>
                 <TextInput
                   value={otp}
-                  onChangeText={setOtp}
+                  onChangeText={(text) => setOtp(text.replace(/\D/g, '').slice(0, 6))}
                   placeholder="123456"
                   placeholderTextColor={theme.textSecondary}
                   keyboardType="number-pad"
@@ -332,7 +359,7 @@ export default function SignUpScreen() {
                 />
 
                 <Pressable
-                  disabled={loading}
+                  disabled={isBusy}
                   onPress={handleVerifyOtp}
                   style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
                 >
@@ -344,7 +371,7 @@ export default function SignUpScreen() {
                 </Pressable>
 
                 <Pressable
-                  disabled={resending || resendCooldown > 0}
+                  disabled={isBusy || resendCooldown > 0}
                   onPress={handleResendOtp}
                   style={styles.resendBtn}
                 >
@@ -362,7 +389,14 @@ export default function SignUpScreen() {
                   </Text>
                 </Pressable>
 
-                <Pressable onPress={() => setStep('form')} style={styles.backBtn}>
+                <Pressable
+                  disabled={isBusy}
+                  onPress={() => {
+                    setOtp('');
+                    setStep('form');
+                  }}
+                  style={styles.backBtn}
+                >
                   <Text style={styles.link}>← Edit registration details</Text>
                 </Pressable>
               </>
@@ -372,7 +406,7 @@ export default function SignUpScreen() {
           <View style={styles.footerRow}>
             <Text style={styles.footerText}>Already have an account? </Text>
             <Link href="/(auth)/sign-in" asChild>
-              <Pressable>
+              <Pressable disabled={isBusy}>
                 <Text style={styles.link}>Sign In</Text>
               </Pressable>
             </Link>
