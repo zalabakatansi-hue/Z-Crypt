@@ -1,3 +1,4 @@
+// File: services/quidaxApi.ts
 import * as SecureStore from 'expo-secure-store';
 import {
   calculateBuyQuote,
@@ -34,6 +35,34 @@ export interface DepositAddressResponse {
   memo?: string | null;
 }
 
+export interface NigerianBank {
+  code: string;
+  name: string;
+  slug?: string;
+}
+
+export interface ResolvedBankAccount {
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+}
+
+export type RampWebhookStatus =
+  | 'AWAITING_DEPOSIT'
+  | 'PROCESSING'
+  | 'SETTLED'
+  | 'FAILED';
+
+export interface RampStatusResponse {
+  reference: string;
+  status: RampWebhookStatus;
+  rawStatus?: string;
+  updatedAt?: string;
+  message?: string;
+}
+
+const memoryTokenStore = new Map<string, string>();
+
 function createIdempotencyKey(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}_${Date.now()}_${rand}`;
@@ -41,13 +70,22 @@ function createIdempotencyKey(prefix: string): string {
 
 async function getAuthToken(): Promise<string | null> {
   try {
-    if (typeof SecureStore.getItemAsync !== 'function') return null;
-    const token = await SecureStore.getItemAsync(SESSION_KEY);
-    if (token) return token;
-    return await SecureStore.getItemAsync(LEGACY_SESSION_KEY);
+    if (typeof SecureStore.getItemAsync === 'function') {
+      const token = await SecureStore.getItemAsync(SESSION_KEY);
+      if (token) {
+        memoryTokenStore.set(SESSION_KEY, token);
+        return token;
+      }
+      const legacy = await SecureStore.getItemAsync(LEGACY_SESSION_KEY);
+      if (legacy) {
+        memoryTokenStore.set(SESSION_KEY, legacy);
+        return legacy;
+      }
+    }
   } catch {
-    return null;
+    // Fall through to in-memory fallback
   }
+  return memoryTokenStore.get(SESSION_KEY) ?? null;
 }
 
 async function fetchWithTimeout(
@@ -79,27 +117,45 @@ async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
       ...options,
       headers,
     });
-  } catch (err: any) {
-    if (err?.name === 'AbortError') {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
       throw new Error('Request timed out. Check your connection and try again.');
     }
     throw err;
   }
 
   const text = await response.text();
-  let payload: any = {};
+  let payload: Record<string, unknown> = {};
   if (text) {
     try {
-      payload = JSON.parse(text);
+      payload = JSON.parse(text) as Record<string, unknown>;
     } catch {
       throw new Error(`Invalid JSON from Z-Crypt API (HTTP ${response.status})`);
     }
   }
 
   if (!response.ok) {
-    throw new Error(payload?.message || payload?.error || 'Z-Crypt API request failed');
+    const errMsg =
+      (typeof payload?.message === 'string' && payload.message) ||
+      (typeof payload?.error === 'string' && payload.error) ||
+      'Z-Crypt API request failed';
+    throw new Error(errMsg);
   }
   return payload as T;
+}
+
+function normalizeRampStatus(raw: unknown): RampWebhookStatus {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'SETTLED' || s === 'COMPLETED' || s === 'SUCCESS' || s === 'DONE' || s === 'PAID') {
+    return 'SETTLED';
+  }
+  if (s === 'FAILED' || s === 'CANCELLED' || s === 'CANCELED' || s === 'EXPIRED' || s === 'REJECTED') {
+    return 'FAILED';
+  }
+  if (s === 'PROCESSING' || s === 'CONFIRMING' || s === 'IN_PROGRESS' || s === 'SUBMITTED') {
+    return 'PROCESSING';
+  }
+  return 'AWAITING_DEPOSIT';
 }
 
 const COINGECKO_IDS: Record<string, string> = {
@@ -131,7 +187,7 @@ async function fetchLiveUsdPrices(): Promise<{
       { headers: { Accept: 'application/json' } }
     );
     if (!res.ok) throw new Error('CoinGecko spot fetch failed');
-    const data = await res.json();
+    const data = (await res.json()) as Record<string, { usd?: number }>;
 
     const liveMap: Record<string, number> = {};
     for (const [symbol, cgId] of Object.entries(COINGECKO_IDS)) {
@@ -247,6 +303,77 @@ export const quidaxApi = {
   },
 
   /**
+   * 4b. Fetch Nigerian bank list from Quidax via backend
+   */
+  async getBanks(): Promise<NigerianBank[]> {
+    const res = await apiRequest<{ banks?: NigerianBank[]; data?: NigerianBank[] }>(
+      '/banks'
+    );
+    const list = Array.isArray(res?.banks)
+      ? res.banks
+      : Array.isArray(res?.data)
+        ? res.data
+        : [];
+    return list
+      .filter((b) => Boolean(b?.code && b?.name))
+      .map((b) => ({
+        code: String(b.code),
+        name: String(b.name),
+        slug: b.slug ? String(b.slug) : undefined,
+      }));
+  },
+
+  /**
+   * 4c. Resolve & verify Nigerian bank payout account name before off-ramp
+   */
+  async resolveBankAccount(params: {
+    bankCode: string;
+    accountNumber: string;
+  }): Promise<ResolvedBankAccount> {
+    const cleanAcct = params.accountNumber.replace(/\D/g, '').slice(0, 10);
+    if (cleanAcct.length !== 10) {
+      throw new Error('Enter a valid 10-digit NUBAN account number.');
+    }
+    const res = await apiRequest<{
+      accountName?: string;
+      account_name?: string;
+      bankCode?: string;
+      accountNumber?: string;
+    }>(
+      `/banks/resolve?bankCode=${encodeURIComponent(params.bankCode)}&accountNumber=${encodeURIComponent(cleanAcct)}`
+    );
+    const resolvedName = res?.accountName || res?.account_name;
+    if (!resolvedName) {
+      throw new Error('Could not verify account name. Double-check bank and account number.');
+    }
+    return {
+      bankCode: res.bankCode || params.bankCode,
+      accountNumber: res.accountNumber || cleanAcct,
+      accountName: String(resolvedName),
+    };
+  },
+
+  /**
+   * 4d. Poll backend webhook-driven ramp status (Awaiting Deposit -> Processing -> Settled / Failed)
+   */
+  async getRampStatus(reference: string): Promise<RampStatusResponse> {
+    const res = await apiRequest<{
+      reference?: string;
+      status?: string;
+      updatedAt?: string;
+      message?: string;
+    }>(`/ramps/${encodeURIComponent(reference)}/status`);
+
+    return {
+      reference: res?.reference || reference,
+      status: normalizeRampStatus(res?.status),
+      rawStatus: typeof res?.status === 'string' ? res.status : undefined,
+      updatedAt: typeof res?.updatedAt === 'string' ? res.updatedAt : undefined,
+      message: typeof res?.message === 'string' ? res.message : undefined,
+    };
+  },
+
+  /**
    * 5. Create 15-second Instant Swap quotation via backend (with live CoinGecko spot fallback)
    */
   async createSwapQuote(params: {
@@ -322,16 +449,18 @@ export const quidaxApi = {
     asset: SupportedAsset,
     assetUsdPrice: number
   ): QuoteBreakdown {
-    const quidaxNetworkFees: Record<SupportedAsset, number> = {
+    const quidaxNetworkFees: Record<string, number> = {
       USDC: 1,
       USDT: 1,
       BTC: 0.0001,
       SOL: 0.002,
       BNB: 0.0035,
+      ETH: 0.001,
+      TON: 0.05,
     };
     return calculateSendQuote(
       sendAmount,
-      quidaxNetworkFees[asset],
+      quidaxNetworkFees[asset] ?? 1,
       assetUsdPrice,
       asset
     );
