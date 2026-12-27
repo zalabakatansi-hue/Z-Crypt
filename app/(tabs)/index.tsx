@@ -45,6 +45,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
+import { ZCryptBackdrop } from '../../components/ZCryptBackdrop';
 import * as PasskeyWallet from '../../services/passkeyWallet';
 import * as KycStorage from '../../services/kycStorage';
 import * as TransactionsApi from '../../services/transactionsApi';
@@ -360,7 +361,7 @@ function SwipeableNotificationRow({
           >
             {item.title}
           </Text>
-          <Text style={styles.sidebarNotifTime}>
+          <Text style={[styles.sidebarNotifTime, styles.tabularNums]}>
             {formatShortAlertTime(item.createdAt)}
           </Text>
         </View>
@@ -910,8 +911,10 @@ export default function WalletHomeScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
@@ -935,7 +938,7 @@ export default function WalletHomeScreen() {
             <Menu size={20} color={theme.textPrimary} />
             {totalUnreadNotifications > 0 && (
               <View style={styles.topUnreadBadge}>
-                <Text style={styles.topUnreadBadgeText}>
+                <Text style={[styles.topUnreadBadgeText, styles.tabularNums]}>
                   {totalUnreadNotifications > 99 ? '99+' : totalUnreadNotifications}
                 </Text>
               </View>
@@ -982,7 +985,7 @@ export default function WalletHomeScreen() {
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.usdAmount}>
+          <Text style={[styles.usdAmount, styles.tabularNums]}>
             ${totalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Text>
 
@@ -1063,7 +1066,9 @@ export default function WalletHomeScreen() {
                         <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
                       </View>
                     </View>
-                    <Text style={styles.activityAmount}>{formatTxAmount(tx)}</Text>
+                    <Text style={[styles.activityAmount, styles.tabularNums]}>
+                      {formatTxAmount(tx)}
+                    </Text>
                   </TouchableOpacity>
                 </SwipeableCleanRow>
               );
@@ -1096,7 +1101,7 @@ export default function WalletHomeScreen() {
                 </View>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
-                <Text style={styles.assetUsd}>
+                <Text style={[styles.assetUsd, styles.tabularNums]}>
                   {usdValue !== null
                     ? `$${usdValue.toLocaleString('en-US', {
                         minimumFractionDigits: 2,
@@ -1104,7 +1109,7 @@ export default function WalletHomeScreen() {
                       })}`
                     : '—'}
                 </Text>
-                <Text style={styles.assetBal}>
+                <Text style={[styles.assetBal, styles.tabularNums]}>
                   {item.balance} {item.symbol}
                 </Text>
               </View>
@@ -1159,7 +1164,7 @@ export default function WalletHomeScreen() {
                   {selectedTx.cryptoAmount != null && (
                     <View style={styles.txDetailRow}>
                       <Text style={styles.txDetailLabel}>Crypto Amount</Text>
-                      <Text style={styles.txDetailValue}>
+                      <Text style={[styles.txDetailValue, styles.tabularNums]}>
                         {selectedTx.cryptoAmount} {selectedTx.coin}
                       </Text>
                     </View>
@@ -1168,7 +1173,7 @@ export default function WalletHomeScreen() {
                   {selectedTx.amountNgn != null && (
                     <View style={styles.txDetailRow}>
                       <Text style={styles.txDetailLabel}>NGN Value</Text>
-                      <Text style={styles.txDetailValue}>
+                      <Text style={[styles.txDetailValue, styles.tabularNums]}>
                         ₦{Number(selectedTx.amountNgn).toLocaleString('en-NG')}
                       </Text>
                     </View>
@@ -1181,7 +1186,9 @@ export default function WalletHomeScreen() {
 
                   <View style={styles.txDetailRow}>
                     <Text style={styles.txDetailLabel}>Created At</Text>
-                    <Text style={styles.txDetailValue}>{selectedTxMeta.createdAt}</Text>
+                    <Text style={[styles.txDetailValue, styles.tabularNums]}>
+                      {selectedTxMeta.createdAt}
+                    </Text>
                   </View>
 
                   <View style={styles.txDetailRow}>
@@ -1300,7 +1307,9 @@ export default function WalletHomeScreen() {
               >
                 <View style={styles.rowGap}>
                   <Layers size={18} color={theme.neonCyan} />
-                  <Text style={styles.drawerItemText}>Assets ({fundedAssets.length})</Text>
+                  <Text style={[styles.drawerItemText, styles.tabularNums]}>
+                    Assets ({fundedAssets.length})
+                  </Text>
                 </View>
                 <ChevronRight size={16} color={theme.textSecondary} />
               </TouchableOpacity>
@@ -1389,7 +1398,7 @@ export default function WalletHomeScreen() {
               >
                 <View style={styles.rowGap}>
                   <Bell size={18} color={theme.neonGreen} />
-                  <Text style={styles.drawerItemText}>
+                  <Text style={[styles.drawerItemText, styles.tabularNums]}>
                     {unreadSystemAlertCount > 0
                       ? `System Notifications (${unreadSystemAlertCount})`
                       : 'System Notifications'}
@@ -1500,7 +1509,7 @@ export default function WalletHomeScreen() {
                       </View>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.assetUsd}>
+                      <Text style={[styles.assetUsd, styles.tabularNums]}>
                         {usdValue !== null
                           ? `$${usdValue.toLocaleString('en-US', {
                               minimumFractionDigits: 2,
@@ -1508,7 +1517,7 @@ export default function WalletHomeScreen() {
                             })}`
                           : '—'}
                       </Text>
-                      <Text style={styles.assetBal}>
+                      <Text style={[styles.assetBal, styles.tabularNums]}>
                         {item.balance} {item.symbol}
                       </Text>
                     </View>
@@ -1551,7 +1560,7 @@ export default function WalletHomeScreen() {
 
                 <Text style={styles.modalNet}>{selectedAsset.network}</Text>
                 <TouchableOpacity onPress={() => handleInspectAssetFeeRule(selectedAsset.symbol)}>
-                  <Text style={styles.modalPrice}>
+                  <Text style={[styles.modalPrice, styles.tabularNums]}>
                     Price:{' '}
                     {selectedAsset.usdPrice !== null
                       ? `$${selectedAsset.usdPrice.toLocaleString('en-US', {
@@ -1566,7 +1575,7 @@ export default function WalletHomeScreen() {
                     • Fees
                   </Text>
                 </TouchableOpacity>
-                <Text style={styles.modalBal}>
+                <Text style={[styles.modalBal, styles.tabularNums]}>
                   Balance: {selectedAsset.balance} {selectedAsset.symbol}
                 </Text>
 
@@ -1654,7 +1663,9 @@ export default function WalletHomeScreen() {
                           <Text style={styles.activityTitle}>{formatTxLabel(tx)}</Text>
                           <Text style={styles.activitySub}>{formatTxStatus(tx.status)}</Text>
                         </View>
-                        <Text style={styles.activityAmount}>{formatTxAmount(tx)}</Text>
+                        <Text style={[styles.activityAmount, styles.tabularNums]}>
+                          {formatTxAmount(tx)}
+                        </Text>
                       </TouchableOpacity>
                     ))
                   )}
@@ -1680,15 +1691,16 @@ export default function WalletHomeScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const bannerBg = isDark ? '#07291E' : '#DCFCE7';
-  const sellBg = isDark ? '#071F29' : '#E0F2FE';
-  const kycBg = isDark ? '#071F29' : '#E0F7FA';
-  const backdropBg = isDark ? 'rgba(0,0,0,0.65)' : 'rgba(9,17,27,0.45)';
-  const modalBackdropBg = isDark ? 'rgba(0,0,0,0.7)' : 'rgba(9,17,27,0.5)';
+  const bannerBg = isDark ? 'rgba(7, 41, 30, 0.88)' : 'rgba(220, 252, 231, 0.92)';
+  const sellBg = isDark ? 'rgba(7, 31, 41, 0.86)' : 'rgba(224, 242, 254, 0.92)';
+  const kycBg = isDark ? 'rgba(7, 31, 41, 0.86)' : 'rgba(224, 247, 250, 0.92)';
+  const backdropBg = isDark ? 'rgba(5, 8, 12, 0.72)' : 'rgba(9, 17, 27, 0.45)';
+  const modalBackdropBg = isDark ? 'rgba(5, 8, 12, 0.76)' : 'rgba(9, 17, 27, 0.5)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 16 },
+    scroll: { padding: 16, paddingBottom: 104 },
     topBar: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -1700,9 +1712,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     brandTitle: { color: t.textPrimary, fontSize: 19, fontWeight: '900', letterSpacing: 1 },
     menuBtn: {
       position: 'relative',
-      backgroundColor: t.card,
+      backgroundColor: t.bgCard,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
       padding: 8,
       borderRadius: 10,
     },
@@ -1744,11 +1756,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     alertTitle: { color: t.neonGreen, fontSize: 12, fontWeight: '900' },
     alertMessage: { color: t.textPrimary, fontSize: 11, marginTop: 1 },
     balanceCard: {
-      backgroundColor: t.card,
+      backgroundColor: t.bgCard,
       borderRadius: 22,
       padding: 20,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
       marginBottom: 14,
     },
     balanceLabel: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
@@ -1762,7 +1774,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       gap: 6,
       backgroundColor: t.neonGreen,
       paddingVertical: 13,
-      borderRadius: 14,
+      borderRadius: 999,
     },
     actionBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
     sellBtn: {
@@ -1775,7 +1787,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderWidth: 1,
       borderColor: t.neonCyan,
       paddingVertical: 13,
-      borderRadius: 14,
+      borderRadius: 999,
     },
     sellBtnText: { color: t.neonCyan, fontSize: 13, fontWeight: '900' },
     actionRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
@@ -1785,7 +1797,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 5,
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderWidth: 1,
       borderColor: t.border,
       paddingVertical: 11,
@@ -1819,7 +1831,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      backgroundColor: t.card,
+      backgroundColor: t.bgCard,
       borderRadius: 12,
       paddingVertical: 8,
       paddingHorizontal: 11,
@@ -1845,7 +1857,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     txStatusValue: { color: t.neonCyan, fontSize: 12, fontWeight: '900' },
     txDetailList: {
       marginTop: 12,
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -1873,7 +1885,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      backgroundColor: t.card,
+      backgroundColor: t.bgCard,
       borderRadius: 16,
       padding: 14,
       borderWidth: 1,
@@ -1893,10 +1905,10 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     drawerPanel: {
       width: '80%',
       maxWidth: 320,
-      backgroundColor: t.card,
+      backgroundColor: t.bg,
       height: '100%',
       borderRightWidth: 1,
-      borderRightColor: t.border,
+      borderRightColor: t.borderStrong,
     },
     drawerScroll: {
       paddingTop: 54,
@@ -1934,7 +1946,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     themePills: {
       flexDirection: 'row',
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderRadius: 999,
       borderWidth: 1,
       borderColor: t.border,
@@ -1970,7 +1982,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingVertical: 4,
     },
     sidebarNotifCard: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderRadius: 12,
       padding: 10,
       borderWidth: 1,
@@ -2035,12 +2047,12 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       width: '100%',
     },
     modalCard: {
-      backgroundColor: t.card,
+      backgroundColor: t.bgCardElevated,
       borderTopLeftRadius: 24,
       borderTopRightRadius: 24,
       padding: 20,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
     },
     modalTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '900' },
     modalNet: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 8 },
@@ -2074,7 +2086,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCard,
       borderRadius: 11,
       paddingVertical: 8,
       paddingHorizontal: 11,
@@ -2086,7 +2098,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       marginTop: 6,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCard,
       borderWidth: 1,
       borderColor: t.border,
       paddingVertical: 11,
