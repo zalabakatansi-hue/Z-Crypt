@@ -12,6 +12,7 @@ import {
   Alert,
   ActivityIndicator,
   NativeModules,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -49,6 +50,14 @@ const BUY_COINS: readonly BuyCoinOption[] = [
   { symbol: 'TON', name: 'Toncoin', network: 'TON Mainnet' },
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain' },
 ] as const;
+
+const QUICK_NGN_AMOUNTS: readonly number[] = [25000, 50000, 150000, 500000] as const;
+
+const MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  default: 'monospace',
+});
 
 interface QuidaxRampInstructions {
   reference: string;
@@ -407,7 +416,7 @@ export default function BuyCryptoScreen() {
           >
             <ArrowLeft size={20} color={theme.textPrimary} />
           </TouchableOpacity>
-          <View>
+          <View style={styles.headerTextWrap}>
             <Text style={styles.headerTitle}>Buy Crypto</Text>
             <Text style={styles.subTitle}>
               {user?.zcryptTag
@@ -415,10 +424,18 @@ export default function BuyCryptoScreen() {
                 : 'NGN bank transfer via Quidax'}
             </Text>
           </View>
+          <View style={styles.livePill}>
+            <View style={styles.liveDot} />
+            <Text style={styles.livePillText}>LIVE</Text>
+          </View>
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>SELECT ASSET</Text>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.label}>SELECT ASSET</Text>
+            <Text style={styles.networkHint}>{activeCoin.network}</Text>
+          </View>
+
           <View style={styles.chipRow}>
             {BUY_COINS.map((coin) => {
               const active = coin.symbol === activeCoin.symbol;
@@ -427,6 +444,7 @@ export default function BuyCryptoScreen() {
                   key={coin.symbol}
                   style={[styles.chip, active && styles.chipActive]}
                   onPress={() => setSelectedSymbol(coin.symbol)}
+                  activeOpacity={0.82}
                 >
                   <CoinIcon symbol={coin.symbol} size={20} />
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -437,15 +455,42 @@ export default function BuyCryptoScreen() {
             })}
           </View>
 
-          <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT IN NGN (₦)</Text>
-          <TextInput
-            style={styles.input}
-            value={ngnInput}
-            onChangeText={setNgnInput}
-            keyboardType="decimal-pad"
-            placeholder="50000"
-            placeholderTextColor={theme.textSecondary}
-          />
+          <View style={styles.amountHeaderRow}>
+            <Text style={styles.label}>AMOUNT IN NGN (₦)</Text>
+            <Text style={styles.fxCaption}>
+              {ngnRate > 0 ? `1 USD ≈ ₦${Math.round(ngnRate).toLocaleString('en-NG')}` : 'Syncing FX…'}
+            </Text>
+          </View>
+
+          <View style={styles.inputShell}>
+            <Text style={styles.currencyPrefix}>₦</Text>
+            <TextInput
+              style={styles.input}
+              value={ngnInput}
+              onChangeText={setNgnInput}
+              keyboardType="decimal-pad"
+              placeholder="50000"
+              placeholderTextColor={theme.textMuted}
+            />
+          </View>
+
+          <View style={styles.quickRow}>
+            {QUICK_NGN_AMOUNTS.map((preset) => {
+              const isSelected = Math.round(numericNgn) === preset;
+              return (
+                <TouchableOpacity
+                  key={preset}
+                  style={[styles.quickChip, isSelected && styles.quickChipActive]}
+                  onPress={() => setNgnInput(String(preset))}
+                  activeOpacity={0.82}
+                >
+                  <Text style={[styles.quickChipText, isSelected && styles.quickChipTextActive]}>
+                    ₦{(preset / 1000).toFixed(0)}k
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <View style={styles.estimateBox}>
             <View style={styles.estimateRow}>
@@ -456,17 +501,24 @@ export default function BuyCryptoScreen() {
                   : '—'}
               </Text>
             </View>
-            <View style={[styles.estimateRow, { marginTop: 6 }]}>
-              <Text style={styles.feeItemText}>Platform Fee</Text>
-              <Text style={styles.feeItemText}>{formattedFeeUsd}</Text>
+            <View style={styles.estimateRow}>
+              <Text style={styles.feeLabelMuted}>Est. USD Value</Text>
+              <Text style={styles.feeValueMuted}>
+                {estimatedUsd > 0 ? `$${estimatedUsd.toFixed(2)}` : '—'}
+              </Text>
+            </View>
+            <View style={styles.estimateRow}>
+              <Text style={styles.feeLabelMuted}>Platform Fee</Text>
+              <Text style={styles.feeValueMuted}>{formattedFeeUsd}</Text>
             </View>
           </View>
         </View>
 
         <TouchableOpacity
-          style={[styles.continueBtn, !hasLivePricing && { opacity: 0.7 }]}
+          style={[styles.continueBtn, !hasLivePricing && styles.btnDisabled]}
           onPress={handleOpenPaymentSheet}
           disabled={!hasLivePricing}
+          activeOpacity={0.88}
         >
           <PlusCircle size={18} color={theme.darkTextOnNeon} />
           <Text style={styles.continueBtnText}>
@@ -486,15 +538,19 @@ export default function BuyCryptoScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.rowBetween}>
-              <View>
+              <View style={styles.modalTitleWrap}>
                 <Text style={styles.modalTitle}>NGN Bank Transfer</Text>
                 <Text style={styles.modalSub}>
                   Pay ₦{Math.round(numericNgn).toLocaleString('en-NG')} for ~{formattedCryptoEstimate}{' '}
                   {activeCoin.symbol}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setPaymentModalVisible(false)}>
-                <X size={20} color={theme.textSecondary} />
+              <TouchableOpacity
+                style={styles.closeBtn}
+                onPress={() => setPaymentModalVisible(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <X size={18} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -521,6 +577,7 @@ export default function BuyCryptoScreen() {
                     style={styles.copyRow}
                     onPress={handleCopyAccountNumber}
                     disabled={!instructions.accountNumber}
+                    activeOpacity={0.75}
                   >
                     <Text style={styles.accountNumberText}>
                       {instructions.accountNumber || 'Provided in order'}
@@ -552,10 +609,11 @@ export default function BuyCryptoScreen() {
             <TouchableOpacity
               style={[
                 styles.confirmPayBtn,
-                (submittingOrder || initializingRamp || !instructions) && { opacity: 0.7 },
+                (submittingOrder || initializingRamp || !instructions) && styles.btnDisabled,
               ]}
               onPress={handleConfirmTransferSent}
               disabled={submittingOrder || initializingRamp || !instructions}
+              activeOpacity={0.88}
             >
               <Text style={styles.continueBtnText}>
                 {submittingOrder
@@ -572,70 +630,169 @@ export default function BuyCryptoScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
-  const backdropBg = isDark ? 'rgba(0,0,0,0.72)' : 'rgba(9,17,27,0.5)';
+  const emeraldTintBg = isDark ? 'rgba(16, 185, 129, 0.16)' : 'rgba(5, 150, 105, 0.12)';
+  const cyanTintBg = isDark ? 'rgba(34, 211, 238, 0.12)' : 'rgba(2, 132, 199, 0.10)';
+  const backdropBg = isDark ? 'rgba(5, 8, 12, 0.78)' : 'rgba(9, 17, 27, 0.52)';
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 28 },
-    headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+    scroll: { padding: 16, paddingBottom: 32 },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      marginBottom: 18,
+    },
+    headerTextWrap: { flex: 1 },
     backBtn: {
       backgroundColor: t.card,
       borderWidth: 1,
-      borderColor: t.border,
-      padding: 9,
-      borderRadius: 12,
+      borderColor: t.borderStrong,
+      padding: 10,
+      borderRadius: 14,
     },
-    headerTitle: { color: t.textPrimary, fontSize: 21, fontWeight: '900' },
+    headerTitle: { color: t.textPrimary, fontSize: 21, fontWeight: '800', letterSpacing: -0.3 },
     subTitle: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    livePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: emeraldTintBg,
+      borderWidth: 1,
+      borderColor: t.neonGreen,
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 999,
+      backgroundColor: t.neonGreen,
+    },
+    livePillText: {
+      color: t.neonGreen,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+    },
     card: {
       backgroundColor: t.card,
-      borderRadius: 20,
-      padding: 16,
+      borderRadius: 24,
+      padding: 18,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
       marginBottom: 16,
+    },
+    cardHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+    },
+    amountHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 18,
+      marginBottom: 8,
     },
     label: {
       color: t.textSecondary,
       fontSize: 11,
       fontWeight: '800',
       letterSpacing: 0.7,
-      marginBottom: 8,
+    },
+    networkHint: {
+      color: t.neonCyan,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    fxCaption: {
+      color: t.textMuted,
+      fontSize: 11,
+      fontWeight: '600',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
     },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      paddingHorizontal: 11,
+      paddingHorizontal: 12,
       paddingVertical: 8,
-      borderRadius: 12,
+      borderRadius: 999,
       backgroundColor: t.cardElevated,
       borderWidth: 1,
       borderColor: t.border,
     },
     chipActive: { backgroundColor: emeraldTintBg, borderColor: t.neonGreen },
-    chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
-    chipTextActive: { color: t.neonGreen },
-    input: {
+    chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
+    chipTextActive: { color: t.neonGreen, fontWeight: '800' },
+    inputShell: {
+      flexDirection: 'row',
+      alignItems: 'center',
       backgroundColor: t.cardElevated,
-      borderRadius: 14,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: t.borderStrong,
+      paddingHorizontal: 14,
+    },
+    currencyPrefix: {
+      color: t.neonGreen,
+      fontSize: 22,
+      fontWeight: '800',
+      marginRight: 8,
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
+    input: {
+      flex: 1,
+      color: t.textPrimary,
+      paddingVertical: 13,
+      fontSize: 24,
+      fontWeight: '800',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
+    quickRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginTop: 10,
+    },
+    quickChip: {
+      flex: 1,
+      paddingVertical: 7,
+      borderRadius: 12,
+      alignItems: 'center',
+      backgroundColor: t.cardElevated,
       borderWidth: 1,
       borderColor: t.border,
-      color: t.textPrimary,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      fontSize: 22,
-      fontWeight: '900',
+    },
+    quickChipActive: {
+      backgroundColor: cyanTintBg,
+      borderColor: t.neonCyan,
+    },
+    quickChipText: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '700',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
+    quickChipTextActive: {
+      color: t.neonCyan,
+      fontWeight: '800',
     },
     estimateBox: {
-      marginTop: 14,
+      marginTop: 16,
       backgroundColor: t.cardElevated,
-      borderRadius: 14,
+      borderRadius: 16,
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
+      gap: 8,
     },
     estimateRow: {
       flexDirection: 'row',
@@ -644,11 +801,29 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     estimateValue: {
       color: t.neonGreen,
-      fontSize: 14,
-      fontWeight: '900',
+      fontSize: 15,
+      fontWeight: '800',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
     },
-    feeItemText: { color: t.textPrimary, fontSize: 12, fontWeight: '700' },
+    feeItemText: { color: t.textPrimary, fontSize: 13, fontWeight: '700' },
+    feeLabelMuted: { color: t.textMuted, fontSize: 12, fontWeight: '600' },
+    feeValueMuted: {
+      color: t.textSecondary,
+      fontSize: 12,
+      fontWeight: '700',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+    modalTitleWrap: { flex: 1, paddingRight: 12 },
+    closeBtn: {
+      padding: 6,
+      borderRadius: 999,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
     continueBtn: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -656,9 +831,16 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       gap: 8,
       backgroundColor: t.neonGreen,
       paddingVertical: 15,
-      borderRadius: 16,
+      borderRadius: 999,
     },
-    continueBtnText: { color: t.darkTextOnNeon, fontSize: 14, fontWeight: '900' },
+    continueBtnText: {
+      color: t.darkTextOnNeon,
+      fontSize: 14,
+      fontWeight: '800',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
+    btnDisabled: { opacity: 0.65 },
     modalBackdrop: {
       flex: 1,
       backgroundColor: backdropBg,
@@ -666,14 +848,22 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     modalCard: {
       backgroundColor: t.card,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
       padding: 20,
+      paddingBottom: 28,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
     },
-    modalTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '900' },
-    modalSub: { color: t.neonCyan, fontSize: 12, fontWeight: '700', marginTop: 3 },
+    modalTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '800' },
+    modalSub: {
+      color: t.neonCyan,
+      fontSize: 12,
+      fontWeight: '700',
+      marginTop: 3,
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
     loadingBox: {
       alignItems: 'center',
       justifyContent: 'center',
@@ -684,10 +874,10 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     bankBox: {
       marginTop: 16,
       backgroundColor: t.cardElevated,
-      borderRadius: 16,
+      borderRadius: 18,
       padding: 14,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
     },
     bankHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
     bankBoxHeader: {
@@ -700,23 +890,36 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingVertical: 9,
+      paddingVertical: 10,
       borderBottomWidth: 1,
       borderBottomColor: t.border,
     },
     detailLabel: { color: t.textSecondary, fontSize: 12 },
-    detailValue: { color: t.textPrimary, fontSize: 13, fontWeight: '800' },
+    detailValue: { color: t.textPrimary, fontSize: 13, fontWeight: '700' },
     copyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    accountNumberText: { color: t.neonGreen, fontSize: 14, fontWeight: '900', letterSpacing: 0.6 },
-    highlightAmount: { color: t.neonGreen, fontSize: 14, fontWeight: '900' },
+    accountNumberText: {
+      color: t.neonGreen,
+      fontSize: 14,
+      fontWeight: '800',
+      letterSpacing: 0.6,
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
+    highlightAmount: {
+      color: t.neonGreen,
+      fontSize: 14,
+      fontWeight: '800',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
+    },
     confirmPayBtn: {
       marginTop: 18,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: t.neonGreen,
       paddingVertical: 15,
-      borderRadius: 16,
-      paddingHorizontal: 12,
+      borderRadius: 999,
+      paddingHorizontal: 14,
     },
   });
 }
