@@ -3,7 +3,6 @@ import React, { useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import { Wallet, TrendingUp, ArrowLeftRight, User } from 'lucide-react-native';
 import { useAppTheme } from '../_layout';
-import { FloatingPillNav } from '../../components/FloatingPillNav';
 
 export default function TabLayout() {
   const { theme } = useAppTheme();
@@ -15,13 +14,15 @@ export default function TabLayout() {
 
   return (
     <Tabs
-      tabBar={(props) => <FloatingPillNav {...props} theme={theme} />}
       screenOptions={{
         headerShown: false,
         sceneContainerStyle,
-        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: theme.neonGreen,
         tabBarInactiveTintColor: theme.textSecondary,
+        tabBarStyle: {
+          backgroundColor: theme.bgCard,
+          borderTopColor: theme.borderStrong,
+        },
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
