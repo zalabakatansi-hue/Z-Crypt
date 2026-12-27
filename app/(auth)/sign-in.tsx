@@ -1,3 +1,4 @@
+// File: app/(auth)/sign-in.tsx
 import { Link } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +8,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,8 +15,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
+import { ZCryptBackdrop } from '../../components/ZCryptBackdrop';
 import { useAuth } from '../../services/authContext';
 import {
   isBiometricSessionAvailable,
@@ -135,11 +137,14 @@ export default function SignInScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
@@ -244,6 +249,12 @@ export default function SignInScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
+  const cardBg =
+    t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
 
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: t.bg },
@@ -253,9 +264,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'flex-start',
-      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7',
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(220, 252, 231, 0.92)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(52, 245, 155, 0.3)' : t.neonGreen,
+      borderColor: isDark ? 'rgba(52, 245, 155, 0.35)' : t.neonGreen,
       borderRadius: 999,
       paddingHorizontal: 12,
       paddingVertical: 6,
@@ -266,17 +277,23 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     title: { color: t.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
     subtitle: { color: t.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
     card: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderRadius: 24,
       padding: 20,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
-    label: { color: t.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
+    label: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 1,
+      marginBottom: 6,
+    },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     link: { color: t.neonCyan, fontSize: 12, fontWeight: '700' },
     input: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
       borderRadius: 14,
@@ -289,7 +306,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     passwordInputRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
       borderRadius: 14,
@@ -308,7 +325,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     primaryBtn: {
       backgroundColor: t.neonGreen,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 15,
       alignItems: 'center',
       marginTop: 4,
@@ -316,12 +333,12 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     primaryBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '800' },
     biometricBtn: {
       marginTop: 12,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 13,
       alignItems: 'center',
       borderWidth: 1,
       borderColor: isDark ? 'rgba(52, 245, 155, 0.35)' : t.neonGreen,
-      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.08)' : '#DCFCE7',
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.10)' : 'rgba(220, 252, 231, 0.92)',
     },
     biometricText: { color: t.neonGreen, fontSize: 13, fontWeight: '700' },
     previewBtn: { marginTop: 12, alignItems: 'center', paddingVertical: 6 },
