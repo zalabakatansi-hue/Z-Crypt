@@ -9,15 +9,25 @@ import {
   StatusBar,
   RefreshControl,
   Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, History, CheckCircle2, Clock, X } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  History,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  RefreshCw,
+  X,
+} from 'lucide-react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
 import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 import { fetchTransactions, ZCryptTransaction } from '../services/transactionsApi';
+import { quidaxApi } from '../services/quidaxApi';
 import { useAuth } from '../services/authContext';
 
 type TxFilterKey = 'ALL' | 'BUY' | 'SELL' | 'SWAP' | 'SEND';
@@ -30,9 +40,41 @@ const FILTERS: readonly { key: TxFilterKey; label: string }[] = [
   { key: 'SEND', label: 'Send' },
 ] as const;
 
-function isPendingStatus(status?: string): boolean {
-  const s = String(status || '').toLowerCase();
-  return s === 'pending' || s === 'pending_payment' || s === 'processing';
+function normalizeTxStatus(status?: string):
+  | 'AWAITING_DEPOSIT'
+  | 'PROCESSING'
+  | 'SETTLED'
+  | 'FAILED' {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'settled' || s === 'completed' || s === 'success' || s === 'done' || s === 'paid') {
+    return 'SETTLED';
+  }
+  if (
+    s === 'failed' ||
+    s === 'cancelled' ||
+    s === 'canceled' ||
+    s === 'expired' ||
+    s === 'rejected'
+  ) {
+    return 'FAILED';
+  }
+  if (
+    s === 'processing' ||
+    s === 'confirming' ||
+    s === 'in_progress' ||
+    s === 'submitted'
+  ) {
+    return 'PROCESSING';
+  }
+  if (s === 'pending' || s === 'pending_payment' || s === 'awaiting_deposit') {
+    return 'AWAITING_DEPOSIT';
+  }
+  return 'SETTLED';
+}
+
+function isInFlightStatus(status?: string): boolean {
+  const norm = normalizeTxStatus(status);
+  return norm === 'AWAITING_DEPOSIT' || norm === 'PROCESSING';
 }
 
 function formatTxTitle(tx: ZCryptTransaction): string {
@@ -42,9 +84,11 @@ function formatTxTitle(tx: ZCryptTransaction): string {
 }
 
 function formatTxStatus(status?: string): string {
-  if (!status) return 'Completed';
-  if (status === 'pending_payment' || status === 'pending') return 'Pending Settlement';
-  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const norm = normalizeTxStatus(status);
+  if (norm === 'AWAITING_DEPOSIT') return 'Awaiting Deposit';
+  if (norm === 'PROCESSING') return 'Processing';
+  if (norm === 'FAILED') return 'Failed';
+  return 'Settled';
 }
 
 function formatDate(timestamp?: number | string | null): string {
@@ -138,6 +182,7 @@ export default function TransactionsHistoryScreen() {
   const [activeFilter, setActiveFilter] = useState<TxFilterKey>('ALL');
   const [selectedTx, setSelectedTx] = useState<ZCryptTransaction | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshingDetail, setRefreshingDetail] = useState(false);
 
   const loadSeqRef = useRef(0);
 
@@ -172,6 +217,26 @@ export default function TransactionsHistoryScreen() {
       };
     }, [loadOrders])
   );
+
+  const handleRefreshSelectedStatus = useCallback(async () => {
+    if (!selectedTx?.id || refreshingDetail) return;
+    setRefreshingDetail(true);
+    try {
+      const live = await quidaxApi.getRampStatus(String(selectedTx.id));
+      const updatedTx: ZCryptTransaction = {
+        ...selectedTx,
+        status: live.status,
+      };
+      setSelectedTx(updatedTx);
+      setTransactions((prev) =>
+        prev.map((item) => (item.id === selectedTx.id ? updatedTx : item))
+      );
+    } catch {
+      // Keep existing status if webhook endpoint is unavailable
+    } finally {
+      setRefreshingDetail(false);
+    }
+  }, [selectedTx, refreshingDetail]);
 
   const filteredTransactions = useMemo(
     () => transactions.filter((tx) => matchesFilter(tx, activeFilter)),
@@ -250,7 +315,15 @@ export default function TransactionsHistoryScreen() {
             </View>
           ) : (
             filteredTransactions.map((tx, idx) => {
-              const pending = isPendingStatus(tx.status);
+              const norm = normalizeTxStatus(tx.status);
+              const inFlight = isInFlightStatus(tx.status);
+              const statusColor =
+                norm === 'FAILED'
+                  ? '#F87171'
+                  : inFlight
+                    ? theme.neonCyan
+                    : theme.neonGreen;
+
               return (
                 <TouchableOpacity
                   key={tx.id || `tx_${idx}`}
@@ -263,17 +336,14 @@ export default function TransactionsHistoryScreen() {
                     <View>
                       <Text style={styles.txTitle}>{formatTxTitle(tx)}</Text>
                       <View style={styles.statusRow}>
-                        {pending ? (
+                        {norm === 'FAILED' ? (
+                          <AlertTriangle size={12} color="#F87171" />
+                        ) : inFlight ? (
                           <Clock size={12} color={theme.neonCyan} />
                         ) : (
                           <CheckCircle2 size={12} color={theme.neonGreen} />
                         )}
-                        <Text
-                          style={[
-                            styles.statusText,
-                            { color: pending ? theme.neonCyan : theme.neonGreen },
-                          ]}
-                        >
+                        <Text style={[styles.statusText, { color: statusColor }]}>
                           {formatTxStatus(tx.status)}
                         </Text>
                       </View>
@@ -320,8 +390,24 @@ export default function TransactionsHistoryScreen() {
                 </View>
 
                 <View style={styles.txStatusBadgeRow}>
-                  <Text style={styles.txDetailLabel}>STATUS</Text>
-                  <Text style={styles.txStatusValue}>{formatTxStatus(selectedTx.status)}</Text>
+                  <View>
+                    <Text style={styles.txDetailLabel}>WEBHOOK STATUS</Text>
+                    <Text style={styles.txStatusValue}>{formatTxStatus(selectedTx.status)}</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.refreshChip}
+                    onPress={() => void handleRefreshSelectedStatus()}
+                    disabled={refreshingDetail}
+                  >
+                    {refreshingDetail ? (
+                      <ActivityIndicator size="small" color={theme.neonCyan} />
+                    ) : (
+                      <>
+                        <RefreshCw size={12} color={theme.neonCyan} />
+                        <Text style={styles.refreshChipText}>Refresh</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
                 </View>
 
                 <View style={styles.txDetailList}>
@@ -491,10 +577,22 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.neonCyan,
       borderRadius: 12,
       paddingHorizontal: 12,
-      paddingVertical: 9,
+      paddingVertical: 10,
       marginTop: 14,
     },
-    txStatusValue: { color: t.neonCyan, fontSize: 12, fontWeight: '900' },
+    txStatusValue: { color: t.neonCyan, fontSize: 13, fontWeight: '900', marginTop: 2 },
+    refreshChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    refreshChipText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
     txDetailList: {
       marginTop: 12,
       backgroundColor: t.cardElevated,
