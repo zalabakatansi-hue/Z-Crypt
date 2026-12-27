@@ -10,6 +10,7 @@ import {
   RefreshControl,
   Modal,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -25,6 +26,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
+import { ZCryptBackdrop } from '../components/ZCryptBackdrop';
 import { getStoredPasskeyWallet } from '../services/passkeyWallet';
 import { fetchTransactions, ZCryptTransaction } from '../services/transactionsApi';
 import { quidaxApi } from '../services/quidaxApi';
@@ -39,6 +41,12 @@ const FILTERS: readonly { key: TxFilterKey; label: string }[] = [
   { key: 'SWAP', label: 'Swap' },
   { key: 'SEND', label: 'Send' },
 ] as const;
+
+const MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  default: 'monospace',
+});
 
 function normalizeTxStatus(status?: string):
   | 'AWAITING_DEPOSIT'
@@ -254,11 +262,14 @@ export default function TransactionsHistoryScreen() {
       : `No ${activeFilter.toLowerCase()} orders recorded yet.`;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <ScrollView
         contentContainerStyle={styles.scroll}
         refreshControl={
@@ -352,12 +363,12 @@ export default function TransactionsHistoryScreen() {
 
                   <View style={{ alignItems: 'flex-end' }}>
                     {tx.amountNgn != null && (
-                      <Text style={styles.ngnVal}>
+                      <Text style={[styles.ngnVal, styles.tabularNums]}>
                         ₦{Number(tx.amountNgn).toLocaleString('en-NG')}
                       </Text>
                     )}
                     {tx.cryptoAmount != null && (
-                      <Text style={styles.cryptoVal}>
+                      <Text style={[styles.cryptoVal, styles.tabularNums]}>
                         {tx.cryptoAmount} {tx.coin}
                       </Text>
                     )}
@@ -373,6 +384,8 @@ export default function TransactionsHistoryScreen() {
         visible={Boolean(selectedTx)}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={() => setSelectedTx(null)}
       >
         <View style={styles.modalBackdrop}>
@@ -424,7 +437,7 @@ export default function TransactionsHistoryScreen() {
                   {selectedTx.cryptoAmount != null && (
                     <View style={styles.txDetailRow}>
                       <Text style={styles.txDetailLabel}>Crypto Amount</Text>
-                      <Text style={styles.txDetailValue}>
+                      <Text style={[styles.txDetailValue, styles.tabularNums]}>
                         {selectedTx.cryptoAmount} {selectedTx.coin}
                       </Text>
                     </View>
@@ -433,7 +446,7 @@ export default function TransactionsHistoryScreen() {
                   {selectedTx.amountNgn != null && (
                     <View style={styles.txDetailRow}>
                       <Text style={styles.txDetailLabel}>NGN Value</Text>
-                      <Text style={styles.txDetailValue}>
+                      <Text style={[styles.txDetailValue, styles.tabularNums]}>
                         ₦{Number(selectedTx.amountNgn).toLocaleString('en-NG')}
                       </Text>
                     </View>
@@ -441,7 +454,9 @@ export default function TransactionsHistoryScreen() {
 
                   <View style={styles.txDetailRow}>
                     <Text style={styles.txDetailLabel}>Z-Crypt Fee</Text>
-                    <Text style={styles.txDetailValue}>{selectedTxMeta.feeSummary}</Text>
+                    <Text style={[styles.txDetailValue, styles.tabularNums]}>
+                      {selectedTxMeta.feeSummary}
+                    </Text>
                   </View>
 
                   <View style={styles.txDetailRow}>
@@ -451,7 +466,9 @@ export default function TransactionsHistoryScreen() {
 
                   <View style={styles.txDetailRow}>
                     <Text style={styles.txDetailLabel}>Created At</Text>
-                    <Text style={styles.txDetailValue}>{selectedTxMeta.createdAt}</Text>
+                    <Text style={[styles.txDetailValue, styles.tabularNums]}>
+                      {selectedTxMeta.createdAt}
+                    </Text>
                   </View>
 
                   <View style={styles.txDetailRow}>
@@ -486,13 +503,20 @@ export default function TransactionsHistoryScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
-  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
-  const backdropBg = isDark ? 'rgba(0,0,0,0.7)' : 'rgba(9,17,27,0.5)';
+  const cardBg =
+    t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
+  const emeraldTintBg = isDark ? 'rgba(7, 41, 30, 0.9)' : 'rgba(220, 252, 231, 0.94)';
+  const cyanTintBg = isDark ? 'rgba(7, 31, 41, 0.9)' : 'rgba(224, 242, 254, 0.94)';
+  const backdropBg = isDark ? 'rgba(5, 8, 12, 0.78)' : 'rgba(9, 17, 27, 0.52)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 28 },
+    scroll: { padding: 16 },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -504,11 +528,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       width: 38,
       height: 38,
       borderRadius: 12,
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
     headerTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
     headerTag: { color: t.neonGreen, fontSize: 11, fontWeight: '800', marginTop: 1 },
@@ -517,7 +541,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 14,
       paddingVertical: 7,
       borderRadius: 999,
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderWidth: 1,
       borderColor: t.border,
       marginRight: 8,
@@ -527,25 +551,30 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     filterChipTextActive: { color: t.neonGreen },
     sectionBlock: { marginBottom: 18 },
     sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-    sectionTitle: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7 },
+    sectionTitle: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+    },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     emptyCard: {
-      backgroundColor: t.card,
-      borderRadius: 16,
+      backgroundColor: cardBg,
+      borderRadius: 18,
       padding: 18,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
     emptyText: { color: t.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19 },
     txCard: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      backgroundColor: t.card,
-      borderRadius: 16,
+      backgroundColor: cardBg,
+      borderRadius: 18,
       padding: 14,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
       marginBottom: 10,
     },
     leftRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -560,12 +589,13 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       justifyContent: 'flex-end',
     },
     modalCard: {
-      backgroundColor: t.card,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
+      backgroundColor: cardBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
       padding: 20,
+      paddingBottom: 28,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
     modalTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
     txStatusBadgeRow: {
@@ -585,7 +615,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderWidth: 1,
       borderColor: t.border,
       paddingHorizontal: 10,
@@ -595,8 +625,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     refreshChipText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
     txDetailList: {
       marginTop: 12,
-      backgroundColor: t.cardElevated,
-      borderRadius: 14,
+      backgroundColor: elevatedBg,
+      borderRadius: 16,
       borderWidth: 1,
       borderColor: t.border,
       paddingHorizontal: 12,
@@ -615,16 +645,16 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     txDetailMono: {
       color: t.textPrimary,
       fontSize: 11,
-      fontFamily: 'monospace',
+      fontFamily: MONO_FONT,
+      fontVariant: ['tabular-nums'],
       maxWidth: 190,
     },
     doneBtn: {
       backgroundColor: t.neonGreen,
-      paddingVertical: 13,
-      borderRadius: 14,
+      paddingVertical: 14,
+      borderRadius: 999,
       alignItems: 'center',
       marginTop: 18,
-      marginBottom: 8,
     },
     doneBtnText: { color: t.darkTextOnNeon, fontSize: 13, fontWeight: '900' },
   });
