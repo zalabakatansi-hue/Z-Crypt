@@ -15,23 +15,13 @@ export default function TabLayout() {
 
   return (
     <Tabs
-      tabBar={(props) => <FloatingPillNav theme={theme} {...props} />}
+      tabBar={(props) => <FloatingPillNav {...props} theme={theme} />}
       screenOptions={{
         headerShown: false,
         sceneContainerStyle,
         tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: theme.neonGreen,
         tabBarInactiveTintColor: theme.textSecondary,
-        tabBarStyle: {
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'transparent',
-          borderTopWidth: 0,
-          elevation: 0,
-          zIndex: 999,
-        },
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
