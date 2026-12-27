@@ -28,9 +28,15 @@ export default function TabLayout() {
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle: isAuthenticated
           ? {
-              backgroundColor: theme.bg,
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 84,
+              backgroundColor: 'transparent',
               borderTopWidth: 0,
               elevation: 0,
+              zIndex: 50,
             }
           : { display: 'none' as const },
         tabBarLabelStyle: {
