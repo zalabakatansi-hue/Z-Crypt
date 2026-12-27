@@ -1,30 +1,14 @@
+// File: app/(tabs)/_layout.tsx
 import React, { useMemo } from 'react';
 import { Tabs } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Wallet, TrendingUp, ArrowLeftRight, User } from 'lucide-react-native';
 import { useAppTheme } from '../_layout';
 import { useAuth } from '../../services/authContext';
+import { FloatingPillNav } from '../../components/FloatingPillNav';
 
 export default function TabLayout() {
-  const insets = useSafeAreaInsets();
   const { isAuthenticated } = useAuth();
   const { theme } = useAppTheme();
-  const bottomPad = Math.max(insets.bottom, 6);
-
-  const tabBarStyle = useMemo(
-    () =>
-      isAuthenticated
-        ? {
-            backgroundColor: theme.card,
-            borderTopColor: theme.border,
-            borderTopWidth: 1,
-            height: 54 + bottomPad,
-            paddingBottom: bottomPad,
-            paddingTop: 5,
-          }
-        : { display: 'none' as const },
-    [isAuthenticated, theme.card, theme.border, bottomPad]
-  );
 
   const sceneContainerStyle = useMemo(
     () => ({ backgroundColor: theme.bg }),
@@ -33,13 +17,23 @@ export default function TabLayout() {
 
   return (
     <Tabs
+      tabBar={(props) =>
+        isAuthenticated ? <FloatingPillNav theme={theme} {...props} /> : null
+      }
       screenOptions={{
         headerShown: false,
         sceneContainerStyle,
         tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: theme.neonGreen,
         tabBarInactiveTintColor: theme.textSecondary,
-        tabBarStyle,
+        tabBarStyle: isAuthenticated
+          ? {
+              position: 'absolute',
+              backgroundColor: 'transparent',
+              borderTopWidth: 0,
+              elevation: 0,
+            }
+          : { display: 'none' as const },
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
