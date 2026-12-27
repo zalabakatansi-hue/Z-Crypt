@@ -10,6 +10,7 @@ import {
   StatusBar,
   Alert,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -24,6 +25,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
+import { ZCryptBackdrop } from '../components/ZCryptBackdrop';
 import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
@@ -66,6 +68,12 @@ const RAMP_STEPS: readonly { key: RampWebhookStatus; label: string }[] = [
   { key: 'PROCESSING', label: 'Processing' },
   { key: 'SETTLED', label: 'Settled' },
 ];
+
+const MONO_FONT = Platform.select({
+  ios: 'Menlo',
+  android: 'monospace',
+  default: 'monospace',
+});
 
 function createIdempotencyKey(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -438,11 +446,14 @@ export default function OfframpSellScreen() {
   ]);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -510,7 +521,7 @@ export default function OfframpSellScreen() {
               })}
             </View>
 
-            <Text style={styles.refText}>
+            <Text style={[styles.refText, styles.monoNums]}>
               {rampMessage || `Ref: ${activePayoutRef}`}
             </Text>
           </View>
@@ -538,7 +549,7 @@ export default function OfframpSellScreen() {
 
           <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT ({activeCoin.symbol})</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, styles.monoNums]}
             value={amount}
             onChangeText={setAmount}
             keyboardType="decimal-pad"
@@ -549,13 +560,13 @@ export default function OfframpSellScreen() {
           <View style={styles.quoteBox}>
             <View style={styles.quoteRow}>
               <Text style={styles.feeItemText}>Crypto Amount</Text>
-              <Text style={styles.feeItemText}>
+              <Text style={[styles.feeItemText, styles.monoNums]}>
                 {numericAmount > 0 ? `${numericAmount} ${activeCoin.symbol}` : `— ${activeCoin.symbol}`}
               </Text>
             </View>
             <View style={[styles.quoteRow, { marginTop: 6 }]}>
               <Text style={styles.feeItemText}>Exchange Rate</Text>
-              <Text style={styles.feeItemText}>
+              <Text style={[styles.feeItemText, styles.monoNums]}>
                 {effectiveBidBase > 0
                   ? `1 ${activeCoin.symbol} ≈ ${formatNgnPrice(effectiveBidBase)}`
                   : '—'}
@@ -563,11 +574,16 @@ export default function OfframpSellScreen() {
             </View>
             <View style={[styles.quoteRow, { marginTop: 6 }]}>
               <Text style={styles.feeItemText}>Network / Platform Fee</Text>
-              <Text style={styles.feeItemText}>{formattedFeeUsd}</Text>
+              <Text style={[styles.feeItemText, styles.monoNums]}>{formattedFeeUsd}</Text>
             </View>
-            <View style={[styles.quoteRow, { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border }]}>
+            <View
+              style={[
+                styles.quoteRow,
+                { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border },
+              ]}
+            >
               <Text style={styles.quoteLabelBold}>Exact NGN Payout</Text>
-              <Text style={styles.quoteValue}>
+              <Text style={[styles.quoteValue, styles.monoNums]}>
                 {estimatedNgn > 0 ? formatNgnPrice(estimatedNgn) : '—'}
               </Text>
             </View>
@@ -622,7 +638,7 @@ export default function OfframpSellScreen() {
 
               <Text style={styles.fieldLabel}>Bank Code</Text>
               <TextInput
-                style={styles.smallInput}
+                style={[styles.smallInput, styles.monoNums]}
                 value={customBankCode}
                 onChangeText={setCustomBankCode}
                 keyboardType="number-pad"
@@ -635,7 +651,7 @@ export default function OfframpSellScreen() {
 
           <Text style={styles.fieldLabel}>10-Digit Account Number</Text>
           <TextInput
-            style={styles.smallInput}
+            style={[styles.smallInput, styles.monoNums]}
             value={accountNumber}
             onChangeText={setAccountNumber}
             keyboardType="number-pad"
@@ -698,17 +714,25 @@ export default function OfframpSellScreen() {
 }
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
-  const chipActiveBg = scheme === 'dark' ? '#07291E' : '#DCFCE7';
-  const cyanTintBg = scheme === 'dark' ? '#071F29' : '#E0F2FE';
+  const isDark = scheme === 'dark';
+  const cardBg =
+    t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
+  const chipActiveBg = isDark ? 'rgba(7, 41, 30, 0.9)' : 'rgba(220, 252, 231, 0.94)';
+  const cyanTintBg = isDark ? 'rgba(7, 31, 41, 0.9)' : 'rgba(224, 242, 254, 0.94)';
 
   return StyleSheet.create({
+    monoNums: { fontFamily: MONO_FONT, fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 32 },
+    scroll: { padding: 16 },
     headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
     backBtn: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
       padding: 9,
       borderRadius: 12,
     },
@@ -716,7 +740,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     subTitle: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
     statusCard: {
       backgroundColor: cyanTintBg,
-      borderRadius: 18,
+      borderRadius: 20,
       padding: 14,
       borderWidth: 1,
       borderColor: t.neonCyan,
@@ -727,7 +751,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: 999,
@@ -739,8 +763,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     stepPill: {
       flex: 1,
       paddingVertical: 6,
-      borderRadius: 8,
-      backgroundColor: t.card,
+      borderRadius: 10,
+      backgroundColor: cardBg,
       borderWidth: 1,
       borderColor: t.border,
       alignItems: 'center',
@@ -754,11 +778,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     refText: { color: t.textSecondary, fontSize: 11, marginTop: 8 },
     rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     card: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderRadius: 20,
       padding: 16,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
       marginBottom: 14,
     },
     label: {
@@ -776,7 +800,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 11,
       paddingVertical: 8,
       borderRadius: 12,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -784,7 +808,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
     chipTextActive: { color: t.neonGreen },
     input: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -796,8 +820,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     quoteBox: {
       marginTop: 14,
-      backgroundColor: t.cardElevated,
-      borderRadius: 14,
+      backgroundColor: elevatedBg,
+      borderRadius: 16,
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -838,10 +862,16 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.neonCyan,
     },
     verifyBtnText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
-    fieldLabel: { color: t.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
+    fieldLabel: {
+      color: t.textSecondary,
+      fontSize: 12,
+      fontWeight: '700',
+      marginTop: 10,
+      marginBottom: 6,
+    },
     smallInput: {
-      backgroundColor: t.cardElevated,
-      borderRadius: 12,
+      backgroundColor: elevatedBg,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: t.border,
       color: t.textPrimary,
@@ -856,7 +886,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       gap: 8,
       backgroundColor: t.neonGreen,
       paddingVertical: 15,
-      borderRadius: 16,
+      borderRadius: 999,
     },
     submitBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
   });
