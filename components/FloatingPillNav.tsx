@@ -28,12 +28,8 @@ export function FloatingPillNav({
     theme.bg.toLowerCase().startsWith('#e');
 
   const shellBg = isLight
-    ? 'rgba(248, 252, 250, 0.97)'
-    : 'rgba(9, 17, 27, 0.96)';
-
-  const scrimBg = isLight
-    ? 'rgba(244, 248, 246, 0.78)'
-    : 'rgba(5, 9, 14, 0.72)';
+    ? 'rgba(248, 252, 250, 0.98)'
+    : 'rgba(9, 17, 27, 0.97)';
 
   const visibleRoutes = state.routes
     .map((route, index) => ({ route, index }))
@@ -53,12 +49,12 @@ export function FloatingPillNav({
 
   return (
     <View
-      pointerEvents="box-none"
       style={[
         styles.outer,
         {
+          backgroundColor: theme.bg,
+          borderTopColor: theme.border,
           paddingBottom: Math.max(insets.bottom, 12),
-          backgroundColor: scrimBg,
         },
       ]}
     >
@@ -136,12 +132,10 @@ export function FloatingPillNav({
 
 const styles = StyleSheet.create({
   outer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingTop: 10,
+    width: '100%',
+    paddingTop: 8,
     paddingHorizontal: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
   },
   pillShell: {
@@ -156,12 +150,12 @@ const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.14,
-        shadowRadius: 18,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.12,
+        shadowRadius: 14,
       },
       android: {
-        elevation: 14,
+        elevation: 10,
       },
     }),
   },
