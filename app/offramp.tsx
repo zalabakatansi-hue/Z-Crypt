@@ -12,7 +12,14 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Landmark, ArrowLeft, CheckCircle2 } from 'lucide-react-native';
+import {
+  Landmark,
+  ArrowLeft,
+  CheckCircle2,
+  RefreshCw,
+  Clock,
+  AlertTriangle,
+} from 'lucide-react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
@@ -20,7 +27,11 @@ import { CoinIcon } from '../components/CoinIcon';
 import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateSellQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
-import { quidaxApi } from '../services/quidaxApi';
+import {
+  quidaxApi,
+  NigerianBank,
+  RampWebhookStatus,
+} from '../services/quidaxApi';
 import { marketSync, SyncedMarketToken } from '../services/marketSync';
 import { useAuth } from '../services/authContext';
 import { formatLiveNgnFeeAsUsd, formatNgnPrice } from '../utils/chartMath';
@@ -41,16 +52,20 @@ const SELL_COINS: readonly SellCoinOption[] = [
   { symbol: 'BNB', name: 'BNB', network: 'BNB Smart Chain' },
 ] as const;
 
-const POPULAR_BANKS: readonly { label: string; code: string }[] = [
-  { label: 'GTBank', code: '058' },
-  { label: 'Access Bank', code: '044' },
-  { label: 'OPay', code: '999992' },
-  { label: 'Kuda', code: '50211' },
-  { label: 'Zenith Bank', code: '057' },
-  { label: 'FirstBank', code: '011' },
+const POPULAR_BANKS: readonly NigerianBank[] = [
+  { code: '058', name: 'GTBank' },
+  { code: '044', name: 'Access Bank' },
+  { code: '999992', name: 'OPay' },
+  { code: '50211', name: 'Kuda' },
+  { code: '057', name: 'Zenith Bank' },
+  { code: '011', name: 'FirstBank' },
 ];
 
-const BANK_OPTIONS = [...POPULAR_BANKS.map((b) => b.label), 'Other'] as const;
+const RAMP_STEPS: readonly { key: RampWebhookStatus; label: string }[] = [
+  { key: 'AWAITING_DEPOSIT', label: 'Awaiting Deposit' },
+  { key: 'PROCESSING', label: 'Processing' },
+  { key: 'SETTLED', label: 'Settled' },
+];
 
 function createIdempotencyKey(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -72,19 +87,60 @@ export default function OfframpSellScreen() {
   const initialSnap = marketSync.getSnapshot();
   const [selectedSymbol, setSelectedSymbol] = useState<SupportedAsset>(paramCoin || 'USDT');
   const [amount, setAmount] = useState<string>('0');
-  const [selectedBank, setSelectedBank] = useState<string>('GTBank');
+
+  const [banks, setBanks] = useState<NigerianBank[]>([...POPULAR_BANKS]);
+  const [loadingBanks, setLoadingBanks] = useState<boolean>(false);
+  const [selectedBankCode, setSelectedBankCode] = useState<string>('058');
+  const [customBankMode, setCustomBankMode] = useState<boolean>(false);
   const [customBankName, setCustomBankName] = useState<string>('');
   const [customBankCode, setCustomBankCode] = useState<string>('');
+
   const [accountNumber, setAccountNumber] = useState<string>('');
   const [accountName, setAccountName] = useState<string>(user?.fullName || '');
+  const [accountVerified, setAccountVerified] = useState<boolean>(false);
   const [resolvingBank, setResolvingBank] = useState<boolean>(false);
+
   const [marketTokens, setMarketTokens] = useState<SyncedMarketToken[]>(initialSnap.tokens);
   const [ngnRate, setNgnRate] = useState<number>(initialSnap.ngnRate);
   const [quidaxBidNgnPerAsset, setQuidaxBidNgnPerAsset] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
+  // Real-time webhook status tracking after payout creation
+  const [activePayoutRef, setActivePayoutRef] = useState<string | null>(null);
+  const [rampStatus, setRampStatus] = useState<RampWebhookStatus | null>(null);
+  const [rampMessage, setRampMessage] = useState<string | null>(null);
+  const [refreshingStatus, setRefreshingStatus] = useState<boolean>(false);
+
   const quoteReqIdRef = useRef(0);
   const payoutKeyRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingBanks(true);
+    quidaxApi
+      .getBanks()
+      .then((list) => {
+        if (!active || !Array.isArray(list) || list.length === 0) return;
+        setBanks(list);
+      })
+      .catch(() => {
+        // Keep POPULAR_BANKS fallback
+      })
+      .finally(() => {
+        if (active) setLoadingBanks(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = marketSync.subscribe((snap) => {
@@ -109,10 +165,11 @@ export default function OfframpSellScreen() {
     }
   }, [user?.fullName]);
 
-  // Reset cached idempotency key whenever trade parameters change
+  // Reset cached idempotency key & account verification whenever inputs change
   useEffect(() => {
     payoutKeyRef.current = null;
-  }, [selectedSymbol, amount, selectedBank, customBankCode, accountNumber, accountName]);
+    setAccountVerified(false);
+  }, [selectedSymbol, amount, selectedBankCode, customBankMode, customBankCode, accountNumber]);
 
   const activeCoin = useMemo(
     () => SELL_COINS.find((c) => c.symbol === selectedSymbol) || SELL_COINS[0],
@@ -190,53 +247,72 @@ export default function OfframpSellScreen() {
     return raw.replace(/\s*\([^)]*%\)/, '');
   }, [previewQuote, ngnRate]);
 
-  const isOtherBank = selectedBank === 'Other';
-  const resolvedBankName = isOtherBank ? customBankName.trim() : selectedBank;
-  const resolvedBankCode = isOtherBank
-    ? customBankCode.trim()
-    : POPULAR_BANKS.find((b) => b.label === selectedBank)?.code || '';
+  const selectedBankObj = useMemo(
+    () => banks.find((b) => b.code === selectedBankCode) || banks[0],
+    [banks, selectedBankCode]
+  );
 
-  useEffect(() => {
-    const cleanAcct = accountNumber.replace(/\D/g, '');
+  const resolvedBankName = customBankMode
+    ? customBankName.trim()
+    : selectedBankObj?.name || 'GTBank';
+  const resolvedBankCode = customBankMode
+    ? customBankCode.trim()
+    : selectedBankObj?.code || selectedBankCode;
+
+  const visibleBanks = useMemo(() => banks.slice(0, 8), [banks]);
+
+  const handleResolveAccount = useCallback(async () => {
+    const cleanAcct = accountNumber.replace(/\D/g, '').slice(0, 10);
     if (cleanAcct.length !== 10 || !resolvedBankCode) {
+      Alert.alert('Bank Details', 'Select a bank and enter a valid 10-digit account number.');
       return;
     }
 
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      const resolver = (
-        TransactionsApi as unknown as {
-          resolveNigerianBankAccount?: (acct: string, code: string) => Promise<string>;
-        }
-      ).resolveNigerianBankAccount;
-      if (typeof resolver !== 'function') return;
-
-      setResolvingBank(true);
-      try {
-        const resolvedName = await resolver(cleanAcct, resolvedBankCode);
-        if (!cancelled && resolvedName) {
-          setAccountName(resolvedName);
-        }
-      } catch {
-        // Leave manual accountName input available if resolution fails
-      } finally {
-        if (!cancelled) setResolvingBank(false);
-      }
-    }, 350);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
+    setResolvingBank(true);
+    try {
+      const resolved = await quidaxApi.resolveBankAccount({
+        bankCode: resolvedBankCode,
+        accountNumber: cleanAcct,
+      });
+      if (!isMountedRef.current) return;
+      setAccountName(resolved.accountName);
+      setAccountVerified(true);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setAccountVerified(false);
+      const msg = err instanceof Error ? err.message : 'Could not verify account name.';
+      Alert.alert('Verification Failed', msg);
+    } finally {
+      if (isMountedRef.current) setResolvingBank(false);
+    }
   }, [accountNumber, resolvedBankCode]);
 
-  const handleSelectBank = useCallback((bank: string) => {
-    setSelectedBank(bank);
-    if (bank !== 'Other') {
-      setCustomBankName('');
-      setCustomBankCode('');
+  const refreshRampStatus = useCallback(async (refToCheck?: string) => {
+    const targetRef = refToCheck || activePayoutRef;
+    if (!targetRef) return;
+    setRefreshingStatus(true);
+    try {
+      const statusRes = await quidaxApi.getRampStatus(targetRef);
+      if (!isMountedRef.current) return;
+      setRampStatus(statusRes.status);
+      setRampMessage(statusRes.message || null);
+    } catch {
+      // Keep current displayed status
+    } finally {
+      if (isMountedRef.current) setRefreshingStatus(false);
     }
-  }, []);
+  }, [activePayoutRef]);
+
+  useEffect(() => {
+    if (!activePayoutRef) return;
+    if (rampStatus === 'SETTLED' || rampStatus === 'FAILED') return;
+
+    const timer = setInterval(() => {
+      void refreshRampStatus(activePayoutRef);
+    }, 8_000);
+
+    return () => clearInterval(timer);
+  }, [activePayoutRef, rampStatus, refreshRampStatus]);
 
   const handleSubmitSell = useCallback(async () => {
     const cleanAccount = accountNumber.replace(/\D/g, '');
@@ -256,7 +332,7 @@ export default function OfframpSellScreen() {
     if (!resolvedBankName) {
       Alert.alert(
         'Bank Name Required',
-        isOtherBank ? 'Type your bank name to continue.' : 'Select a bank to continue.'
+        customBankMode ? 'Type your bank name to continue.' : 'Select a bank to continue.'
       );
       return;
     }
@@ -269,7 +345,7 @@ export default function OfframpSellScreen() {
       return;
     }
     if (!accountName.trim()) {
-      Alert.alert('Account Name', 'Enter or wait for your account holder name to resolve.');
+      Alert.alert('Account Name', 'Verify or enter your account holder name before confirming.');
       return;
     }
 
@@ -327,20 +403,23 @@ export default function OfframpSellScreen() {
 
       payoutKeyRef.current = null;
 
+      if (isMountedRef.current) {
+        setActivePayoutRef(orderId);
+        setRampStatus('PROCESSING');
+        setRampMessage('Payout submitted to Quidax. Tracking webhook settlement…');
+      }
+
       Alert.alert(
         'NGN Payout Initiated',
         `Selling ${numericAmount} ${activeCoin.symbol} for ₦${roundedNgn.toLocaleString(
           'en-NG'
-        )} to ${accountName.trim()} • ${resolvedBankName} (${cleanAccount}).${
-          orderId ? `\nRef: ${orderId}` : ''
-        }`,
-        [{ text: 'Done', onPress: () => router.back() }]
+        )} to ${accountName.trim()} • ${resolvedBankName} (${cleanAccount}).\nRef: ${orderId}`
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Could not release NGN bank payout.';
       Alert.alert('Payout Failed', message);
     } finally {
-      setSubmitting(false);
+      if (isMountedRef.current) setSubmitting(false);
     }
   }, [
     accountNumber,
@@ -350,13 +429,12 @@ export default function OfframpSellScreen() {
     hasLivePricing,
     sellQuote,
     resolvedBankName,
-    isOtherBank,
+    customBankMode,
     resolvedBankCode,
     accountName,
     user?.id,
     user?.zcryptTag,
     estimatedUsd,
-    router,
   ]);
 
   return (
@@ -383,6 +461,60 @@ export default function OfframpSellScreen() {
             </Text>
           </View>
         </View>
+
+        {activePayoutRef && rampStatus && (
+          <View style={styles.statusCard}>
+            <View style={styles.quoteRow}>
+              <View style={styles.rowGap}>
+                {rampStatus === 'SETTLED' ? (
+                  <CheckCircle2 size={18} color={theme.neonGreen} />
+                ) : rampStatus === 'FAILED' ? (
+                  <AlertTriangle size={18} color="#F87171" />
+                ) : (
+                  <Clock size={18} color={theme.neonCyan} />
+                )}
+                <Text style={styles.statusTitle}>Status: {rampStatus.replace('_', ' ')}</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.refreshBtn}
+                onPress={() => void refreshRampStatus()}
+                disabled={refreshingStatus}
+              >
+                {refreshingStatus ? (
+                  <ActivityIndicator size="small" color={theme.neonCyan} />
+                ) : (
+                  <>
+                    <RefreshCw size={12} color={theme.neonCyan} />
+                    <Text style={styles.refreshBtnText}>Refresh</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.stepperRow}>
+              {RAMP_STEPS.map((step) => {
+                const isDone =
+                  rampStatus === 'SETTLED' ||
+                  (rampStatus === 'PROCESSING' && step.key !== 'SETTLED') ||
+                  (rampStatus === 'AWAITING_DEPOSIT' && step.key === 'AWAITING_DEPOSIT');
+                return (
+                  <View
+                    key={step.key}
+                    style={[styles.stepPill, isDone && styles.stepPillActive]}
+                  >
+                    <Text style={[styles.stepPillText, isDone && styles.stepPillTextActive]}>
+                      {step.label}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            <Text style={styles.refText}>
+              {rampMessage || `Ref: ${activePayoutRef}`}
+            </Text>
+          </View>
+        )}
 
         <View style={styles.card}>
           <Text style={styles.label}>SELECT ASSET TO SELL</Text>
@@ -416,40 +548,68 @@ export default function OfframpSellScreen() {
 
           <View style={styles.quoteBox}>
             <View style={styles.quoteRow}>
-              <Text style={styles.feeItemText}>Est. Payout</Text>
-              <Text style={styles.quoteValue}>
-                {estimatedNgn > 0 ? formatNgnPrice(estimatedNgn) : '—'}
+              <Text style={styles.feeItemText}>Crypto Amount</Text>
+              <Text style={styles.feeItemText}>
+                {numericAmount > 0 ? `${numericAmount} ${activeCoin.symbol}` : `— ${activeCoin.symbol}`}
               </Text>
             </View>
             <View style={[styles.quoteRow, { marginTop: 6 }]}>
-              <Text style={styles.feeItemText}>Platform Fee</Text>
+              <Text style={styles.feeItemText}>Exchange Rate</Text>
+              <Text style={styles.feeItemText}>
+                {effectiveBidBase > 0
+                  ? `1 ${activeCoin.symbol} ≈ ${formatNgnPrice(effectiveBidBase)}`
+                  : '—'}
+              </Text>
+            </View>
+            <View style={[styles.quoteRow, { marginTop: 6 }]}>
+              <Text style={styles.feeItemText}>Network / Platform Fee</Text>
               <Text style={styles.feeItemText}>{formattedFeeUsd}</Text>
+            </View>
+            <View style={[styles.quoteRow, { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border }]}>
+              <Text style={styles.quoteLabelBold}>Exact NGN Payout</Text>
+              <Text style={styles.quoteValue}>
+                {estimatedNgn > 0 ? formatNgnPrice(estimatedNgn) : '—'}
+              </Text>
             </View>
           </View>
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>NGN PAYOUT BANK DETAILS</Text>
+          <View style={styles.quoteRow}>
+            <Text style={styles.label}>NGN PAYOUT BANK DETAILS</Text>
+            {loadingBanks && <ActivityIndicator size="small" color={theme.neonCyan} />}
+          </View>
 
-          <Text style={styles.fieldLabel}>Select Bank</Text>
+          <Text style={styles.fieldLabel}>Select Bank (Quidax)</Text>
           <View style={styles.chipRow}>
-            {BANK_OPTIONS.map((bank) => {
-              const active = bank === selectedBank;
+            {visibleBanks.map((bank) => {
+              const active = !customBankMode && bank.code === selectedBankCode;
               return (
                 <TouchableOpacity
-                  key={bank}
+                  key={`${bank.code}_${bank.name}`}
                   style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => handleSelectBank(bank)}
+                  onPress={() => {
+                    setCustomBankMode(false);
+                    setSelectedBankCode(bank.code);
+                  }}
                 >
                   <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {bank}
+                    {bank.name}
                   </Text>
                 </TouchableOpacity>
               );
             })}
+            <TouchableOpacity
+              style={[styles.chip, customBankMode && styles.chipActive]}
+              onPress={() => setCustomBankMode(true)}
+            >
+              <Text style={[styles.chipText, customBankMode && styles.chipTextActive]}>
+                Other
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          {isOtherBank && (
+          {customBankMode && (
             <>
               <Text style={styles.fieldLabel}>Other Bank Name</Text>
               <TextInput
@@ -485,13 +645,30 @@ export default function OfframpSellScreen() {
           />
 
           <View style={styles.accountNameHeader}>
-            <Text style={styles.fieldLabel}>Account Name</Text>
-            {resolvingBank && <ActivityIndicator size="small" color={theme.neonCyan} />}
+            <Text style={styles.fieldLabel}>
+              Account Name {accountVerified ? '• Verified' : ''}
+            </Text>
+            <TouchableOpacity
+              style={styles.verifyBtn}
+              onPress={() => void handleResolveAccount()}
+              disabled={resolvingBank}
+            >
+              {resolvingBank ? (
+                <ActivityIndicator size="small" color={theme.neonCyan} />
+              ) : (
+                <Text style={styles.verifyBtnText}>
+                  {accountVerified ? 'Re-Verify' : 'Verify Account'}
+                </Text>
+              )}
+            </TouchableOpacity>
           </View>
           <TextInput
             style={styles.smallInput}
             value={accountName}
-            onChangeText={setAccountName}
+            onChangeText={(val) => {
+              setAccountName(val);
+              setAccountVerified(false);
+            }}
             placeholder={resolvingBank ? 'Resolving account name...' : 'Account holder name'}
             placeholderTextColor={theme.textSecondary}
           />
@@ -511,7 +688,7 @@ export default function OfframpSellScreen() {
             {submitting
               ? 'Releasing NGN Payout...'
               : hasLivePricing
-              ? `Sell ${activeCoin.symbol} for NGN`
+              ? `Confirm & Sell ${activeCoin.symbol} for NGN`
               : 'Waiting for Live Price...'}
           </Text>
         </TouchableOpacity>
@@ -522,10 +699,11 @@ export default function OfframpSellScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const chipActiveBg = scheme === 'dark' ? '#07291E' : '#DCFCE7';
+  const cyanTintBg = scheme === 'dark' ? '#071F29' : '#E0F2FE';
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 28 },
+    scroll: { padding: 16, paddingBottom: 32 },
     headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
     backBtn: {
       backgroundColor: t.card,
@@ -536,6 +714,45 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     headerTitle: { color: t.textPrimary, fontSize: 21, fontWeight: '900' },
     subTitle: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
+    statusCard: {
+      backgroundColor: cyanTintBg,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+      marginBottom: 14,
+    },
+    statusTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '900' },
+    refreshBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: t.card,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
+    refreshBtnText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
+    stepperRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
+    stepPill: {
+      flex: 1,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: t.card,
+      borderWidth: 1,
+      borderColor: t.border,
+      alignItems: 'center',
+    },
+    stepPillActive: {
+      backgroundColor: chipActiveBg,
+      borderColor: t.neonGreen,
+    },
+    stepPillText: { color: t.textSecondary, fontSize: 10, fontWeight: '800' },
+    stepPillTextActive: { color: t.neonGreen },
+    refText: { color: t.textSecondary, fontSize: 11, marginTop: 8 },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     card: {
       backgroundColor: t.card,
       borderRadius: 20,
@@ -590,9 +807,14 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       justifyContent: 'space-between',
     },
+    quoteLabelBold: {
+      color: t.textPrimary,
+      fontSize: 13,
+      fontWeight: '900',
+    },
     quoteValue: {
       color: t.neonGreen,
-      fontSize: 14,
+      fontSize: 15,
       fontWeight: '900',
     },
     feeItemText: {
@@ -607,6 +829,15 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       marginTop: 10,
       marginBottom: 6,
     },
+    verifyBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: cyanTintBg,
+      borderWidth: 1,
+      borderColor: t.neonCyan,
+    },
+    verifyBtnText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
     fieldLabel: { color: t.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 10, marginBottom: 6 },
     smallInput: {
       backgroundColor: t.cardElevated,
