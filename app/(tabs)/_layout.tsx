@@ -17,9 +17,9 @@ export default function TabLayout() {
 
   return (
     <Tabs
-      tabBar={(props) =>
-        isAuthenticated ? <FloatingPillNav theme={theme} {...props} /> : <FloatingPillNav theme={theme} {...props} />
-      }
+      tabBar={(props) => (
+        <FloatingPillNav theme={theme} visible={isAuthenticated} {...props} />
+      )}
       screenOptions={{
         headerShown: false,
         sceneContainerStyle,
@@ -28,8 +28,7 @@ export default function TabLayout() {
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle: isAuthenticated
           ? {
-              position: 'absolute',
-              backgroundColor: 'transparent',
+              backgroundColor: theme.bg,
               borderTopWidth: 0,
               elevation: 0,
             }
