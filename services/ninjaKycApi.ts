@@ -1,3 +1,4 @@
+// File: services/ninjaKycApi.ts
 import * as SecureStore from 'expo-secure-store';
 
 export type NinjaVerificationStatus =
@@ -14,6 +15,9 @@ export interface NinjaProfileSummary {
   fullName?: string;
   firstName?: string;
   lastName?: string;
+  gender?: string;
+  age?: number;
+  dob?: string;
   hostedUrl?: string;
   verifiedAt?: string;
   reason?: string;
@@ -22,6 +26,7 @@ export interface NinjaProfileSummary {
 export interface VerifyNinInput {
   nin: string;
   consentGiven: boolean;
+  dob?: string;
   selfieBase64?: string;
   idempotencyKey: string;
 }
@@ -33,6 +38,30 @@ const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'https://zcrypt.ng
 const AUTH_TOKEN_KEY = 'zcrypt_auth_token_v1';
 const NIN_CACHE_KEY = 'zcrypt_ninja_status_v1';
 const REQUEST_TIMEOUT_MS = 12_000;
+
+const memoryStore = new Map<string, string>();
+
+async function safeGetItem(key: string): Promise<string | null> {
+  try {
+    if (typeof SecureStore.getItemAsync === 'function') {
+      return await SecureStore.getItemAsync(key);
+    }
+  } catch {
+    // Fallback to memory
+  }
+  return memoryStore.get(key) ?? null;
+}
+
+async function safeSetItem(key: string, value: string): Promise<void> {
+  memoryStore.set(key, value);
+  try {
+    if (typeof SecureStore.setItemAsync === 'function') {
+      await SecureStore.setItemAsync(key, value);
+    }
+  } catch {
+    // Keep memory fallback
+  }
+}
 
 export function normalizeNin(raw: string): string {
   return raw.replace(/\D/g, '').slice(0, 11);
@@ -53,19 +82,30 @@ export function createIdempotencyKey(prefix = 'nin'): string {
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
+function normalizeStatus(raw: unknown): NinjaVerificationStatus {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'VERIFIED' || s === 'APPROVED' || s === 'COMPLETED' || s === 'SUCCESS') {
+    return 'VERIFIED';
+  }
+  if (s === 'PENDING' || s === 'PENDING_REVIEW' || s === 'PROCESSING') {
+    return 'PENDING';
+  }
+  if (s === 'REJECTED' || s === 'FAILED' || s === 'DECLINED' || s === 'INVALID') {
+    return 'REJECTED';
+  }
+  if (s === 'UNAVAILABLE' || s === 'QUOTA_EXCEEDED') {
+    return 'UNAVAILABLE';
+  }
+  return 'UNVERIFIED';
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   };
-  try {
-    if (typeof SecureStore.getItemAsync === 'function') {
-      const token = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
+  const token = await safeGetItem(AUTH_TOKEN_KEY);
+  if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
@@ -84,36 +124,34 @@ async function fetchWithTimeout(
 }
 
 export async function cacheNinjaStatus(summary: NinjaProfileSummary): Promise<void> {
-  try {
-    if (typeof SecureStore.setItemAsync === 'function') {
-      const safeSummary: NinjaProfileSummary = {
-        status: summary.status,
-        reference: summary.reference,
-        maskedNin: summary.maskedNin,
-        fullName: summary.fullName,
-        firstName: summary.firstName,
-        lastName: summary.lastName,
-        verifiedAt: summary.verifiedAt,
-        reason: summary.reason,
-      };
-      await SecureStore.setItemAsync(NIN_CACHE_KEY, JSON.stringify(safeSummary));
-    }
-  } catch {
-    // Ignore cache write errors
-  }
+  const safeSummary: NinjaProfileSummary = {
+    status: normalizeStatus(summary.status),
+    reference: summary.reference,
+    maskedNin: summary.maskedNin,
+    fullName: summary.fullName,
+    firstName: summary.firstName,
+    lastName: summary.lastName,
+    gender: summary.gender,
+    age: summary.age,
+    dob: summary.dob,
+    verifiedAt: summary.verifiedAt,
+    reason: summary.reason,
+  };
+  await safeSetItem(NIN_CACHE_KEY, JSON.stringify(safeSummary));
 }
 
 export async function getCachedNinjaStatus(): Promise<NinjaProfileSummary | null> {
+  const raw = await safeGetItem(NIN_CACHE_KEY);
+  if (!raw) return null;
   try {
-    if (typeof SecureStore.getItemAsync === 'function') {
-      const raw = await SecureStore.getItemAsync(NIN_CACHE_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as NinjaProfileSummary;
-    }
+    const parsed = JSON.parse(raw) as NinjaProfileSummary;
+    return {
+      ...parsed,
+      status: normalizeStatus(parsed.status),
+    };
   } catch {
     return null;
   }
-  return null;
 }
 
 export async function fetchNinjaStatus(): Promise<NinjaProfileSummary> {
@@ -125,13 +163,33 @@ export async function fetchNinjaStatus(): Promise<NinjaProfileSummary> {
 
   if (!res.ok) {
     const cached = await getCachedNinjaStatus();
-    if (cached) return { ...cached, status: cached.status || 'UNAVAILABLE' };
+    if (cached) {
+      return {
+        ...cached,
+        reason: cached.reason || `Live status check failed (${res.status}); showing cached status.`,
+      };
+    }
     return { status: 'UNAVAILABLE', reason: `Status check failed (${res.status})` };
   }
 
-  const data = (await res.json()) as NinjaProfileSummary;
-  await cacheNinjaStatus(data);
-  return data;
+  const payload = (await res.json()) as Record<string, unknown>;
+  const summary: NinjaProfileSummary = {
+    status: normalizeStatus(payload?.status),
+    reference: typeof payload?.reference === 'string' ? payload.reference : undefined,
+    maskedNin: typeof payload?.maskedNin === 'string' ? payload.maskedNin : undefined,
+    fullName: typeof payload?.fullName === 'string' ? payload.fullName : undefined,
+    firstName: typeof payload?.firstName === 'string' ? payload.firstName : undefined,
+    lastName: typeof payload?.lastName === 'string' ? payload.lastName : undefined,
+    gender: typeof payload?.gender === 'string' ? payload.gender : undefined,
+    age: typeof payload?.age === 'number' ? payload.age : undefined,
+    dob: typeof payload?.dob === 'string' ? payload.dob : undefined,
+    hostedUrl: typeof payload?.hostedUrl === 'string' ? payload.hostedUrl : undefined,
+    verifiedAt: typeof payload?.verifiedAt === 'string' ? payload.verifiedAt : undefined,
+    reason: typeof payload?.reason === 'string' ? payload.reason : undefined,
+  };
+
+  await cacheNinjaStatus(summary);
+  return summary;
 }
 
 export async function createNinjaHostedLink(
@@ -171,6 +229,7 @@ export async function submitNinVerification(
     body: JSON.stringify({
       nin: cleanNin,
       consentGiven: true,
+      dob: input.dob || undefined,
       selfieBase64: input.selfieBase64,
     }),
   });
@@ -188,15 +247,19 @@ export async function submitNinVerification(
   }
 
   const summary: NinjaProfileSummary = {
-    status: payload.status || 'PENDING',
-    reference: payload.reference,
-    maskedNin: payload.maskedNin || maskNin(cleanNin),
-    fullName: payload.fullName,
-    firstName: payload.firstName,
-    lastName: payload.lastName,
-    hostedUrl: payload.hostedUrl,
-    verifiedAt: payload.verifiedAt,
-    reason: payload.reason,
+    status: normalizeStatus(payload?.status ?? 'PENDING'),
+    reference: typeof payload?.reference === 'string' ? payload.reference : undefined,
+    maskedNin:
+      typeof payload?.maskedNin === 'string' ? payload.maskedNin : maskNin(cleanNin),
+    fullName: typeof payload?.fullName === 'string' ? payload.fullName : undefined,
+    firstName: typeof payload?.firstName === 'string' ? payload.firstName : undefined,
+    lastName: typeof payload?.lastName === 'string' ? payload.lastName : undefined,
+    gender: typeof payload?.gender === 'string' ? payload.gender : undefined,
+    age: typeof payload?.age === 'number' ? payload.age : undefined,
+    dob: typeof payload?.dob === 'string' ? payload.dob : undefined,
+    hostedUrl: typeof payload?.hostedUrl === 'string' ? payload.hostedUrl : undefined,
+    verifiedAt: typeof payload?.verifiedAt === 'string' ? payload.verifiedAt : undefined,
+    reason: typeof payload?.reason === 'string' ? payload.reason : undefined,
   };
 
   await cacheNinjaStatus(summary);
