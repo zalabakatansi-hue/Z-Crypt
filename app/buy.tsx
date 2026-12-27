@@ -27,6 +27,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
+import { ZCryptBackdrop } from '../components/ZCryptBackdrop';
 import * as TransactionsApi from '../services/transactionsApi';
 import * as AlertsStorage from '../services/alertsStorage';
 import { calculateBuyQuote, SupportedAsset, ZCRYPT_FEE_CONFIG } from '../services/feeEngine';
@@ -402,11 +403,14 @@ export default function BuyCryptoScreen() {
   ]);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -470,7 +474,7 @@ export default function BuyCryptoScreen() {
               onChangeText={setNgnInput}
               keyboardType="decimal-pad"
               placeholder="50000"
-              placeholderTextColor={theme.textMuted}
+              placeholderTextColor={theme.textMuted ?? theme.textSecondary}
             />
           </View>
 
@@ -533,6 +537,8 @@ export default function BuyCryptoScreen() {
         visible={paymentModalVisible}
         transparent
         animationType="slide"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={() => setPaymentModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
@@ -630,13 +636,20 @@ export default function BuyCryptoScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
+  const cardBg =
+    t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
+  const mutedText = t.textMuted ?? t.textSecondary;
   const emeraldTintBg = isDark ? 'rgba(16, 185, 129, 0.16)' : 'rgba(5, 150, 105, 0.12)';
   const cyanTintBg = isDark ? 'rgba(34, 211, 238, 0.12)' : 'rgba(2, 132, 199, 0.10)';
   const backdropBg = isDark ? 'rgba(5, 8, 12, 0.78)' : 'rgba(9, 17, 27, 0.52)';
 
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 32 },
+    scroll: { padding: 16 },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -645,9 +658,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     headerTextWrap: { flex: 1 },
     backBtn: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderWidth: 1,
-      borderColor: t.borderStrong,
+      borderColor: t.borderStrong ?? t.border,
       padding: 10,
       borderRadius: 14,
     },
@@ -677,11 +690,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       letterSpacing: 0.8,
     },
     card: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderRadius: 24,
       padding: 18,
       borderWidth: 1,
-      borderColor: t.borderStrong,
+      borderColor: t.borderStrong ?? t.border,
       marginBottom: 16,
     },
     cardHeaderRow: {
@@ -709,7 +722,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       fontWeight: '700',
     },
     fxCaption: {
-      color: t.textMuted,
+      color: mutedText,
       fontSize: 11,
       fontWeight: '600',
       fontFamily: MONO_FONT,
@@ -723,7 +736,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 12,
       paddingVertical: 8,
       borderRadius: 999,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -733,10 +746,10 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     inputShell: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 16,
       borderWidth: 1,
-      borderColor: t.borderStrong,
+      borderColor: t.borderStrong ?? t.border,
       paddingHorizontal: 14,
     },
     currencyPrefix: {
@@ -766,7 +779,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingVertical: 7,
       borderRadius: 12,
       alignItems: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -787,7 +800,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     estimateBox: {
       marginTop: 16,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 16,
       padding: 14,
       borderWidth: 1,
@@ -807,7 +820,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       fontVariant: ['tabular-nums'],
     },
     feeItemText: { color: t.textPrimary, fontSize: 13, fontWeight: '700' },
-    feeLabelMuted: { color: t.textMuted, fontSize: 12, fontWeight: '600' },
+    feeLabelMuted: { color: mutedText, fontSize: 12, fontWeight: '600' },
     feeValueMuted: {
       color: t.textSecondary,
       fontSize: 12,
@@ -820,7 +833,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     closeBtn: {
       padding: 6,
       borderRadius: 999,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -847,13 +860,13 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       justifyContent: 'flex-end',
     },
     modalCard: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       padding: 20,
       paddingBottom: 28,
       borderWidth: 1,
-      borderColor: t.borderStrong,
+      borderColor: t.borderStrong ?? t.border,
     },
     modalTitle: { color: t.textPrimary, fontSize: 18, fontWeight: '800' },
     modalSub: {
@@ -873,11 +886,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     loadingText: { color: t.textSecondary, fontSize: 12, fontWeight: '700' },
     bankBox: {
       marginTop: 16,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 18,
       padding: 14,
       borderWidth: 1,
-      borderColor: t.borderStrong,
+      borderColor: t.borderStrong ?? t.border,
     },
     bankHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
     bankBoxHeader: {
