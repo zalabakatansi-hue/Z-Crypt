@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  StatusBar,
   Alert,
   ActivityIndicator,
   NativeModules,
@@ -27,6 +28,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
+import { ZCryptBackdrop } from '../../components/ZCryptBackdrop';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
@@ -170,6 +172,12 @@ export default function AccountSecurityScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <StatusBar
+        barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
+        backgroundColor="transparent"
+        translucent
+      />
+      <ZCryptBackdrop theme={theme} showCandles />
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.pageTitle}>Account & Security</Text>
 
@@ -349,7 +357,7 @@ export default function AccountSecurityScreen() {
                 <CoinIcon symbol="BNB" size={28} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.addrTitle}>BNB / Ethereum / USDC / USDT</Text>
-                  <Text style={styles.addrValue} numberOfLines={1}>
+                  <Text style={[styles.addrValue, styles.tabularNums]} numberOfLines={1}>
                     {wallet.addresses.evm}
                   </Text>
                 </View>
@@ -365,7 +373,7 @@ export default function AccountSecurityScreen() {
                 <CoinIcon symbol="SOL" size={28} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.addrTitle}>Solana Mainnet</Text>
-                  <Text style={styles.addrValue} numberOfLines={1}>
+                  <Text style={[styles.addrValue, styles.tabularNums]} numberOfLines={1}>
                     {wallet.addresses.solana}
                   </Text>
                 </View>
@@ -381,7 +389,7 @@ export default function AccountSecurityScreen() {
                 <CoinIcon symbol="BTC" size={28} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.addrTitle}>Bitcoin Native</Text>
-                  <Text style={styles.addrValue} numberOfLines={1}>
+                  <Text style={[styles.addrValue, styles.tabularNums]} numberOfLines={1}>
                     {wallet.addresses.bitcoin}
                   </Text>
                 </View>
@@ -398,7 +406,7 @@ export default function AccountSecurityScreen() {
                   <CoinIcon symbol="TON" size={28} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.addrTitle}>TON Mainnet</Text>
-                    <Text style={styles.addrValue} numberOfLines={1}>
+                    <Text style={[styles.addrValue, styles.tabularNums]} numberOfLines={1}>
                       {tonAddress}
                     </Text>
                   </View>
@@ -421,11 +429,12 @@ export default function AccountSecurityScreen() {
 }
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
-  const pillBg = scheme === 'dark' ? '#07291E' : '#DCFCE7';
+  const pillBg = scheme === 'dark' ? 'rgba(7, 41, 30, 0.88)' : 'rgba(220, 252, 231, 0.92)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 24 },
+    scroll: { padding: 16, paddingBottom: 104 },
     pageTitle: {
       color: t.textPrimary,
       fontSize: 22,
@@ -433,11 +442,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       marginBottom: 16,
     },
     card: {
-      backgroundColor: t.card,
-      borderRadius: 18,
+      backgroundColor: t.bgCard,
+      borderRadius: 22,
       padding: 16,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
       marginBottom: 12,
     },
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
@@ -446,7 +455,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     cardSub: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
     themePills: {
       flexDirection: 'row',
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderRadius: 999,
       borderWidth: 1,
       borderColor: t.border,
@@ -508,8 +517,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 10,
-      backgroundColor: t.card,
-      borderRadius: 15,
+      backgroundColor: t.bgCard,
+      borderRadius: 18,
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
