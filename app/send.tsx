@@ -27,6 +27,7 @@ import { useRouter } from 'expo-router';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
 import { CoinIcon } from '../components/CoinIcon';
+import { ZCryptBackdrop } from '../components/ZCryptBackdrop';
 import {
   getStoredPasskeyWallet,
   enrollOrUnlockPasskeyWallet,
@@ -122,7 +123,6 @@ function isValidAddressForAsset(symbol: SupportedAsset, addr: string): boolean {
   if (symbol === 'SOL') {
     return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
   }
-  // USDC / USDT can be EVM or Base58
   return /^0x[a-fA-F0-9]{40}$/.test(value) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value);
 }
 
@@ -298,11 +298,14 @@ export default function SendCryptoScreen() {
   ]);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
           <ArrowLeft size={22} color={theme.textPrimary} />
@@ -350,7 +353,7 @@ export default function SendCryptoScreen() {
 
           <Text style={[styles.label, { marginTop: 16 }]}>AMOUNT ({selectedAsset.symbol})</Text>
           <TextInput
-            style={styles.amountInput}
+            style={[styles.amountInput, styles.tabularNums]}
             value={amount}
             onChangeText={setAmount}
             placeholder="0.00"
@@ -361,7 +364,7 @@ export default function SendCryptoScreen() {
           <View style={styles.feeBreakdownBox}>
             <View style={styles.feeRow}>
               <Text style={styles.feeLabel}>Network Fee</Text>
-              <Text style={styles.feeVal}>
+              <Text style={[styles.feeVal, styles.tabularNums]}>
                 {sendQuote.networkOrBankCost} {selectedAsset.symbol}
               </Text>
             </View>
@@ -369,13 +372,13 @@ export default function SendCryptoScreen() {
               <Text style={styles.feeLabel}>
                 Z-Crypt Fee (${ZCRYPT_FEE_CONFIG.sendConvenienceFeeUsd.toFixed(2)})
               </Text>
-              <Text style={styles.feeVal}>
+              <Text style={[styles.feeVal, styles.tabularNums]}>
                 {sendQuote.platformFee} {selectedAsset.symbol}
               </Text>
             </View>
             <View style={[styles.feeRow, styles.feeRowLast]}>
               <Text style={styles.feeLabelStrong}>Recipient Receives</Text>
-              <Text style={styles.feeValHighlight}>
+              <Text style={[styles.feeValHighlight, styles.tabularNums]}>
                 {sendQuote.netUserReceives} {selectedAsset.symbol}
               </Text>
             </View>
@@ -422,6 +425,7 @@ export default function SendCryptoScreen() {
       <Modal
         visible={scannerOpen}
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setScannerOpen(false)}
       >
         <View style={styles.scannerContainer}>
@@ -457,23 +461,35 @@ export default function SendCryptoScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
-  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+  const cardBg = t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
+  const emeraldTintBg = isDark ? 'rgba(7, 41, 30, 0.9)' : 'rgba(220, 252, 231, 0.94)';
+  const cyanTintBg = isDark ? 'rgba(7, 31, 41, 0.9)' : 'rgba(224, 242, 254, 0.94)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 28 },
+    scroll: { padding: 16 },
     backBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
     headerTitle: { color: t.textPrimary, fontSize: 20, fontWeight: '800' },
     card: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderRadius: 20,
       padding: 16,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
       marginBottom: 16,
     },
-    label: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.7, marginBottom: 8 },
+    label: {
+      color: t.textSecondary,
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      marginBottom: 8,
+    },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
       flexDirection: 'row',
@@ -482,7 +498,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       paddingHorizontal: 12,
       paddingVertical: 8,
       borderRadius: 12,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -510,7 +526,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     scanBtnText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
     input: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -520,7 +536,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       fontSize: 14,
     },
     amountInput: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -532,7 +548,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     feeBreakdownBox: {
       marginTop: 14,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderRadius: 14,
       padding: 12,
       borderWidth: 1,
@@ -561,12 +577,12 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       gap: 8,
       backgroundColor: t.neonGreen,
       paddingVertical: 15,
-      borderRadius: 16,
+      borderRadius: 999,
     },
     sendBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
     receiptCard: {
       marginTop: 16,
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderRadius: 18,
       padding: 16,
       borderWidth: 1,
