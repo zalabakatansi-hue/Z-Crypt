@@ -1,3 +1,4 @@
+// File: app/kyc.tsx
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
@@ -28,6 +29,9 @@ import {
   X,
   ShieldCheck,
   ExternalLink,
+  Clock,
+  AlertTriangle,
+  RotateCcw,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -54,7 +58,15 @@ import { pushStatusAlert } from '../services/alertsStorage';
 import { quidaxApi } from '../services/quidaxApi';
 import { useAuth } from '../services/authContext';
 
-const POSE_STEPS: {
+/**
+ * Enable only after Ninja approves Advanced fields (selfie image matching & DOB check).
+ */
+const NINJA_ADVANCED_ENABLED = false;
+const PRIVACY_NOTICE_URL = 'https://zcrypt.ng/privacy';
+
+type KycUiState = 'IDLE' | 'PENDING' | 'VERIFIED' | 'FAILED' | 'UNDERAGE';
+
+const POSE_STEPS: readonly {
   key: HeadPoseDirection;
   label: string;
   instruction: string;
@@ -84,7 +96,7 @@ const POSE_STEPS: {
     instruction: 'Tilt your head UP',
     icon: MoveUp,
   },
-];
+] as const;
 
 function splitFullName(rawName?: string | null): {
   lastName: string;
@@ -108,6 +120,32 @@ function splitFullName(rawName?: string | null): {
   };
 }
 
+function extractAgeFromSummary(summary: NinjaProfileSummary | null): number | null {
+  if (!summary) return null;
+  const record = summary as unknown as Record<string, unknown>;
+  const rawAge = record.age ?? record.userAge;
+  if (typeof rawAge === 'number' && Number.isFinite(rawAge)) return rawAge;
+  if (typeof rawAge === 'string' && rawAge.trim()) {
+    const n = Number(rawAge);
+    if (Number.isFinite(n)) return n;
+  }
+  const rawDob = record.dob ?? record.dateOfBirth ?? record.birthDate;
+  if (typeof rawDob === 'string' && rawDob.trim()) {
+    const parsed = Date.parse(rawDob);
+    if (!Number.isNaN(parsed)) {
+      const dobDate = new Date(parsed);
+      const now = new Date();
+      let age = now.getFullYear() - dobDate.getFullYear();
+      const monthDiff = now.getMonth() - dobDate.getMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < dobDate.getDate())) {
+        age -= 1;
+      }
+      return age;
+    }
+  }
+  return null;
+}
+
 export default function NinKycScreen() {
   const router = useRouter();
   const { user, refreshUser } = useAuth();
@@ -122,20 +160,25 @@ export default function NinKycScreen() {
 
   const [existingVerifiedLabel, setExistingVerifiedLabel] = useState<string | null>(null);
   const [ninjaSummary, setNinjaSummary] = useState<NinjaProfileSummary | null>(null);
-  const [consentGiven, setConsentGiven] = useState(false);
+  const [kycState, setKycState] = useState<KycUiState>('IDLE');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  // Unchecked consent checkbox directly above Verify Identity (never pre-ticked)
+  const [consentChecked, setConsentChecked] = useState(false);
 
   // Step 1: 11-digit NIN + Separated Legal Name + NIN Photo (Camera / Gallery / Files)
   const [nin, setNin] = useState('');
   const [lastName, setLastName] = useState('');
   const [middleName, setMiddleName] = useState('');
   const [firstName, setFirstName] = useState('');
+  const [dobInput, setDobInput] = useState('');
   const [ninDocUri, setNinDocUri] = useState<string | null>(null);
   const [ninDocName, setNinDocName] = useState('');
   const [ninDocSource, setNinDocSource] = useState<'camera' | 'gallery' | 'files'>('camera');
   const [ninSubmitted, setNinSubmitted] = useState(false);
   const [submittingStep1, setSubmittingStep1] = useState(false);
 
-  // Step 2: Guided Live Biometric Selfie Modal (Left, Right, Down, Up)
+  // Advanced / Biometric slot (disabled behind NINJA_ADVANCED_ENABLED until approved)
   const [biometricModalVisible, setBiometricModalVisible] = useState(false);
   const [completedPoses, setCompletedPoses] = useState<Record<HeadPoseDirection, boolean>>({
     left: false,
@@ -148,7 +191,7 @@ export default function NinKycScreen() {
   const [selfieBase64, setSelfieBase64] = useState<string | undefined>(undefined);
   const [capturingSelfie, setCapturingSelfie] = useState(false);
 
-  // Step 3: Final Submission & Hosted Fallback
+  // Final Submission & Hosted Fallback
   const [submittingFinal, setSubmittingFinal] = useState(false);
   const [openingHostedLink, setOpeningHostedLink] = useState(false);
 
@@ -175,6 +218,10 @@ export default function NinKycScreen() {
       if (active && cached && (cached.status === 'VERIFIED' || cached.fullName)) {
         const suffix = cached.maskedNin ? ` (${cached.maskedNin})` : '';
         setExistingVerifiedLabel(`${cached.fullName || 'NIN Profile'}${suffix} • ${cached.status}`);
+        if (cached.status === 'VERIFIED') {
+          setKycState('VERIFIED');
+          setStatusMessage('Identity verified via Ninja Basic.');
+        }
       }
 
       const liveStatus = await fetchNinjaStatus().catch(() => null);
@@ -186,6 +233,14 @@ export default function NinKycScreen() {
 
       const suffix = synced.maskedNin ? ` (${synced.maskedNin})` : '';
       setExistingVerifiedLabel(`${synced.fullName || 'NIN Profile'}${suffix} • ${synced.status}`);
+
+      if (liveStatus.status === 'VERIFIED') {
+        setKycState('VERIFIED');
+        setStatusMessage('Identity verified via Ninja Basic.');
+      } else if (liveStatus.status === 'PENDING') {
+        setKycState('PENDING');
+        setStatusMessage(liveStatus.reason || 'Verification is pending confirmation.');
+      }
     })();
 
     return () => {
@@ -208,6 +263,19 @@ export default function NinKycScreen() {
       setSelfieUri(null);
       setSelfieBase64(undefined);
       attemptIdempotencyRef.current = createIdempotencyKey('nin_kyc');
+    }
+  };
+
+  const handleOpenPrivacyNotice = async () => {
+    try {
+      const supported = await Linking.canOpenURL(PRIVACY_NOTICE_URL);
+      if (supported) {
+        await Linking.openURL(PRIVACY_NOTICE_URL);
+      } else {
+        Alert.alert('Privacy Notice', `Visit ${PRIVACY_NOTICE_URL} to read our Privacy Notice.`);
+      }
+    } catch {
+      Alert.alert('Privacy Notice', `Visit ${PRIVACY_NOTICE_URL} to read our Privacy Notice.`);
     }
   };
 
@@ -279,13 +347,6 @@ export default function NinKycScreen() {
       );
       return;
     }
-    if (!consentGiven) {
-      Alert.alert(
-        'Consent Required',
-        'Confirm your NDPA verification consent before submitting your NIN.'
-      );
-      return;
-    }
     if (!ninDocUri) {
       Alert.alert(
         'NIN Photo Required',
@@ -296,7 +357,7 @@ export default function NinKycScreen() {
 
     setSubmittingStep1(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, 120));
       if (!isMountedRef.current) return;
       setNin(cleanNin);
       setNinSubmitted(true);
@@ -306,8 +367,11 @@ export default function NinKycScreen() {
   };
 
   const openBiometricSelfieModal = async () => {
-    if (!ninSubmitted) {
-      Alert.alert('Step 1 Required', 'Submit your 11-digit NIN and NIN photo first.');
+    if (!NINJA_ADVANCED_ENABLED) {
+      Alert.alert(
+        'Advanced Verification Disabled',
+        'Selfie image matching and DOB comparison are enabled once Ninja approves Advanced access.'
+      );
       return;
     }
     if (!cameraPermission?.granted) {
@@ -381,53 +445,74 @@ export default function NinKycScreen() {
         return;
       }
       await Linking.openURL(hostedUrl);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (isMountedRef.current) {
-        Alert.alert(
-          'Hosted Verification Unavailable',
-          err?.message || 'Could not generate a Ninja hosted link right now.'
-        );
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Could not generate a Ninja hosted link right now.';
+        Alert.alert('Hosted Verification Unavailable', msg);
       }
     } finally {
       if (isMountedRef.current) setOpeningHostedLink(false);
     }
   };
 
-  const handleFinalSubmit = async () => {
-    if (!ninSubmitted || !ninDocUri) {
-      Alert.alert('Step 1 Incomplete', 'Submit your 11-digit NIN and NIN photo first.');
-      return;
-    }
-    if (!consentGiven) {
-      Alert.alert('Consent Required', 'Confirm your NDPA verification consent to continue.');
-      return;
-    }
-    if (!selfieUri || !allPosesDone) {
+  const handleVerifyIdentity = async () => {
+    const cleanNin = normalizeNin(nin);
+    const cleanLast = lastName.trim();
+    const cleanFirst = firstName.trim();
+
+    if (!consentChecked) {
       Alert.alert(
-        'Live Biometric Selfie Required',
-        'Complete Left, Right, Down, and Up head tilts and take your live biometric photo.'
+        'Consent Required',
+        'Tick the consent checkbox above "Verify Identity" before submitting your NIN.'
       );
+      return;
+    }
+    if (!isValidNin(cleanNin)) {
+      Alert.alert('Invalid NIN', 'Please enter your 11-digit National Identification Number.');
+      return;
+    }
+    if (cleanLast.length < 2 || cleanFirst.length < 2) {
+      Alert.alert(
+        'Missing Legal Name',
+        'Please enter your legal Last Name (Surname) and First Name as shown on your NIN.'
+      );
+      return;
+    }
+    if (!ninSubmitted || !ninDocUri) {
+      Alert.alert('Step 1 Incomplete', 'Confirm your 11-digit NIN and NIN photo first.');
       return;
     }
 
     setSubmittingFinal(true);
+    setKycState('PENDING');
+    setStatusMessage('Checking your NIN with Ninja Basic…');
+
     try {
-      const cleanNin = normalizeNin(nin);
-      const cleanLast = lastName.trim();
-      const cleanMiddle = middleName.trim();
-      const cleanFirst = firstName.trim();
       const cleanFullName = getFormattedFullName();
       const verifiedAt = new Date().toISOString();
 
       const summary = await submitNinVerification({
         nin: cleanNin,
         consentGiven: true,
-        selfieBase64,
+        selfieBase64: NINJA_ADVANCED_ENABLED ? selfieBase64 : undefined,
         idempotencyKey: attemptIdempotencyRef.current,
       });
 
       if (!isMountedRef.current) return;
       setNinjaSummary(summary);
+
+      // Enforce 18+ age gate immediately when age or DOB is returned
+      const age = extractAgeFromSummary(summary);
+      if (age !== null && age < 18) {
+        setKycState('UNDERAGE');
+        setStatusMessage(
+          `Verification blocked: Z-Crypt requires users to be 18 or older (detected age: ${age}).`
+        );
+        return;
+      }
 
       const synced = await syncNinjaSummaryToStorage(
         {
@@ -439,8 +524,8 @@ export default function NinKycScreen() {
         {
           fullName: cleanFullName,
           ninDocumentUri: ninDocUri,
-          selfieUri,
-          livenessPoses: ['left', 'right', 'down', 'up'],
+          selfieUri: NINJA_ADVANCED_ENABLED ? selfieUri || undefined : undefined,
+          livenessPoses: NINJA_ADVANCED_ENABLED ? ['left', 'right', 'down', 'up'] : undefined,
         }
       );
 
@@ -466,72 +551,67 @@ export default function NinKycScreen() {
       }
 
       if (summary.status === 'VERIFIED') {
+        setKycState('VERIFIED');
+        setStatusMessage('Identity verified via Ninja Basic. Full NGN limits are active.');
         await pushStatusAlert(
-          'NIN & Biometric KYC Verified',
+          'NIN KYC Verified',
           `${synced.fullName || cleanFullName} • NGN on/off-ramp limits active`
-        );
-        Alert.alert(
-          'Verification Complete',
-          'Your NIN has been verified via Ninja.',
-          [{ text: 'Continue', onPress: () => router.back() }]
         );
         return;
       }
 
       if (summary.status === 'PENDING') {
+        setKycState('PENDING');
+        setStatusMessage(
+          summary.reason || 'Your NIN check is pending confirmation. Refresh or check back shortly.'
+        );
         await pushStatusAlert(
           'NIN Verification Pending',
           `${synced.maskedNin} • Awaiting Ninja confirmation`
         );
-        Alert.alert(
-          'Verification Pending',
-          summary.reason || 'Your NIN check is pending confirmation. We will update your profile.',
-          [
-            ...(summary.hostedUrl
-              ? [{ text: 'Open Hosted Check', onPress: () => void handleOpenHostedFallback() }]
-              : []),
-            { text: 'Done', onPress: () => router.back() },
-          ]
-        );
         return;
       }
 
-      if (summary.status === 'UNAVAILABLE') {
-        Alert.alert(
-          'Quota / Service Unavailable',
-          summary.reason ||
-            'Ninja lookup quota or service is currently unavailable. You can use hosted verification.',
-          [
-            { text: 'Hosted Check', onPress: () => void handleOpenHostedFallback() },
-            { text: 'Close', style: 'cancel' },
-          ]
-        );
-        return;
-      }
-
-      Alert.alert(
-        'Verification Rejected',
-        summary.reason || 'Your NIN details could not be verified. Check your name and NIN.'
+      setKycState('FAILED');
+      setStatusMessage(
+        summary.reason ||
+          'Ninja could not verify your NIN details. Check your 11-digit NIN and retry.'
       );
-    } catch (err: any) {
-      if (isMountedRef.current) {
-        Alert.alert('Submission Failed', err?.message || 'Could not complete KYC submission.');
-      }
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      const msg =
+        err instanceof Error ? err.message : 'Could not complete NIN verification.';
+      setKycState('FAILED');
+      setStatusMessage(msg);
     } finally {
       if (isMountedRef.current) setSubmittingFinal(false);
     }
   };
 
+  const handleRetryReset = () => {
+    attemptIdempotencyRef.current = createIdempotencyKey('nin_kyc');
+    setNinSubmitted(false);
+    setKycState('IDLE');
+    setStatusMessage(null);
+  };
+
   const currentPose = POSE_STEPS[activePoseIndex] || POSE_STEPS[0];
   const CurrentPoseIcon = currentPose.icon;
 
+  const canVerifyIdentity =
+    consentChecked &&
+    ninSubmitted &&
+    Boolean(ninDocUri) &&
+    isValidNin(normalizeNin(nin)) &&
+    !submittingFinal;
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.bg}
       />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
             <ArrowLeft size={20} color={theme.textPrimary} />
@@ -549,10 +629,52 @@ export default function NinKycScreen() {
           </View>
         )}
 
+        {/* VERIFICATION STATE CARD (Pending / Verified / Failed / Underage) */}
+        {kycState !== 'IDLE' && (
+          <View
+            style={[
+              styles.stateCard,
+              kycState === 'VERIFIED' && styles.stateCardVerified,
+              kycState === 'PENDING' && styles.stateCardPending,
+              (kycState === 'FAILED' || kycState === 'UNDERAGE') && styles.stateCardFailed,
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <View style={styles.rowGap}>
+                {kycState === 'VERIFIED' ? (
+                  <CheckCircle2 size={20} color={theme.neonGreen} />
+                ) : kycState === 'PENDING' ? (
+                  <Clock size={20} color={theme.neonCyan} />
+                ) : (
+                  <AlertTriangle size={20} color="#F87171" />
+                )}
+                <Text style={styles.stateTitle}>
+                  {kycState === 'VERIFIED'
+                    ? 'Verified'
+                    : kycState === 'PENDING'
+                      ? 'Pending Verification'
+                      : kycState === 'UNDERAGE'
+                        ? '18+ Requirement Not Met'
+                        : 'Verification Failed'}
+                </Text>
+              </View>
+              {kycState !== 'VERIFIED' && (
+                <TouchableOpacity style={styles.retryChip} onPress={handleRetryReset}>
+                  <RotateCcw size={13} color={theme.textPrimary} />
+                  <Text style={styles.retryChipText}>Retry</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {statusMessage ? (
+              <Text style={styles.stateMessage}>{statusMessage}</Text>
+            ) : null}
+          </View>
+        )}
+
         {/* STEP 1: NIN NUMBER, SEPARATED NAME & NIN PHOTO */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
-            <Text style={styles.stepLabel}>STEP 1 • NIN &amp; NIN PHOTO</Text>
+            <Text style={styles.stepLabel}>STEP 1 • NIN BASIC &amp; DOCUMENT</Text>
             {ninSubmitted && <CheckCircle2 size={16} color={theme.neonGreen} />}
           </View>
 
@@ -614,21 +736,7 @@ export default function NinKycScreen() {
             editable={!ninSubmitted}
           />
 
-          <TouchableOpacity
-            style={styles.consentRow}
-            disabled={ninSubmitted}
-            onPress={() => setConsentGiven((prev) => !prev)}
-          >
-            <View style={[styles.consentBox, consentGiven && styles.consentBoxActive]}>
-              {consentGiven && <CheckCircle2 size={14} color={theme.darkTextOnNeon} />}
-            </View>
-            <Text style={styles.consentText}>
-              I consent to ZCRYPT LABS LIMITED verifying my NIN via Ninja for compliance. Raw NIN
-              is never stored on this device.
-            </Text>
-          </TouchableOpacity>
-
-          <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
+          <Text style={[styles.fieldLabel, { marginTop: 12 }]}>
             NIN PHOTO (LIVE PHOTO, GALLERY, OR FILES)
           </Text>
 
@@ -676,72 +784,94 @@ export default function NinKycScreen() {
               )}
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity
-              style={styles.editLinkBtn}
-              onPress={() => {
-                setNinSubmitted(false);
-                setSelfieUri(null);
-                setSelfieBase64(undefined);
-                attemptIdempotencyRef.current = createIdempotencyKey('nin_kyc');
-              }}
-            >
+            <TouchableOpacity style={styles.editLinkBtn} onPress={handleRetryReset}>
               <Text style={styles.editLinkText}>Change NIN or Photo</Text>
             </TouchableOpacity>
           )}
         </View>
 
-        {/* STEP 2: LIVE BIOMETRIC SELFIE (LEFT, RIGHT, DOWN, UP) */}
-        <View style={[styles.card, !ninSubmitted && styles.lockedCard]}>
+        {/* FEATURE-FLAGGED ADVANCED SLOT (DISABLED UNTIL NINJA APPROVES) */}
+        <View style={[styles.card, !NINJA_ADVANCED_ENABLED && styles.lockedCard]}>
           <View style={styles.rowBetween}>
-            <Text style={styles.stepLabel}>STEP 2 • LIVE BIOMETRIC SELFIE</Text>
-            {selfieUri && <CheckCircle2 size={16} color={theme.neonGreen} />}
+            <Text style={styles.stepLabel}>
+              ADVANCED SLOT • SELFIE &amp; DOB CHECK
+            </Text>
+            <Text style={styles.flagBadge}>
+              {NINJA_ADVANCED_ENABLED ? 'ENABLED' : 'PENDING APPROVAL'}
+            </Text>
           </View>
 
           <Text style={styles.helperText}>
-            {ninSubmitted
-              ? 'Open the live photo screen and move/tilt your head Left, Right, Down, and Up before taking your live selfie.'
-              : 'Confirm your 11-digit NIN, consent, and NIN photo in Step 1 first to open the live biometric photo screen.'}
+            {NINJA_ADVANCED_ENABLED
+              ? 'Capture a live biometric selfie with Left, Right, Down, and Up head tilts and confirm your date of birth.'
+              : 'Disabled until Ninja approves Advanced access. Basic NIN verification (names, gender, 18+ age gate) is active above.'}
           </Text>
 
-          <TouchableOpacity
-            style={[styles.biometricOpenBtn, !ninSubmitted && styles.disabledBtn]}
-            disabled={!ninSubmitted}
-            onPress={openBiometricSelfieModal}
-          >
-            <Camera size={18} color={theme.darkTextOnNeon} />
-            <Text style={styles.biometricOpenText}>
-              {selfieUri
-                ? 'Retake Live Biometric Selfie'
-                : 'Open Live Biometric Photo (Left, Right, Down, Up)'}
-            </Text>
-          </TouchableOpacity>
-
-          {selfieUri && (
-            <View style={styles.previewBox}>
-              <Image source={{ uri: selfieUri }} style={styles.selfieThumb} resizeMode="cover" />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.previewTitle}>Live Biometric Photo Captured</Text>
-                <Text style={styles.previewSub}>Head movements: Left • Right • Down • Up</Text>
-              </View>
-            </View>
+          {NINJA_ADVANCED_ENABLED && (
+            <>
+              <TextInput
+                style={styles.input}
+                value={dobInput}
+                onChangeText={setDobInput}
+                placeholder="YYYY-MM-DD (DOB comparison)"
+                placeholderTextColor={theme.textSecondary}
+              />
+              <TouchableOpacity
+                style={styles.biometricOpenBtn}
+                onPress={openBiometricSelfieModal}
+              >
+                <Camera size={18} color={theme.darkTextOnNeon} />
+                <Text style={styles.biometricOpenText}>
+                  {selfieUri ? 'Retake Live Selfie' : 'Open Live Selfie Capture'}
+                </Text>
+              </TouchableOpacity>
+              {selfieUri && (
+                <View style={styles.previewBox}>
+                  <Image source={{ uri: selfieUri }} style={styles.selfieThumb} resizeMode="cover" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.previewTitle}>Live Biometric Photo Captured</Text>
+                    <Text style={styles.previewSub}>Head movements: Left • Right • Down • Up</Text>
+                  </View>
+                </View>
+              )}
+            </>
           )}
         </View>
 
-        {/* STEP 3: FINAL SUBMIT */}
+        {/* UNCHECKED CONSENT CHECKBOX DIRECTLY ABOVE VERIFY IDENTITY */}
+        <View style={styles.consentCard}>
+          <TouchableOpacity
+            style={styles.consentRow}
+            activeOpacity={0.8}
+            onPress={() => setConsentChecked((prev) => !prev)}
+          >
+            <View style={[styles.consentBox, consentChecked && styles.consentBoxActive]}>
+              {consentChecked && <CheckCircle2 size={14} color={theme.darkTextOnNeon} />}
+            </View>
+            <Text style={styles.consentText}>
+              I agree to let ZCRYPT LABS LIMITED verify my identity using my NIN through Ninja, and I
+              have read the Privacy Notice.
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.privacyLinkRow} onPress={handleOpenPrivacyNotice}>
+            <Text style={styles.privacyLinkText}>Read Privacy Notice (zcrypt.ng/privacy)</Text>
+            <ExternalLink size={13} color={theme.neonCyan} />
+          </TouchableOpacity>
+        </View>
+
+        {/* PRIMARY VERIFY IDENTITY BUTTON */}
         <TouchableOpacity
-          style={[
-            styles.submitBtn,
-            (!ninSubmitted || !selfieUri || !consentGiven || submittingFinal) && styles.disabledBtn,
-          ]}
-          disabled={!ninSubmitted || !selfieUri || !consentGiven || submittingFinal}
-          onPress={handleFinalSubmit}
+          style={[styles.submitBtn, !canVerifyIdentity && styles.disabledBtn]}
+          disabled={!canVerifyIdentity}
+          onPress={handleVerifyIdentity}
         >
           {submittingFinal ? (
             <ActivityIndicator color={theme.darkTextOnNeon} />
           ) : (
             <>
               <KeyRound size={17} color={theme.darkTextOnNeon} />
-              <Text style={styles.submitBtnText}>Verify NIN via Ninja</Text>
+              <Text style={styles.submitBtnText}>Verify Identity</Text>
             </>
           )}
         </TouchableOpacity>
@@ -762,13 +892,13 @@ export default function NinKycScreen() {
         </TouchableOpacity>
       </ScrollView>
 
-      {/* LIVE BIOMETRIC SELFIE POPUP SCREEN */}
+      {/* FEATURE-FLAGGED LIVE BIOMETRIC MODAL */}
       <Modal
-        visible={biometricModalVisible}
+        visible={biometricModalVisible && NINJA_ADVANCED_ENABLED}
         animationType="slide"
         onRequestClose={() => setBiometricModalVisible(false)}
       >
-        <SafeAreaView style={styles.modalContainer}>
+        <SafeAreaView style={styles.modalContainer} edges={['top', 'left', 'right']}>
           <StatusBar
             barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
             backgroundColor={theme.bg}
@@ -837,7 +967,7 @@ export default function NinKycScreen() {
                 {capturingSelfie ? (
                   <ActivityIndicator color={theme.darkTextOnNeon} />
                 ) : (
-                  <Text style={styles.capturePhotoBtnText}>Take &amp; Submit Live Photo</Text>
+                  <Text style={styles.capturePhotoBtnText}>Take &amp; Save Live Photo</Text>
                 )}
               </TouchableOpacity>
             )}
@@ -886,6 +1016,38 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       marginBottom: 14,
     },
     verifiedBannerText: { color: t.neonGreen, fontSize: 12, fontWeight: '800', flex: 1 },
+    stateCard: {
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      marginBottom: 14,
+    },
+    stateCardVerified: {
+      backgroundColor: emeraldTintBg,
+      borderColor: t.neonGreen,
+    },
+    stateCardPending: {
+      backgroundColor: cyanTintBg,
+      borderColor: t.neonCyan,
+    },
+    stateCardFailed: {
+      backgroundColor: 'rgba(248, 113, 113, 0.1)',
+      borderColor: 'rgba(248, 113, 113, 0.45)',
+    },
+    stateTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '900' },
+    stateMessage: { color: t.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 8 },
+    retryChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: t.cardElevated,
+      borderWidth: 1,
+      borderColor: t.border,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    retryChipText: { color: t.textPrimary, fontSize: 11, fontWeight: '800' },
     card: {
       backgroundColor: t.card,
       borderRadius: 18,
@@ -894,9 +1056,21 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
       marginBottom: 14,
     },
-    lockedCard: { opacity: 0.6 },
-    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    lockedCard: { opacity: 0.72 },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+    rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
     stepLabel: { color: t.neonCyan, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
+    flagBadge: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      backgroundColor: t.cardElevated,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: t.border,
+    },
     fieldLabel: { color: t.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
     input: {
       color: t.textPrimary,
@@ -910,11 +1084,18 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.border,
       marginTop: 8,
     },
+    consentCard: {
+      backgroundColor: t.card,
+      borderRadius: 16,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      marginBottom: 10,
+    },
     consentRow: {
       flexDirection: 'row',
       alignItems: 'flex-start',
       gap: 10,
-      marginTop: 14,
     },
     consentBox: {
       width: 20,
@@ -933,10 +1114,19 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     consentText: {
       flex: 1,
-      color: t.textSecondary,
+      color: t.textPrimary,
       fontSize: 12,
-      lineHeight: 17,
+      lineHeight: 18,
+      fontWeight: '600',
     },
+    privacyLinkRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 8,
+      paddingLeft: 30,
+    },
+    privacyLinkText: { color: t.neonCyan, fontSize: 12, fontWeight: '700' },
     pickerRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
     pickerBtn: {
       flex: 1,
