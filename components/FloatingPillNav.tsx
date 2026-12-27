@@ -31,6 +31,10 @@ export function FloatingPillNav({
     ? 'rgba(248, 252, 250, 0.98)'
     : 'rgba(9, 17, 27, 0.97)';
 
+  const scrimBg = isLight
+    ? 'rgba(244, 248, 246, 0.72)'
+    : 'rgba(5, 9, 14, 0.68)';
+
   const visibleRoutes = state.routes
     .map((route, index) => ({ route, index }))
     .filter(({ route }) => {
@@ -49,11 +53,11 @@ export function FloatingPillNav({
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
         styles.outer,
         {
-          backgroundColor: theme.bg,
-          borderTopColor: theme.border,
+          backgroundColor: scrimBg,
           paddingBottom: Math.max(insets.bottom, 12),
         },
       ]}
@@ -132,10 +136,13 @@ export function FloatingPillNav({
 
 const styles = StyleSheet.create({
   outer: {
-    width: '100%',
-    paddingTop: 8,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 50,
+    paddingTop: 10,
     paddingHorizontal: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
   },
   pillShell: {
@@ -150,12 +157,12 @@ const styles = StyleSheet.create({
     ...Platform.select({
       ios: {
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.12,
-        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.14,
+        shadowRadius: 18,
       },
       android: {
-        elevation: 10,
+        elevation: 14,
       },
     }),
   },
