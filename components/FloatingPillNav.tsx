@@ -1,12 +1,13 @@
 // File: components/FloatingPillNav.tsx
 import React from 'react';
-import { View, TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, Text, StyleSheet, Platform } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppTheme } from '../constants/theme';
 
 interface FloatingPillNavProps extends Partial<BottomTabBarProps> {
   theme: AppTheme;
+  visible?: boolean;
 }
 
 export function FloatingPillNav({
@@ -14,18 +15,34 @@ export function FloatingPillNav({
   descriptors,
   navigation,
   theme,
+  visible = true,
 }: FloatingPillNavProps) {
   const insets = useSafeAreaInsets();
 
-  if (!state || !descriptors || !navigation) {
+  if (!visible || !state || !descriptors || !navigation) {
     return null;
   }
+
+  const isLight =
+    theme.bg.toLowerCase().startsWith('#f') ||
+    theme.bg.toLowerCase().startsWith('#e');
+
+  const shellBg = isLight
+    ? 'rgba(248, 252, 250, 0.97)'
+    : 'rgba(9, 17, 27, 0.96)';
+
+  const scrimBg = isLight
+    ? 'rgba(244, 248, 246, 0.78)'
+    : 'rgba(5, 9, 14, 0.72)';
 
   const visibleRoutes = state.routes
     .map((route, index) => ({ route, index }))
     .filter(({ route }) => {
+      if (route.name === 'profile') return false;
       const options = descriptors[route.key]?.options as
-        | (BottomTabBarProps['descriptors'][string]['options'] & { href?: string | null })
+        | (BottomTabBarProps['descriptors'][string]['options'] & {
+            href?: string | null;
+          })
         | undefined;
       return options?.href !== null;
     });
@@ -39,14 +56,17 @@ export function FloatingPillNav({
       pointerEvents="box-none"
       style={[
         styles.outer,
-        { paddingBottom: Math.max(insets.bottom, 12) },
+        {
+          paddingBottom: Math.max(insets.bottom, 12),
+          backgroundColor: scrimBg,
+        },
       ]}
     >
       <View
         style={[
           styles.pillShell,
           {
-            backgroundColor: theme.headerBg,
+            backgroundColor: shellBg,
             borderColor: theme.borderStrong,
           },
         ]}
@@ -74,7 +94,7 @@ export function FloatingPillNav({
             }
           };
 
-          const color = isFocused ? theme.emerald : theme.textMuted;
+          const color = isFocused ? theme.neonGreen : theme.textSecondary;
 
           return (
             <TouchableOpacity
@@ -84,8 +104,10 @@ export function FloatingPillNav({
               style={[
                 styles.item,
                 isFocused && {
-                  backgroundColor: theme.spotlightEmerald,
-                  borderColor: theme.emerald,
+                  backgroundColor: isLight
+                    ? 'rgba(16, 185, 129, 0.14)'
+                    : 'rgba(16, 185, 129, 0.18)',
+                  borderColor: theme.neonGreen,
                   borderWidth: 1,
                 },
               ]}
@@ -93,13 +115,13 @@ export function FloatingPillNav({
               {options?.tabBarIcon?.({
                 focused: isFocused,
                 color,
-                size: 18,
+                size: 19,
               })}
               <Text
                 numberOfLines={1}
                 style={[
                   styles.label,
-                  { color, fontWeight: isFocused ? '800' : '600' },
+                  { color, fontWeight: isFocused ? '800' : '700' },
                 ]}
               >
                 {label}
@@ -118,31 +140,44 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingHorizontal: 14,
     alignItems: 'center',
   },
   pillShell: {
     width: '100%',
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 6,
     borderRadius: 999,
     borderWidth: 1,
-    elevation: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.14,
+        shadowRadius: 18,
+      },
+      android: {
+        elevation: 14,
+      },
+    }),
   },
   item: {
     flex: 1,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 6,
     paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     borderRadius: 999,
   },
   label: {
-    fontSize: 11,
+    fontSize: 12,
     letterSpacing: 0.1,
   },
 });
