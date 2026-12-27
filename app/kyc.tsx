@@ -39,6 +39,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { AppTheme } from '../constants/theme';
 import { useAppTheme } from './_layout';
+import { ZCryptBackdrop } from '../components/ZCryptBackdrop';
 import {
   getVerifiedNinProfile,
   syncNinjaSummaryToStorage,
@@ -606,11 +607,14 @@ export default function NinKycScreen() {
     !submittingFinal;
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.headerRow}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
@@ -680,7 +684,7 @@ export default function NinKycScreen() {
 
           <Text style={[styles.fieldLabel, { marginTop: 12 }]}>11-DIGIT NIN</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, styles.tabularNums]}
             value={nin}
             onChangeText={(t) => {
               setNin(normalizeNin(t));
@@ -810,7 +814,7 @@ export default function NinKycScreen() {
           {NINJA_ADVANCED_ENABLED && (
             <>
               <TextInput
-                style={styles.input}
+                style={[styles.input, styles.tabularNums]}
                 value={dobInput}
                 onChangeText={setDobInput}
                 placeholder="YYYY-MM-DD (DOB comparison)"
@@ -896,13 +900,18 @@ export default function NinKycScreen() {
       <Modal
         visible={biometricModalVisible && NINJA_ADVANCED_ENABLED}
         animationType="slide"
+        statusBarTranslucent
+        hardwareAccelerated
         onRequestClose={() => setBiometricModalVisible(false)}
       >
-        <SafeAreaView style={styles.modalContainer} edges={['top', 'left', 'right']}>
+        <SafeAreaView style={styles.modalContainer} edges={['top', 'left', 'right', 'bottom']}>
           <StatusBar
             barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-            backgroundColor={theme.bg}
+            backgroundColor="transparent"
+            translucent
           />
+          <ZCryptBackdrop theme={theme} showCandles={false} />
+
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Live Biometric Selfie</Text>
             <TouchableOpacity onPress={() => setBiometricModalVisible(false)}>
@@ -980,12 +989,19 @@ export default function NinKycScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const emeraldTintBg = isDark ? '#07291E' : '#DCFCE7';
-  const cyanTintBg = isDark ? '#071F29' : '#E0F2FE';
+  const cardBg =
+    t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
+  const emeraldTintBg = isDark ? 'rgba(7, 41, 30, 0.9)' : 'rgba(220, 252, 231, 0.94)';
+  const cyanTintBg = isDark ? 'rgba(7, 31, 41, 0.9)' : 'rgba(224, 242, 254, 0.94)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 40 },
+    scroll: { padding: 16 },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -996,11 +1012,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       width: 38,
       height: 38,
       borderRadius: 12,
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
     headerTitle: { color: t.textPrimary, fontSize: 17, fontWeight: '900' },
     verifiedBanner: {
@@ -1010,14 +1026,14 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       backgroundColor: emeraldTintBg,
       borderWidth: 1,
       borderColor: t.neonGreen,
-      borderRadius: 14,
+      borderRadius: 16,
       paddingHorizontal: 12,
       paddingVertical: 10,
       marginBottom: 14,
     },
     verifiedBannerText: { color: t.neonGreen, fontSize: 12, fontWeight: '800', flex: 1 },
     stateCard: {
-      borderRadius: 16,
+      borderRadius: 18,
       padding: 14,
       borderWidth: 1,
       marginBottom: 14,
@@ -1031,8 +1047,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderColor: t.neonCyan,
     },
     stateCardFailed: {
-      backgroundColor: 'rgba(248, 113, 113, 0.1)',
-      borderColor: 'rgba(248, 113, 113, 0.45)',
+      backgroundColor: 'rgba(248, 113, 113, 0.12)',
+      borderColor: 'rgba(248, 113, 113, 0.5)',
     },
     stateTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '900' },
     stateMessage: { color: t.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 8 },
@@ -1040,7 +1056,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
       paddingHorizontal: 10,
@@ -1049,11 +1065,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     retryChipText: { color: t.textPrimary, fontSize: 11, fontWeight: '800' },
     card: {
-      backgroundColor: t.card,
-      borderRadius: 18,
+      backgroundColor: cardBg,
+      borderRadius: 20,
       padding: 16,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
       marginBottom: 14,
     },
     lockedCard: { opacity: 0.72 },
@@ -1064,7 +1080,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       color: t.textSecondary,
       fontSize: 10,
       fontWeight: '800',
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       paddingHorizontal: 8,
       paddingVertical: 3,
       borderRadius: 999,
@@ -1076,8 +1092,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       color: t.textPrimary,
       fontSize: 16,
       fontWeight: '700',
-      backgroundColor: t.cardElevated,
-      borderRadius: 12,
+      backgroundColor: elevatedBg,
+      borderRadius: 14,
       paddingHorizontal: 14,
       paddingVertical: 12,
       borderWidth: 1,
@@ -1085,11 +1101,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       marginTop: 8,
     },
     consentCard: {
-      backgroundColor: t.card,
-      borderRadius: 16,
+      backgroundColor: cardBg,
+      borderRadius: 18,
       padding: 14,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
       marginBottom: 10,
     },
     consentRow: {
@@ -1103,7 +1119,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderRadius: 6,
       borderWidth: 1.5,
       borderColor: t.neonCyan,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: 1,
@@ -1134,10 +1150,10 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
-      borderRadius: 12,
+      borderRadius: 14,
       paddingVertical: 11,
     },
     pickerBtnText: { color: t.textPrimary, fontSize: 12, fontWeight: '800' },
@@ -1161,7 +1177,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       backgroundColor: emeraldTintBg,
       borderWidth: 1,
       borderColor: t.neonGreen,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 13,
       alignItems: 'center',
     },
@@ -1181,7 +1197,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       justifyContent: 'center',
       gap: 8,
       backgroundColor: t.neonGreen,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 13,
       paddingHorizontal: 14,
     },
@@ -1192,7 +1208,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       justifyContent: 'center',
       gap: 8,
       backgroundColor: t.neonGreen,
-      borderRadius: 16,
+      borderRadius: 999,
       paddingVertical: 15,
       marginTop: 4,
     },
@@ -1205,7 +1221,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       backgroundColor: cyanTintBg,
       borderWidth: 1,
       borderColor: t.neonCyan,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 13,
       marginTop: 10,
     },
@@ -1227,8 +1243,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     posePill: {
       flex: 1,
       paddingVertical: 8,
-      borderRadius: 10,
-      backgroundColor: t.card,
+      borderRadius: 12,
+      backgroundColor: cardBg,
       borderWidth: 1,
       borderColor: t.border,
       alignItems: 'center',
@@ -1249,16 +1265,16 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       borderRadius: 20,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: t.border,
-      backgroundColor: t.card,
+      borderColor: t.borderStrong ?? t.border,
+      backgroundColor: cardBg,
       marginBottom: 14,
     },
     instructionCard: {
-      backgroundColor: t.card,
-      borderRadius: 18,
+      backgroundColor: cardBg,
+      borderRadius: 20,
       padding: 16,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
     instructionTop: {
       flexDirection: 'row',
@@ -1268,17 +1284,17 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     instructionTitle: { color: t.textPrimary, fontSize: 14, fontWeight: '800', flex: 1 },
     poseCheckBtn: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.neonCyan,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 13,
       alignItems: 'center',
     },
     poseCheckBtnText: { color: t.neonCyan, fontSize: 13, fontWeight: '900' },
     capturePhotoBtn: {
       backgroundColor: t.neonGreen,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 14,
       alignItems: 'center',
     },
