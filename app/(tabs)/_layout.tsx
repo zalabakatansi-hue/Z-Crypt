@@ -18,7 +18,7 @@ export default function TabLayout() {
   return (
     <Tabs
       tabBar={(props) =>
-        isAuthenticated ? <FloatingPillNav theme={theme} {...props} /> : null
+        isAuthenticated ? <FloatingPillNav theme={theme} {...props} /> : <FloatingPillNav theme={theme} {...props} />
       }
       screenOptions={{
         headerShown: false,
