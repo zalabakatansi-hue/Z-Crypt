@@ -157,7 +157,7 @@ export default function SignInScreen() {
 
           <Text style={styles.title}>Welcome back.</Text>
           <Text style={styles.subtitle}>
-            Sign in to hold, swap, and sell BTC, ETH, SOL &amp; USDC into Naira.
+            Sign in to buy, swap, receive or sell crypto for Naira instantly.
           </Text>
 
           <View style={styles.card}>
