@@ -1,3 +1,4 @@
+// File: app/(auth)/sign-up.tsx
 import { Link } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +8,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,8 +15,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
+import { ZCryptBackdrop } from '../../components/ZCryptBackdrop';
 import { useAuth } from '../../services/authContext';
 import {
   registerUser,
@@ -192,11 +194,14 @@ export default function SignUpScreen() {
   const isBusy = loading || resending;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
+
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
@@ -355,7 +360,7 @@ export default function SignUpScreen() {
                   placeholderTextColor={theme.textSecondary}
                   keyboardType="number-pad"
                   maxLength={6}
-                  style={[styles.input, styles.otpInput]}
+                  style={[styles.input, styles.otpInput, styles.tabularNums]}
                 />
 
                 <Pressable
@@ -378,6 +383,7 @@ export default function SignUpScreen() {
                   <Text
                     style={[
                       styles.link,
+                      styles.tabularNums,
                       resendCooldown > 0 && { opacity: 0.55 },
                     ]}
                   >
@@ -419,8 +425,15 @@ export default function SignUpScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
+  const cardBg =
+    t.bgCard ?? (t as unknown as { card?: string }).card ?? (isDark ? '#0B131E' : '#FFFFFF');
+  const elevatedBg =
+    t.bgCardElevated ??
+    (t as unknown as { cardElevated?: string }).cardElevated ??
+    (isDark ? '#111C2B' : '#F1F5F9');
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     safe: { flex: 1, backgroundColor: t.bg },
     flex: { flex: 1 },
     container: { flexGrow: 1, justifyContent: 'center', padding: 24 },
@@ -428,9 +441,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'flex-start',
-      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#DCFCE7',
+      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(220, 252, 231, 0.92)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(52, 245, 155, 0.3)' : t.neonGreen,
+      borderColor: isDark ? 'rgba(52, 245, 155, 0.35)' : t.neonGreen,
       borderRadius: 999,
       paddingHorizontal: 12,
       paddingVertical: 6,
@@ -441,15 +454,21 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     title: { color: t.textPrimary, fontSize: 32, fontWeight: '800', letterSpacing: -0.5 },
     subtitle: { color: t.textSecondary, fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 22 },
     card: {
-      backgroundColor: t.card,
+      backgroundColor: cardBg,
       borderRadius: 24,
       padding: 20,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong ?? t.border,
     },
-    label: { color: t.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 },
+    label: {
+      color: t.textSecondary,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 1,
+      marginBottom: 6,
+    },
     input: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
       borderRadius: 14,
@@ -462,7 +481,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     passwordInputRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
       borderRadius: 14,
@@ -488,7 +507,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     tagRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: t.cardElevated,
+      backgroundColor: elevatedBg,
       borderWidth: 1,
       borderColor: t.border,
       borderRadius: 14,
@@ -501,7 +520,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     otpInput: { fontSize: 22, fontWeight: '800', letterSpacing: 8, textAlign: 'center' },
     primaryBtn: {
       backgroundColor: t.neonGreen,
-      borderRadius: 14,
+      borderRadius: 999,
       paddingVertical: 15,
       alignItems: 'center',
       marginTop: 4,
