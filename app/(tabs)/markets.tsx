@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
+import { ZCryptBackdrop } from '../../components/ZCryptBackdrop';
 import { marketSync, SyncedMarketToken } from '../../services/marketSync';
 import { formatNgnPrice, formatUsdPrice } from '../../utils/chartMath';
 import { useAuth } from '../../services/authContext';
@@ -110,7 +111,7 @@ export default function MarketsScreen() {
   const scrollContentStyle = useMemo(
     () => [
       styles.scroll,
-      { paddingBottom: Math.max(insets.bottom * 0.35, 14) },
+      { paddingBottom: Math.max(insets.bottom + 92, 104) },
     ],
     [styles.scroll, insets.bottom]
   );
@@ -119,8 +120,10 @@ export default function MarketsScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
 
       <ScrollView
         contentContainerStyle={scrollContentStyle}
@@ -220,7 +223,9 @@ export default function MarketsScreen() {
                     </View>
 
                     <View style={styles.priceRight}>
-                      <Text style={styles.primaryPrice}>{priceInQuote}</Text>
+                      <Text style={[styles.primaryPrice, styles.tabularNums]}>
+                        {priceInQuote}
+                      </Text>
                       <View style={styles.changeRow}>
                         {hasPrice ? (
                           <>
@@ -232,6 +237,7 @@ export default function MarketsScreen() {
                             <Text
                               style={[
                                 styles.changeText,
+                                styles.tabularNums,
                                 { color: isPositive ? theme.neonGreen : '#FF5C7A' },
                               ]}
                             >
@@ -239,7 +245,7 @@ export default function MarketsScreen() {
                             </Text>
                           </>
                         ) : (
-                          <Text style={styles.secondaryPrice}>—</Text>
+                          <Text style={[styles.secondaryPrice, styles.tabularNums]}>—</Text>
                         )}
                       </View>
                     </View>
@@ -247,8 +253,10 @@ export default function MarketsScreen() {
 
                   <View style={styles.tokenBottomRow}>
                     <View>
-                      <Text style={styles.secondaryPrice}>{secondaryInQuote}</Text>
-                      <Text style={styles.balanceText}>
+                      <Text style={[styles.secondaryPrice, styles.tabularNums]}>
+                        {secondaryInQuote}
+                      </Text>
+                      <Text style={[styles.balanceText, styles.tabularNums]}>
                         Bal: {Number(token.balance ?? 0)} {token.symbol}
                       </Text>
                     </View>
@@ -308,10 +316,11 @@ export default function MarketsScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const sellBg = isDark ? '#2D0F19' : '#FFE4E6';
-  const buyBg = isDark ? '#07291E' : '#DCFCE7';
+  const sellBg = isDark ? 'rgba(45, 15, 25, 0.88)' : 'rgba(255, 228, 230, 0.92)';
+  const buyBg = isDark ? 'rgba(7, 41, 30, 0.88)' : 'rgba(220, 252, 231, 0.92)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
     scroll: { paddingHorizontal: 16, paddingTop: 16 },
     headerRow: {
@@ -324,23 +333,23 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     headerTitle: { color: t.textPrimary, fontSize: 22, fontWeight: '900' },
     subTitle: { color: t.textSecondary, fontSize: 12, marginTop: 2 },
     currencyBtn: {
-      paddingHorizontal: 11,
+      paddingHorizontal: 13,
       paddingVertical: 7,
-      borderRadius: 12,
-      backgroundColor: t.card,
+      borderRadius: 999,
+      backgroundColor: t.bgCard,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
     },
     currencyBtnText: { color: t.neonCyan, fontSize: 12, fontWeight: '900' },
     searchBox: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      backgroundColor: t.card,
-      borderRadius: 14,
+      backgroundColor: t.bgCard,
+      borderRadius: 999,
       borderWidth: 1,
-      borderColor: t.border,
-      paddingHorizontal: 12,
+      borderColor: t.borderStrong,
+      paddingHorizontal: 14,
       paddingVertical: 10,
       marginBottom: 14,
     },
@@ -353,8 +362,8 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     listStack: { gap: 10 },
     tokenCard: {
-      backgroundColor: t.card,
-      borderRadius: 18,
+      backgroundColor: t.bgCard,
+      borderRadius: 20,
       padding: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -403,32 +412,32 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       backgroundColor: buyBg,
       borderWidth: 1,
       borderColor: t.neonGreen,
-      paddingHorizontal: 9,
+      paddingHorizontal: 10,
       paddingVertical: 5,
-      borderRadius: 8,
+      borderRadius: 999,
     },
     miniBuyText: { color: t.neonGreen, fontSize: 11, fontWeight: '900' },
     miniSellBtn: {
       backgroundColor: sellBg,
       borderWidth: 1,
       borderColor: '#FF5C7A',
-      paddingHorizontal: 9,
+      paddingHorizontal: 10,
       paddingVertical: 5,
-      borderRadius: 8,
+      borderRadius: 999,
     },
     miniSellText: { color: '#FF5C7A', fontSize: 11, fontWeight: '900' },
     miniSwapBtn: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderWidth: 1,
       borderColor: t.border,
-      paddingHorizontal: 9,
+      paddingHorizontal: 10,
       paddingVertical: 5,
-      borderRadius: 8,
+      borderRadius: 999,
     },
     miniSwapText: { color: t.neonCyan, fontSize: 11, fontWeight: '800' },
     emptyCard: {
-      backgroundColor: t.card,
-      borderRadius: 18,
+      backgroundColor: t.bgCard,
+      borderRadius: 20,
       padding: 24,
       borderWidth: 1,
       borderColor: t.border,
