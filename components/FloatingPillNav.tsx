@@ -5,7 +5,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppTheme } from '../constants/theme';
 
-interface FloatingPillNavProps extends BottomTabBarProps {
+interface FloatingPillNavProps extends Partial<BottomTabBarProps> {
   theme: AppTheme;
 }
 
@@ -16,6 +16,23 @@ export function FloatingPillNav({
   theme,
 }: FloatingPillNavProps) {
   const insets = useSafeAreaInsets();
+
+  if (!state || !descriptors || !navigation) {
+    return null;
+  }
+
+  const visibleRoutes = state.routes
+    .map((route, index) => ({ route, index }))
+    .filter(({ route }) => {
+      const options = descriptors[route.key]?.options as
+        | (BottomTabBarProps['descriptors'][string]['options'] & { href?: string | null })
+        | undefined;
+      return options?.href !== null;
+    });
+
+  if (visibleRoutes.length === 0) {
+    return null;
+  }
 
   return (
     <View
@@ -34,21 +51,25 @@ export function FloatingPillNav({
           },
         ]}
       >
-        {state.routes.map((route, index) => {
+        {visibleRoutes.map(({ route, index }) => {
           const isFocused = state.index === index;
-          const { options } = descriptors[route.key];
+          const options = descriptors[route.key]?.options;
           const label =
-            typeof options.tabBarLabel === 'string'
+            typeof options?.tabBarLabel === 'string'
               ? options.tabBarLabel
-              : options.title ?? route.name;
+              : options?.title ?? route.name;
 
           const onPress = () => {
-            const event = navigation.emit({
-              type: 'tabPress',
-              target: route.key,
-              canPreventDefault: true,
-            });
-            if (!isFocused && !event.defaultPrevented) {
+            const event =
+              typeof navigation.emit === 'function'
+                ? navigation.emit({
+                    type: 'tabPress',
+                    target: route.key,
+                    canPreventDefault: true,
+                  })
+                : { defaultPrevented: false };
+
+            if (!isFocused && !event?.defaultPrevented) {
               navigation.navigate(route.name, route.params);
             }
           };
@@ -69,7 +90,7 @@ export function FloatingPillNav({
                 },
               ]}
             >
-              {options.tabBarIcon?.({
+              {options?.tabBarIcon?.({
                 focused: isFocused,
                 color,
                 size: 18,
