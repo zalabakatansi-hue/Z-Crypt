@@ -48,6 +48,20 @@ interface SendAssetConfig {
   defaultUsdPrice: number;
 }
 
+interface SendQuotePreview {
+  networkOrBankCost: number;
+  platformFee: number;
+  netUserReceives: number;
+  zcryptNetProfitNgnOrUsd: number;
+}
+
+const EMPTY_QUOTE: SendQuotePreview = {
+  networkOrBankCost: 0,
+  platformFee: 0,
+  netUserReceives: 0,
+  zcryptNetProfitNgnOrUsd: 0,
+};
+
 const ASSETS: readonly SendAssetConfig[] = [
   {
     symbol: 'USDC',
@@ -180,15 +194,26 @@ export default function SendCryptoScreen() {
     return selectedAsset.defaultUsdPrice;
   }, [marketTokens, selectedAsset]);
 
-  const sendQuote = useMemo(
-    () =>
-      quidaxApi.previewSend(
+  const sendQuote = useMemo<SendQuotePreview>(() => {
+    if (numericAmount <= 0 || !Number.isFinite(activeUsdPrice) || activeUsdPrice <= 0) {
+      return EMPTY_QUOTE;
+    }
+    try {
+      const preview = quidaxApi.previewSend(
         numericAmount,
         selectedAsset.symbol,
         activeUsdPrice
-      ),
-    [numericAmount, selectedAsset.symbol, activeUsdPrice]
-  );
+      ) as Partial<SendQuotePreview> | null;
+      return {
+        networkOrBankCost: Number(preview?.networkOrBankCost) || 0,
+        platformFee: Number(preview?.platformFee) || 0,
+        netUserReceives: Number(preview?.netUserReceives) || 0,
+        zcryptNetProfitNgnOrUsd: Number(preview?.zcryptNetProfitNgnOrUsd) || 0,
+      };
+    } catch {
+      return EMPTY_QUOTE;
+    }
+  }, [numericAmount, selectedAsset.symbol, activeUsdPrice]);
 
   const handleOpenScanner = useCallback(async () => {
     if (sending) return;
