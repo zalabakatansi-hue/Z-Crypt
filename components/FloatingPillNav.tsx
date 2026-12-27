@@ -19,21 +19,34 @@ export function FloatingPillNav({
 }: FloatingPillNavProps) {
   const insets = useSafeAreaInsets();
 
-  if (!visible || !state || !descriptors || !navigation) {
+  if (__DEV__) {
+    console.log('[FloatingPillNav]', {
+      visible,
+      hasState: Boolean(state),
+      routeCount: state?.routes?.length ?? 0,
+      hasDescriptors: Boolean(descriptors),
+      hasNavigation: Boolean(navigation),
+    });
+  }
+
+  if (!state || !descriptors || !navigation) {
     return null;
   }
 
+  const normalizedBg = (theme.bg || '').trim().toLowerCase();
   const isLight =
-    theme.bg.toLowerCase().startsWith('#f') ||
-    theme.bg.toLowerCase().startsWith('#e');
+    normalizedBg.startsWith('#f') ||
+    normalizedBg.startsWith('#e') ||
+    normalizedBg.startsWith('rgb(24') ||
+    normalizedBg.startsWith('rgb(25');
 
   const shellBg = isLight
     ? 'rgba(248, 252, 250, 0.98)'
     : 'rgba(9, 17, 27, 0.97)';
 
   const scrimBg = isLight
-    ? 'rgba(244, 248, 246, 0.72)'
-    : 'rgba(5, 9, 14, 0.68)';
+    ? 'rgba(244, 248, 246, 0.78)'
+    : 'rgba(5, 9, 14, 0.74)';
 
   const visibleRoutes = state.routes
     .map((route, index) => ({ route, index }))
@@ -140,7 +153,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    zIndex: 50,
+    zIndex: 999,
+    elevation: 24,
     paddingTop: 10,
     paddingHorizontal: 14,
     alignItems: 'center',
@@ -162,7 +176,7 @@ const styles = StyleSheet.create({
         shadowRadius: 18,
       },
       android: {
-        elevation: 14,
+        elevation: 24,
       },
     }),
   },
