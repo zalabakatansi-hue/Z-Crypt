@@ -17,6 +17,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { AppTheme } from '../../constants/theme';
 import { useAppTheme } from '../_layout';
 import { CoinIcon } from '../../components/CoinIcon';
+import { ZCryptBackdrop } from '../../components/ZCryptBackdrop';
 import { recordSwapTransaction } from '../../services/transactionsApi';
 import { pushStatusAlert } from '../../services/alertsStorage';
 import {
@@ -433,8 +434,10 @@ export default function SwapScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar
         barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'}
-        backgroundColor={theme.bg}
+        backgroundColor="transparent"
+        translucent
       />
+      <ZCryptBackdrop theme={theme} showCandles />
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -468,7 +471,7 @@ export default function SwapScreen() {
             AMOUNT ({fromToken.symbol})
           </Text>
           <TextInput
-            style={styles.amountInput}
+            style={[styles.amountInput, styles.tabularNums]}
             value={amount}
             onChangeText={setAmount}
             keyboardType="decimal-pad"
@@ -501,13 +504,17 @@ export default function SwapScreen() {
           <View style={styles.outputBox}>
             <Text style={styles.equivalentLabel}>YOU RECEIVE ({toToken.symbol})</Text>
             <View style={styles.equivalentRow}>
-              <Text style={styles.equivalentAmount}>{formattedEstimatedOut}</Text>
-              <Text style={styles.equivalentUsd}>{formattedEstimatedOutUsd}</Text>
+              <Text style={[styles.equivalentAmount, styles.tabularNums]}>
+                {formattedEstimatedOut}
+              </Text>
+              <Text style={[styles.equivalentUsd, styles.tabularNums]}>
+                {formattedEstimatedOutUsd}
+              </Text>
             </View>
 
             <View style={styles.feeDivider} />
             <Text style={styles.feeSectionTitle}>FEES</Text>
-            <Text style={styles.feeItemText}>
+            <Text style={[styles.feeItemText, styles.tabularNums]}>
               Fee: {hasLivePrice ? formattedSwapFeeUsd : '—'}
             </Text>
           </View>
@@ -539,11 +546,12 @@ export default function SwapScreen() {
 
 function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
   const isDark = scheme === 'dark';
-  const chipActiveBg = isDark ? '#07291E' : '#DCFCE7';
+  const chipActiveBg = isDark ? 'rgba(7, 41, 30, 0.88)' : 'rgba(220, 252, 231, 0.92)';
 
   return StyleSheet.create({
+    tabularNums: { fontVariant: ['tabular-nums'] },
     container: { flex: 1, backgroundColor: t.bg },
-    scroll: { padding: 16, paddingBottom: 24 },
+    scroll: { padding: 16, paddingBottom: 104 },
     headerTitle: { color: t.textPrimary, fontSize: 22, fontWeight: '900' },
     subTitle: {
       color: t.textSecondary,
@@ -552,11 +560,11 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       marginBottom: 16,
     },
     card: {
-      backgroundColor: t.card,
-      borderRadius: 20,
+      backgroundColor: t.bgCard,
+      borderRadius: 22,
       padding: 16,
       borderWidth: 1,
-      borderColor: t.border,
+      borderColor: t.borderStrong,
       marginBottom: 14,
     },
     label: {
@@ -571,10 +579,10 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      paddingHorizontal: 11,
+      paddingHorizontal: 12,
       paddingVertical: 8,
-      borderRadius: 12,
-      backgroundColor: t.cardElevated,
+      borderRadius: 999,
+      backgroundColor: t.bgCardElevated,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -582,7 +590,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     chipText: { color: t.textSecondary, fontSize: 12, fontWeight: '800' },
     chipTextActive: { color: t.neonGreen },
     amountInput: {
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       borderRadius: 14,
       borderWidth: 1,
       borderColor: t.border,
@@ -594,9 +602,9 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
     },
     outputBox: {
       marginTop: 16,
-      backgroundColor: t.cardElevated,
+      backgroundColor: t.bgCardElevated,
       padding: 14,
-      borderRadius: 14,
+      borderRadius: 16,
       borderWidth: 1,
       borderColor: t.border,
     },
@@ -647,7 +655,7 @@ function createStyles(t: AppTheme, scheme: 'light' | 'dark') {
       gap: 8,
       backgroundColor: t.neonGreen,
       paddingVertical: 15,
-      borderRadius: 16,
+      borderRadius: 999,
     },
     swapBtnText: { color: t.darkTextOnNeon, fontSize: 15, fontWeight: '900' },
   });
